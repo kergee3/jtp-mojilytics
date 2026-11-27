@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>大きなページ</title></head>
+<body>
+<main id="main"></main>
+<script>
+  // ?chars=N（既定 100 万）の文字数になるまで段落を並べる。性能の計測用（tests/e2e/perf.spec.ts）
+  const target = Number(new URLSearchParams(location.search).get("chars") || 1000000);
+  const base =
+    "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。" +
+    "東京都葛飾区と葛\u{E0100}西、辻\u{E0100}堂の侮侮りがたい鷗外。ABC abc ＡＢＣ 123 １２３ 😀 〆切は2026年11月27日。";
+  const main = document.getElementById("main");
+  const frag = document.createDocumentFragment();
+  let n = 0;
+  for (let i = 0; n < target; i++) {
+    const p = document.createElement("p");
+    // 段落ごとに少し変え、強調のタグで区切ったテキストノードも作る
+    p.append(`第${i + 1}段落。` + base.slice(0, 40));
+    const b = document.createElement("b");
+    b.textContent = base.slice(40, 70);
+    p.append(b, base.slice(70));
+    n += p.textContent.length;
+    frag.append(p);
+  }
+  main.append(frag);
+</script>
+</body>
+</html>

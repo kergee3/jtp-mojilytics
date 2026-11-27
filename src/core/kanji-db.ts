@@ -107,6 +107,20 @@ export function isRepresentative(group: Aj1Group, member: Aj1Member): boolean {
   return member.cid === group.repCid;
 }
 
+// ---------------------------------------------------------------- データの情報
+/** 生成元の資料の版（設定画面の「このデータについて」に表示する） */
+export const DATA_VERSION: Record<string, string> = classesJson.version;
+
+/** 分類ごとの字数（設定画面に表示する） */
+export function dataSummary() {
+  const count = (s: string) => [...s].length;
+  const edu = Object.values(classesJson.edu).reduce((n, s) => n + count(s), 0);
+  const jis = Object.fromEntries(Object.entries(classesJson.jis).map(([level, s]) => [level, count(s)])) as Record<string, number>;
+  const groups = aj1Json.groups.length;
+  const variants = aj1Json.groups.reduce((n, g) => n + g.m.filter((m) => m.c !== g.r).length, 0);
+  return { edu, joyo: count(classesJson.joyo), jis, aj1Groups: groups, aj1Variants: variants };
+}
+
 // ---------------------------------------------------------------- 公開 API
 /**
  * 漢字の書記素クラスタ g の分類を返す。

@@ -66,3 +66,11 @@ describe("kanjiInfo: Adobe-Japan1 異体字", () => {
     expect(kanjiInfo("﨑").group?.base).toBe("﨑");
   });
 });
+
+describe("dataSummary", () => {
+  it("分類ごとの字数と異体字の数（spec 5.1・5.2）", async () => {
+    const { dataSummary, DATA_VERSION } = await import("@/src/core/kanji-db");
+    expect(dataSummary()).toEqual({ edu: 1026, joyo: 2140, jis: { 1: 2965, 2: 3390, 3: 1259, 4: 2436 }, aj1Groups: 1207, aj1Variants: 1372 });
+    expect(DATA_VERSION.ivd).toBe("IVD 2026-08-03");
+  });
+});

@@ -43,7 +43,7 @@ export function VariantCards({ set, style }: { set: VariantSet; style: GlyphStyl
   };
 
   return (
-    <div class="variants" data-testid="variants" data-base={set.base}>
+    <div class="variants" role="group" aria-label={`「${set.source}」の字形の候補`} data-testid="variants" data-base={set.base}>
       <div class="variants-head">
         <span class="variants-title">「{set.source}」の字形</span>
         {badges(set).map((b) => (
@@ -52,7 +52,7 @@ export function VariantCards({ set, style }: { set: VariantSet; style: GlyphStyl
           </span>
         ))}
       </div>
-      {font === "failed" && <p class="variants-note">字形を読み込めませんでした。コードポイントと CID だけを表示しています。</p>}
+      {font === "failed" && <p class="variants-note" role="status">字形を読み込めませんでした。コードポイントと CID だけを表示しています。</p>}
       <ul class="variant-cards">
         {set.candidates.map((c) => (
           <li key={c.vs}>
@@ -60,6 +60,9 @@ export function VariantCards({ set, style }: { set: VariantSet; style: GlyphStyl
               class={`variant-card ${c.kind}${c.selected ? " selected" : ""}`}
               onClick={() => copy(c)}
               title={`クリックで ${c.codePoints} をコピー`}
+              aria-label={`${c.kind === "rep" ? "代表字" : "異体字"} ${c.codePoints}、CID ${c.cid}${c.standalone ? `、単独 ${codePointsOf(c.standalone)}` : ""}${
+                c.selected ? "、選んだ字" : ""
+              }、ページに ${c.pageCount} 回。クリックでコピー`}
               data-testid="variant-card"
               data-kind={c.kind}
               data-copy={c.codePoints}

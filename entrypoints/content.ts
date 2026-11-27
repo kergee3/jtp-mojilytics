@@ -32,11 +32,25 @@ export default defineContentScript({
     const classHighlighter = new Highlighter();
     const searchSession = new SearchSession();
     let bodyFontFamily = "";
+    /** 分析したときの URL（# 以降を除く）。同じタブの中での画面の切り替え（SPA）を検知する */
+    let analyzedUrl = "";
+    let urlChangeNotified = false;
     const variantPopup = new VariantPopup(searchSession, () => bodyFontFamily);
 
     chrome.runtime.onConnect.addListener((port) => {
       if (port.name !== PORT_NAME) return;
       const send = (msg: ContentToPanel) => port.postMessage(msg);
+
+      // SPA の画面の切り替え（history.pushState など）。ページの再読み込みと違い Content Script は残るので、自分で検知する。
+      // # 以降だけの変化（ページ内リンク）は対象にしない
+      const onNavigate = () => {
+        if (urlChangeNotified || !isUrlChanged()) return;
+        urlChangeNotified = true;
+        send({ type: "pageChanged", urlChanged: true });
+      };
+      const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+      navigation?.addEventListener("navigatesuccess", onNavigate);
+      window.addEventListener("popstate", onNavigate);
 
       port.onMessage.addListener((msg: PanelToContent) => {
         try {
@@ -49,6 +63,8 @@ export default defineContentScript({
               const stats = analyzeText(extracted.text);
               searchSession.reset(extracted, stats.frequency.kanji);
               bodyFontFamily = document.body ? getComputedStyle(document.body).fontFamily : "";
+              analyzedUrl = urlKey();
+              urlChangeNotified = false;
               send({
                 type: "analysis",
                 page: { url: location.href, title: document.title, bodyFontFamily },
@@ -56,23 +72,27 @@ export default defineContentScript({
                 textNodes: extracted.segments.length,
                 elapsedMs: Math.round(performance.now() - t0),
               });
-              watchChanges(() => send({ type: "pageChanged" }));
+              watchChanges(() => send({ type: "pageChanged", urlChanged: isUrlChanged() }));
               break;
             }
             case "highlight": {
               if (!extracted || msg.requests.length === 0) {
                 classHighlighter.clear();
-                send({ type: "highlighted", ranges: 0, truncated: false });
+                send({ type: "highlighted", seq: msg.seq, ranges: 0, truncated: false, elapsedMs: 0 });
                 break;
               }
+              const t0 = performance.now();
               const result = classHighlighter.apply(extracted, classLayers(extracted.text, msg.requests));
-              send({ type: "highlighted", ...result });
+              send({ type: "highlighted", seq: msg.seq, ...result, elapsedMs: Math.round(performance.now() - t0) });
               break;
             }
-            case "search":
-              send(searchSession.run(msg.query, msg.options));
+            case "search": {
+              const t0 = performance.now();
+              const result = searchSession.run(msg.query, msg.options);
+              send({ ...result, seq: msg.seq, elapsedMs: Math.round(performance.now() - t0) });
               variantPopup.refresh();
               break;
+            }
             case "focusHit":
               searchSession.focus(msg.index);
               break;
@@ -84,6 +104,8 @@ export default defineContentScript({
 
       // サイドパネルが閉じた・別のタブに移ったら、ハイライトを消して監視をやめる
       port.onDisconnect.addListener(() => {
+        navigation?.removeEventListener("navigatesuccess", onNavigate);
+        window.removeEventListener("popstate", onNavigate);
         classHighlighter.clear();
         searchSession.clear();
         variantPopup.detach();
@@ -91,6 +113,10 @@ export default defineContentScript({
         observer = null;
       });
     });
+
+    function isUrlChanged() {
+      return analyzedUrl !== "" && urlKey() !== analyzedUrl;
+    }
 
     /** 分析後のページ変更を検知して 1 回だけ通知する（自動では再分析しない。spec 10 章） */
     function watchChanges(notify: () => void) {
@@ -113,6 +139,11 @@ export default defineContentScript({
     }
   },
 });
+
+/** # 以降を除いた URL */
+function urlKey(): string {
+  return location.href.replace(/#.*$/, "");
+}
 
 /** 漢字分類ごとに、当てはまる文字の範囲を集める。連続する文字は 1 つの範囲にまとめる */
 function classLayers(text: string, requests: HighlightRequest[]): HighlightLayer[] {

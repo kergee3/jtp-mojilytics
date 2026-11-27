@@ -1,6 +1,7 @@
 // 分析対象のタブへの注入と接続。
 
 import { CONTENT_SCRIPT_FILE, PORT_NAME, type ContentToPanel, type PanelToContent } from "@/src/shared/messages";
+import { classifyInjectError, type InjectFailure } from "@/src/shared/inject-error";
 
 /**
  * URL に ?tabId=N があればそのタブを固定で対象にする（E2E テストと開発用。サイドパネルを通常のタブで開くとき）。
@@ -17,18 +18,18 @@ export async function resolveTargetTab(): Promise<chrome.tabs.Tab | undefined> {
   return tab;
 }
 
-/** 注入できなかった理由 */
+/** 注入できなかった理由。message は元のエラーの文言 */
 export class InjectError extends Error {
-  /** 権限がない（ツールバーのアイコンをこのタブでクリックしていない） */
-  readonly noPermission: boolean;
-  constructor(message: string, noPermission: boolean) {
+  readonly kind: InjectFailure;
+  constructor(message: string, kind: InjectFailure) {
     super(message);
-    this.noPermission = noPermission;
+    this.kind = kind;
   }
 }
 
 export async function injectAndConnect(
   tabId: number,
+  url: string | undefined,
   onMessage: (msg: ContentToPanel) => void,
   onDisconnect: () => void,
 ): Promise<{ send: (msg: PanelToContent) => void; close: () => void }> {
@@ -36,8 +37,7 @@ export async function injectAndConnect(
     await chrome.scripting.executeScript({ target: { tabId }, files: [CONTENT_SCRIPT_FILE] });
   } catch (e) {
     const text = String(e);
-    const noPermission = /permission|Cannot access contents/i.test(text) && !/chrome:\/\/|extensions gallery/i.test(text);
-    throw new InjectError(text, noPermission);
+    throw new InjectError(text, classifyInjectError(text, url));
   }
   const port = chrome.tabs.connect(tabId, { name: PORT_NAME });
   let closedByUs = false;

@@ -74,7 +74,7 @@
   color: #0072b2;
 }
 .variant-card.variant .vkind {
-  color: #d55e00;
+  color: #b04a00; /* 白地でコントラスト比 4.5:1 以上 */
 }
 .vcp,
 .vmeta,
@@ -103,4 +103,8 @@
 }
 .toast.failed {
   background: #b71c1c;
+}
+.variant-card:focus-visible {
+  outline: 2px solid #0072b2;
+  outline-offset: 1px;
 }

@@ -4,6 +4,7 @@
 // - ポップアップは拡張機能のページ（web_accessible_resources）を iframe で重ねる。ページの CSP やスタイルの影響を受けない
 // - iframe は最上位の文書に置く。同一オリジンの iframe の中の文字は、その iframe の位置を足して座標を直す
 // - Esc キー、外側のクリック、ページのスクロールで閉じる
+// - 編集できる領域（contenteditable）の中の文字は、カーソルの移動を妨げないよう、クリックをページにも渡し、フォーカスも移さない
 
 import { OWN_UI_ATTR } from "./extract";
 import type { SearchSession } from "./search-session";
@@ -19,6 +20,8 @@ export class VariantPopup {
   private iframe: HTMLIFrameElement | null = null;
   private anchor: DOMRect | null = null;
   private height = INITIAL_HEIGHT;
+  /** 開いたときにポップアップへフォーカスを移すか（編集できる領域の中の文字では移さない） */
+  private takeFocus = true;
   private readonly docs = new Set<Document>();
 
   constructor(
@@ -61,9 +64,12 @@ export class VariantPopup {
     this.anchor = null;
   }
 
-  private open(set: VariantSet, anchor: DOMRect) {
-    const data: PopupData = { set, bodyFontFamily: this.bodyFontFamily() };
+  private open(set: VariantSet, anchor: DOMRect, takeFocus: boolean) {
+    const data: PopupData = { set, bodyFontFamily: this.bodyFontFamily(), focus: takeFocus };
     const url = chrome.runtime.getURL(`/${POPUP_PAGE}`) + "#" + encodeURIComponent(JSON.stringify(data));
+    // 編集できる領域にフォーカスがあると、iframe を挿入しただけで iframe にフォーカスが移ることがある（Chrome で確認）。
+    // フォーカスを移さないときは、元の要素に戻す
+    const previous = document.activeElement;
     let iframe = this.iframe;
     if (!iframe) {
       iframe = document.createElement("iframe");
@@ -89,13 +95,17 @@ export class VariantPopup {
         "max-height": "none",
       };
       for (const [k, v] of Object.entries(style)) iframe.style.setProperty(k, v, "important");
-      iframe.addEventListener("load", () => iframe?.focus());
+      iframe.addEventListener("load", () => {
+        if (this.takeFocus) iframe?.focus();
+      });
       this.height = INITIAL_HEIGHT;
       document.documentElement.append(iframe);
       this.iframe = iframe;
     }
     iframe.src = url; // 開いたままなら、ハッシュだけが変わる（読み込み直さない）
-    iframe.focus();
+    this.takeFocus = takeFocus;
+    if (takeFocus) iframe.focus();
+    else if (previous instanceof HTMLElement && previous !== iframe && document.activeElement !== previous) previous.focus({ preventScroll: true });
     this.anchor = anchor;
     this.place();
   }
@@ -125,10 +135,13 @@ export class VariantPopup {
       this.close();
       return;
     }
-    // 特別ハイライトの文字のクリックは、リンクの移動などページの動作より優先する
-    e.preventDefault();
-    e.stopPropagation();
-    this.open(found.set, toTopRect(found.rect, doc.defaultView));
+    const editable = (e.target as HTMLElement | null)?.isContentEditable === true;
+    if (!editable) {
+      // 特別ハイライトの文字のクリックは、リンクの移動などページの動作より優先する
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    this.open(found.set, toTopRect(found.rect, doc.defaultView), !editable);
   };
 
   private readonly onKeyDown = (e: KeyboardEvent) => {

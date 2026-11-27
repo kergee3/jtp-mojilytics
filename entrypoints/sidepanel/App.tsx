@@ -5,6 +5,7 @@ import { HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight
 import { DEFAULT_SEARCH_OPTIONS, type SearchOptions } from "@/src/core/search";
 import { loadSettings, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
 import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
+import { INJECT_FAILURE_MESSAGES } from "@/src/shared/inject-error";
 import { CharTypeView } from "./CharTypeView";
 import { KanjiView, type HighlightState } from "./KanjiView";
 import { SettingsView } from "./SettingsView";
@@ -13,10 +14,11 @@ import { SearchView, type SearchResult } from "./SearchView";
 type State =
   | { status: "analyzing" }
   /** version は分析のたびに増える（ハイライトを付け直すきっかけにする） */
-  | { status: "ready"; result: AnalysisResult; changed: boolean; version: number }
+  /** changed: 分析した後にページが変わった（content: 内容が変わった / url: 同じタブの中で別の画面に移った） */
+  | { status: "ready"; result: AnalysisResult; changed: false | "content" | "url"; version: number }
   /** 分析していない（権限がない・ページが遷移した）。message で理由を、detail で元のエラーを示す */
   | { status: "idle"; message: string; noPermission?: boolean; detail?: string }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string; detail?: string };
 
 type Tab = "charTypes" | "kanji" | "search";
 const TABS: [Tab, string][] = [
@@ -24,8 +26,6 @@ const TABS: [Tab, string][] = [
   ["kanji", "漢字分類"],
   ["search", "検索"],
 ];
-
-const NO_PERMISSION_MESSAGE = "このタブはまだ分析できません。ツールバーの mojilytics のアイコンをクリックすると、このタブを分析します。";
 
 /** 任意の権限（spec 2.1）。許可すると、アイコンをクリックしなくてもタブの切り替え時に分析できる */
 const ALL_SITES = { origins: ["<all_urls>"] };
@@ -60,6 +60,10 @@ export function App() {
   const targetTabId = useRef<number | null>(null);
   /** 分析の要求番号。タブを素早く切り替えたとき、古い要求の結果を捨てる */
   const generation = useRef(0);
+  /** ハイライトの要求番号。前の要求への応答が後から届いても表示しない */
+  const highlightSeq = useRef(0);
+  /** 検索の要求番号。前の検索の結果が後から届いても表示しない */
+  const searchSeq = useRef(0);
 
   const analyze = useCallback(async () => {
     const current = settingsRef.current;
@@ -83,12 +87,16 @@ export function App() {
     try {
       const conn = await injectAndConnect(
         target.id,
+        target.url ?? target.pendingUrl,
         (msg: ContentToPanel) => {
           if (gen !== generation.current) return;
           if (msg.type === "analysis") setState({ status: "ready", result: msg, changed: false, version: gen });
-          else if (msg.type === "pageChanged") setState((s) => (s.status === "ready" ? { ...s, changed: true } : s));
-          else if (msg.type === "highlighted") setHighlightResult({ ranges: msg.ranges, truncated: msg.truncated });
-          else if (msg.type === "searchResult") {
+          else if (msg.type === "pageChanged")
+            setState((s) => (s.status === "ready" ? { ...s, changed: msg.urlChanged || s.changed === "url" ? "url" : "content" } : s));
+          else if (msg.type === "highlighted") {
+            if (msg.seq === highlightSeq.current) setHighlightResult({ ranges: msg.ranges, truncated: msg.truncated, elapsedMs: msg.elapsedMs });
+          } else if (msg.type === "searchResult") {
+            if (msg.seq !== searchSeq.current) return; // 検索語・オプションを変えた後に届いた、前の検索の結果
             setSearchResult(msg);
             setCurrentHit(msg.total > 0 ? 0 : -1);
           }
@@ -103,9 +111,10 @@ export function App() {
       connection.current = conn;
       conn.send({ type: "analyze", options: { includeRuby: current.includeRuby, includeHidden: current.includeHidden } });
     } catch (e) {
-      if (e instanceof InjectError && e.noPermission)
-        update({ status: "idle", message: NO_PERMISSION_MESSAGE, noPermission: true, detail: e.message });
-      else update({ status: "error", message: `このページは分析できません（chrome:// のページ、Chrome ウェブストアなど）。\n${String(e)}` });
+      const kind = e instanceof InjectError ? e.kind : "unknown";
+      const detail = e instanceof Error ? e.message : String(e);
+      if (kind === "noPermission") update({ status: "idle", message: INJECT_FAILURE_MESSAGES.noPermission, noPermission: true, detail });
+      else update({ status: "error", message: INJECT_FAILURE_MESSAGES[kind], detail });
     }
   }, []);
 
@@ -148,8 +157,10 @@ export function App() {
   const version = state.status === "ready" ? state.version : null;
   useEffect(() => {
     if (version === null || !settings || !connection.current) return;
+    setHighlightResult(null); // 結果が届くまで、前の結果を表示しない
     connection.current.send({
       type: "highlight",
+      seq: ++highlightSeq.current,
       requests: selected.map((id) => ({ id, color: settings.colors[id], ...(id === "edu" ? { grade: eduGrade } : {}) })),
     });
   }, [version, selected, eduGrade, settings?.colors]);
@@ -158,7 +169,7 @@ export function App() {
   useEffect(() => {
     if (version === null) return;
     const timer = setTimeout(() => {
-      connection.current?.send({ type: "search", query: searchQuery, options: searchOptions });
+      connection.current?.send({ type: "search", query: searchQuery, options: searchOptions, seq: ++searchSeq.current });
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [version, searchQuery, searchOptions]);
@@ -174,6 +185,18 @@ export function App() {
     setSettings(next);
     void saveSettings(next);
     if (prev && (prev.includeRuby !== next.includeRuby || prev.includeHidden !== next.includeHidden)) void analyze();
+  };
+
+  /** タブの切り替え（← → Home End。WAI-ARIA のタブのパターン） */
+  const onTabKeyDown = (e: KeyboardEvent) => {
+    const i = TABS.findIndex(([id]) => id === tab);
+    const next =
+      e.key === "ArrowRight" ? (i + 1) % TABS.length : e.key === "ArrowLeft" ? (i - 1 + TABS.length) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    const id = TABS[next]![0];
+    setTab(id);
+    document.getElementById(`tab-${id}`)?.focus();
   };
 
   const toggleClass = (id: HighlightClassId) =>
@@ -209,9 +232,13 @@ export function App() {
         </div>
       </header>
 
-      {state.status === "analyzing" && <p class="status">分析中…</p>}
+      {state.status === "analyzing" && (
+        <p class="status" role="status">
+          分析中…
+        </p>
+      )}
       {state.status === "idle" && (
-        <div class="idle" data-testid="idle">
+        <div class="idle" role="status" data-testid="idle">
           <p class="status">{state.message}</p>
           {state.noPermission && (
             <>
@@ -229,7 +256,17 @@ export function App() {
           )}
         </div>
       )}
-      {state.status === "error" && <p class="status error">{state.message}</p>}
+      {state.status === "error" && (
+        <div role="alert" data-testid="error">
+          <p class="status error">{state.message}</p>
+          {state.detail && (
+            <details class="detail">
+              <summary>詳細</summary>
+              <pre>{state.detail}</pre>
+            </details>
+          )}
+        </div>
+      )}
 
       {result && settings && (
         <>
@@ -245,18 +282,23 @@ export function App() {
               </span>
             </p>
             {state.status === "ready" && state.changed && (
-              <p class="changed" data-testid="changed">
-                ページが変更されました。最新の内容を数えるには「再分析」を押してください。
+              <p class="changed" role="status" data-testid="changed">
+                {state.changed === "url"
+                  ? "このタブの中で別の画面に移りました（URL が変わりました）。新しい画面を分析するには「再分析」を押してください。"
+                  : "ページが変更されました。最新の内容を数えるには「再分析」を押してください。"}
               </p>
             )}
           </section>
 
-          <nav class="tabs" role="tablist">
+          <div class="tabs" role="tablist" aria-label="分析の種類" onKeyDown={onTabKeyDown}>
             {TABS.map(([id, label]) => (
               <button
                 key={id}
+                id={`tab-${id}`}
                 role="tab"
                 aria-selected={tab === id}
+                aria-controls="tabpanel"
+                tabIndex={tab === id ? 0 : -1}
                 class={tab === id ? "active" : ""}
                 onClick={() => setTab(id)}
                 data-testid={`tab-${id}`}
@@ -264,32 +306,34 @@ export function App() {
                 {label}
               </button>
             ))}
-          </nav>
+          </div>
 
-          {tab === "charTypes" && <CharTypeView stats={result.stats} spaceInTotal={settings.spaceInTotal} />}
-          {tab === "kanji" && (
-            <KanjiView
-              stats={result.stats}
-              grandTotal={grandTotal}
-              highlight={{ selected, eduGrade, colors: settings.colors, result: highlightResult }}
-              onToggleClass={toggleClass}
-              onEduGrade={setEduGrade}
-              onClearHighlight={() => setSelected([])}
-            />
-          )}
-          {tab === "search" && (
-            <SearchView
-              query={searchQuery}
-              options={searchOptions}
-              result={searchResult}
-              current={currentHit}
-              onQuery={setSearchQuery}
-              onOptions={setSearchOptions}
-              onFocus={focusHit}
-              frequency={result.stats.frequency.kanji}
-              glyphStyle={glyphStyle}
-            />
-          )}
+          <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+            {tab === "charTypes" && <CharTypeView stats={result.stats} spaceInTotal={settings.spaceInTotal} />}
+            {tab === "kanji" && (
+              <KanjiView
+                stats={result.stats}
+                grandTotal={grandTotal}
+                highlight={{ selected, eduGrade, colors: settings.colors, result: highlightResult }}
+                onToggleClass={toggleClass}
+                onEduGrade={setEduGrade}
+                onClearHighlight={() => setSelected([])}
+              />
+            )}
+            {tab === "search" && (
+              <SearchView
+                query={searchQuery}
+                options={searchOptions}
+                result={searchResult}
+                current={currentHit}
+                onQuery={setSearchQuery}
+                onOptions={setSearchOptions}
+                onFocus={focusHit}
+                frequency={result.stats.frequency.kanji}
+                glyphStyle={glyphStyle}
+              />
+            )}
+          </div>
 
           <p class="note">
             字形表示の書体: {GLYPH_FONT_FAMILY[glyphStyle]}

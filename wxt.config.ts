@@ -1,7 +1,15 @@
 import { defineConfig } from "wxt";
 import preact from "@preact/preset-vite";
+import { resolve } from "node:path";
 
 export default defineConfig({
+  hooks: {
+    // ライセンス表記を拡張機能のパッケージに入れる（設定画面の「このデータについて」から開く）
+    "build:publicAssets": (_wxt, files) => {
+      files.push({ absoluteSrc: resolve("THIRD_PARTY_NOTICES.md"), relativeDest: "THIRD_PARTY_NOTICES.txt" });
+      files.push({ absoluteSrc: resolve("LICENSE"), relativeDest: "LICENSE.txt" });
+    },
+  },
   vite: () => ({
     plugins: [preact()],
   }),

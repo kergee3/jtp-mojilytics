@@ -30,7 +30,8 @@ const AJ1_VARIANT_LAYER = {
   css: "color: #a0003c; text-decoration: underline dotted 3px #a0003c;",
 };
 
-type SearchResultMessage = Extract<ContentToPanel, { type: "searchResult" }>;
+/** 検索結果（seq と処理時間は呼び出し側で付ける） */
+type SearchResultMessage = Omit<Extract<ContentToPanel, { type: "searchResult" }>, "seq" | "elapsedMs">;
 
 /** ヒットの中の AJ1 異体字グループの文字。位置は連結文字列上の [start, end) */
 interface Aj1Char {

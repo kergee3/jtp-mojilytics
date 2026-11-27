@@ -21,6 +21,10 @@ function post(msg: PopupToContent) {
   parent.postMessage(msg, "*");
 }
 
+function focusSelected() {
+  document.querySelector<HTMLElement>(".variant-card.selected")?.focus({ preventScroll: true });
+}
+
 function Popup() {
   const [data, setData] = useState(readHash);
   const [glyphSetting, setGlyphSetting] = useState<Settings["glyphStyle"]>(DEFAULT_SETTINGS.glyphStyle);
@@ -38,9 +42,15 @@ function Popup() {
     };
   }, []);
 
+  // キーボードで操作できるよう、選んだ字のカードにフォーカスを置く。
+  // 編集できる領域の文字をクリックしたとき（data.focus が偽）は置かない（ページのカーソルを奪わない）
+  useEffect(() => {
+    if (data?.focus) focusSelected();
+  }, [data]);
+
   if (!data) return null;
   return (
-    <div class="popup">
+    <div class="popup" role="dialog" aria-label={`「${data.set.source}」の異体字の候補`}>
       <button class="close" onClick={() => post({ mojilytics: "popup", type: "close" })} aria-label="閉じる" title="閉じる（Esc）">
         ×
       </button>

@@ -1,0 +1,71 @@
+// 境界ケース（Phase 7）: 分析できないページ、SPA の画面の切り替え、編集できる領域。
+// file:// のページは、テストの Chromium（--load-extension で読み込む）ではファイルへのアクセスが許可されているため確かめられない。
+// エラーの文言の判定は単体テスト（tests/unit/inject-error.test.ts）で確かめる
+
+import type { BrowserContext, Page } from "@playwright/test";
+import { test, expect } from "./fixtures";
+
+/** url を開いたタブを対象にしたサイドパネルを開く（分析できるとは限らないので、結果の表示は待たない） */
+async function openPanelFor(context: BrowserContext, extensionId: string, url: string): Promise<{ target: Page; panel: Page }> {
+  const target = await context.newPage();
+  await target.goto(url).catch(() => {}); // エラーページになる URL では goto が失敗する
+  // chrome:// などの URL は tabs 権限がないと見えないので、開いたばかりのアクティブなタブを対象にする
+  const [sw] = context.serviceWorkers();
+  const tabId = await sw!.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id);
+  expect(tabId, `タブ ${url}`).toBeDefined();
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`);
+  return { target, panel };
+}
+
+test.describe("分析できないページでは、理由を表示する", () => {
+  test("ブラウザーの内部のページ（chrome://）", async ({ context, extensionId }) => {
+    const { panel } = await openPanelFor(context, extensionId, "chrome://version/");
+    await expect(panel.getByTestId("error")).toContainText("ブラウザーの内部のページは分析できません");
+    await expect(panel.getByTestId("error").locator("summary")).toHaveText("詳細");
+  });
+
+  test("読み込みに失敗したときのエラー画面", async ({ context, extensionId }) => {
+    const { panel } = await openPanelFor(context, extensionId, "http://127.0.0.1:1/");
+    await expect(panel.getByTestId("error")).toContainText("エラー画面は分析できません");
+  });
+});
+
+test("SPA の画面の切り替え（pushState）を知らせる。ページ内リンク（# だけの変化）では知らせない", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("spa.html");
+  await target.click("#anchor");
+  await expect.poll(() => target.evaluate(() => location.hash)).toBe("#section");
+  await panel.page.waitForTimeout(1500); // 本文の変更の通知（1 秒待ってから送る）が来ないことも確かめる
+  await expect(panel.page.getByTestId("changed")).toHaveCount(0);
+
+  await target.click("#go");
+  await expect(panel.page.getByTestId("changed")).toContainText("別の画面に移りました");
+
+  // 再分析すると知らせを消し、新しい画面を数える
+  await panel.page.getByTestId("analyze").click();
+  await expect(panel.page.getByTestId("changed")).toHaveCount(0);
+  await expect(panel.page.getByTestId("page-url")).toContainText("spa.html?page=2");
+});
+
+test("編集できる領域の文字は、ポップアップを開いてもカーソルを奪わない", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("editable.html");
+  await panel.page.getByTestId("tab-search").click();
+  await panel.page.getByTestId("search-input").fill("葛");
+  await expect(panel.page.getByTestId("search-count")).toHaveText("1 / 1 件");
+
+  await target.bringToFront();
+  const { x, y } = await target.evaluate(() => {
+    const text = document.getElementById("editor")!.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(text, 3);
+    range.setEnd(text, 4);
+    const r = range.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await target.mouse.click(x, y);
+  await expect(target.frameLocator('[data-testid="mojilytics-popup"]').getByTestId("variant-card")).toHaveCount(2);
+  await target.waitForTimeout(500); // ポップアップの読み込みの後でフォーカスが移らないことも確かめる
+  // カーソルは編集できる領域に残っている（クリックをページに渡し、ポップアップにフォーカスを移さない）
+  expect(await target.evaluate(() => document.activeElement?.id)).toBe("editor");
+  expect(await target.evaluate(() => getSelection()?.anchorNode?.parentElement?.id)).toBe("editor");
+});

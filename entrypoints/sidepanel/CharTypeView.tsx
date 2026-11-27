@@ -1,4 +1,4 @@
-import { Fragment } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { CHAR_TYPES, CHAR_TYPE_LABELS, type CountedCharType } from "@/src/core/char-type";
 import { percent, type TextStats } from "@/src/core/stats";
@@ -20,6 +20,28 @@ const SPACE_COLOR = "#dddddd";
 export const fmt = (n: number) => n.toLocaleString("ja-JP");
 
 /**
+ * 表の行を開閉するボタン（行の見出しに置く）。キーボードとスクリーンリーダーで操作できるようにする。
+ * 行全体のクリックでも開閉するので、ボタンのクリックは行に伝えない
+ */
+export function RowToggle({ open, onToggle, children }: { open: boolean; onToggle: () => void; children: ComponentChildren }) {
+  return (
+    <button
+      class="row-toggle"
+      aria-expanded={open}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+    >
+      <span class="caret" aria-hidden="true">
+        {open ? "▾" : "▸"}
+      </span>
+      {children}
+    </button>
+  );
+}
+
+/**
  * 文字種の表。行をクリックすると、その文字種の文字の一覧を開く。
  * spaceInTotal が真なら、空白・制御文字も行として表示し、割合の分母に含める。
  */
@@ -30,7 +52,14 @@ export function CharTypeView({ stats, spaceInTotal }: { stats: TextStats; spaceI
 
   return (
     <section class="char-types">
-      <div class="stack-bar" role="img" aria-label="文字種の割合">
+      <div
+        class="stack-bar"
+        role="img"
+        aria-label={`文字種の割合: ${rows
+          .filter((r) => r.count > 0)
+          .map((r) => `${CHAR_TYPE_LABELS[r.type]} ${percent(r.count, total).toFixed(1)}%`)
+          .join("、")}`}
+      >
         {rows
           .filter((r) => r.count > 0)
           .map((r) => (
@@ -65,9 +94,10 @@ export function CharTypeView({ stats, spaceInTotal }: { stats: TextStats; spaceI
                   title="クリックすると文字の一覧を表示します"
                 >
                   <th scope="row">
-                    <span class="caret">{isOpen ? "▾" : "▸"}</span>
-                    <span class="swatch" style={{ background: CHAR_TYPE_COLORS[r.type] }} />
-                    {CHAR_TYPE_LABELS[r.type]}
+                    <RowToggle open={isOpen} onToggle={() => setOpen(isOpen ? null : r.type)}>
+                      <span class="swatch" aria-hidden="true" style={{ background: CHAR_TYPE_COLORS[r.type] }} />
+                      {CHAR_TYPE_LABELS[r.type]}
+                    </RowToggle>
                   </th>
                   <td class="num" data-field="count">
                     {fmt(r.count)}
@@ -94,7 +124,7 @@ export function CharTypeView({ stats, spaceInTotal }: { stats: TextStats; spaceI
             <tr data-char-type="space">
               <th scope="row">
                 <span class="caret" />
-                <span class="swatch" style={{ background: SPACE_COLOR }} />
+                <span class="swatch" aria-hidden="true" style={{ background: SPACE_COLOR }} />
                 空白・制御
               </th>
               <td class="num" data-field="count">

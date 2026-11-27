@@ -6,7 +6,7 @@ import { KANJI_TIERS, KANJI_TIER_LABELS, kanjiTierOf, percent, type KanjiTier, t
 import { kanjiInfo, type Aj1Role, type JisLevel } from "@/src/core/kanji-db";
 import { HIGHLIGHT_CLASS_IDS, HIGHLIGHT_CLASS_LABELS, type HighlightClassId } from "@/src/core/highlight-classes";
 import { CharList } from "./CharList";
-import { fmt } from "./CharTypeView";
+import { fmt, RowToggle } from "./CharTypeView";
 
 const JIS_LABELS: Record<JisLevel, string> = { 1: "第1水準", 2: "第2水準", 3: "第3水準", 4: "第4水準", 0: "JIS X 0213 外" };
 const AJ1_LABELS: Record<Aj1Role, string> = { rep: "代表字として出現", variant: "異体字として出現", none: "異体字なし" };
@@ -33,7 +33,7 @@ export interface HighlightState {
   selected: HighlightClassId[];
   eduGrade: number;
   colors: Record<HighlightClassId, string>;
-  result: { ranges: number; truncated: boolean } | null;
+  result: { ranges: number; truncated: boolean; elapsedMs: number } | null;
 }
 
 interface Props {
@@ -52,14 +52,25 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
   const [gradesOpen, setGradesOpen] = useState(false);
   const k = stats.kanji;
 
-  const row = (key: string, label: preact.ComponentChildren, count: number, unique: number, items: Items, cls = "") => {
+  const row = (
+    key: string,
+    label: preact.ComponentChildren,
+    count: number,
+    unique: number,
+    items: Items,
+    cls = "",
+    /** 見出しの開閉ボタンの後ろに置くもの（ボタンの中に別のボタンは置けないため） */
+    extra?: preact.ComponentChildren,
+  ) => {
     const isOpen = open === key;
     return (
       <Fragment key={key}>
         <tr data-kanji-row={key} class={`clickable ${cls} ${isOpen ? "open" : ""}`} onClick={() => setOpen(isOpen ? null : key)}>
           <th scope="row">
-            <span class="caret">{isOpen ? "▾" : "▸"}</span>
-            {label}
+            <RowToggle open={isOpen} onToggle={() => setOpen(isOpen ? null : key)}>
+              {label}
+            </RowToggle>
+            {extra}
           </th>
           <td class="num" data-field="count">
             {fmt(count)}
@@ -110,23 +121,23 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
             <Fragment key={t}>
               {row(
                 t,
-                <>
-                  {KANJI_TIER_LABELS[t]}
-                  {t === "edu" && (
-                    <button
-                      class="link small"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setGradesOpen(!gradesOpen);
-                      }}
-                    >
-                      {gradesOpen ? "学年を隠す" : "学年別"}
-                    </button>
-                  )}
-                </>,
+                KANJI_TIER_LABELS[t],
                 k.tier[t].count,
                 k.tier[t].unique,
                 groups.tier[t],
+                "",
+                t === "edu" && (
+                  <button
+                    class="link small"
+                    aria-expanded={gradesOpen}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setGradesOpen(!gradesOpen);
+                    }}
+                  >
+                    {gradesOpen ? "学年を隠す" : "学年別"}
+                  </button>
+                ),
               )}
               {t === "edu" &&
                 gradesOpen &&
@@ -176,7 +187,7 @@ function HighlightControls({
           <li key={id}>
             <label>
               <input type="checkbox" data-highlight-class={id} checked={selected.includes(id)} onChange={() => onToggleClass(id)} />
-              <span class="swatch" style={{ background: colors[id] }} />
+              <span class="swatch" aria-hidden="true" style={{ background: colors[id] }} />
               {HIGHLIGHT_CLASS_LABELS[id]}
             </label>
             {id === "edu" && (
@@ -197,7 +208,7 @@ function HighlightControls({
           ハイライト解除
         </button>
         {result && selected.length > 0 && (
-          <span class="note" data-testid="highlight-result">
+          <span class="note" role="status" data-testid="highlight-result" data-elapsed-ms={result.elapsedMs}>
             {fmt(result.ranges)} 箇所をハイライト
             {result.truncated && "（多すぎるため一部だけ表示しています）"}
           </span>

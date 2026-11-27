@@ -71,6 +71,7 @@ export function SearchView({ query, options, result, current, onQuery, onOptions
         class="search-input"
         placeholder="ページ内を検索"
         value={query}
+        aria-label="ページ内を検索"
         autoFocus
         data-testid="search-input"
         onInput={(e) => onQuery(e.currentTarget.value)}
@@ -84,7 +85,7 @@ export function SearchView({ query, options, result, current, onQuery, onOptions
           }
         }}
       />
-      <div class="search-options">
+      <div class="search-options" role="group" aria-label="検索のオプション">
         {OPTION_LABELS.map(([key, label]) => (
           <label key={key}>
             <input type="checkbox" checked={options[key]} onChange={(e) => onOptions({ ...options, [key]: e.currentTarget.checked })} />
@@ -93,11 +94,15 @@ export function SearchView({ query, options, result, current, onQuery, onOptions
         ))}
       </div>
 
-      {result?.error && <p class="status error">正規表現が正しくありません: {result.error}</p>}
+      {result?.error && (
+        <p class="status error" role="alert">
+          正規表現が正しくありません: {result.error}
+        </p>
+      )}
 
       {query && result && !result.error && (
         <div class="search-nav">
-          <span data-testid="search-count">
+          <span data-testid="search-count" data-elapsed-ms={result.elapsedMs} role="status">
             {total === 0 ? "見つかりません" : `${fmt(current + 1)} / ${fmt(total)} 件`}
             {result.truncated && "（上限に達したため、以降は検索していません）"}
           </span>
@@ -119,9 +124,34 @@ export function SearchView({ query, options, result, current, onQuery, onOptions
       )}
 
       {hits.length > 0 && (
-        <ol class="hit-list" ref={listRef} data-testid="hit-list">
+        <ol
+          class="hit-list"
+          ref={listRef}
+          data-testid="hit-list"
+          role="listbox"
+          aria-label="ヒット一覧"
+          tabIndex={0}
+          aria-activedescendant={current >= 0 && current < hits.length ? `hit-${current}` : undefined}
+          onKeyDown={(e) => {
+            // 一覧にフォーカスがあるときは ↑ ↓ Home End で選ぶ（WAI-ARIA のリストボックスのパターン）
+            const last = hits.length - 1;
+            const next =
+              e.key === "ArrowDown" ? Math.min(current + 1, last) : e.key === "ArrowUp" ? Math.max(current - 1, 0) : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
+            if (next < 0) return;
+            e.preventDefault();
+            if (next !== current) onFocus(next);
+          }}
+        >
           {hits.map((h, i) => (
-            <li key={i} data-index={i} class={i === current ? "current" : ""} onClick={() => onFocus(i)}>
+            <li
+              key={i}
+              id={`hit-${i}`}
+              data-index={i}
+              role="option"
+              aria-selected={i === current}
+              class={i === current ? "current" : ""}
+              onClick={() => onFocus(i)}
+            >
               {hasVariants[i] && <span class="has-variants">異体字</span>}
               <span class="ctx">{h.before}</span>
               <mark>{h.match}</mark>
@@ -133,7 +163,7 @@ export function SearchView({ query, options, result, current, onQuery, onOptions
       {result && result.total > MAX_LISTED_HITS && (
         <p class="note">一覧には先頭の {fmt(MAX_LISTED_HITS)} 件だけを表示しています（ハイライトはすべてのヒットに付けています）。</p>
       )}
-      <p class="note">↓ / Enter で次へ、↑ / Shift+Enter で前へ移動します。</p>
+      <p class="note">検索欄で ↓ / Enter を押すと次へ、↑ / Shift+Enter で前へ移動します。一覧にフォーカスがあるときは ↑ ↓ で選べます。</p>
     </section>
   );
 }

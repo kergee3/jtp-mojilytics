@@ -15,10 +15,10 @@ export const CONTENT_SCRIPT_FILE = "content-scripts/content.js";
 
 export type PanelToContent =
   | { type: "analyze"; options: ExtractOptions }
-  /** 漢字分類のハイライトを置き換える。requests が空ならハイライトを消す */
-  | { type: "highlight"; requests: HighlightRequest[] }
+  /** 漢字分類のハイライトを置き換える。requests が空ならハイライトを消す。seq は応答にそのまま返す（古い応答を捨てるため） */
+  | { type: "highlight"; requests: HighlightRequest[]; seq: number }
   /** 検索してヒットをハイライトし、最初のヒットへスクロールする。query が空なら検索のハイライトを消す */
-  | { type: "search"; query: string; options: SearchOptions }
+  | { type: "search"; query: string; options: SearchOptions; seq: number }
   /** index 番目のヒットを選び、そこへスクロールする */
   | { type: "focusHit"; index: number };
 
@@ -63,6 +63,8 @@ export interface PopupData {
   set: VariantSet;
   /** 対象ページの body の font-family（書体の判定に使う） */
   bodyFontFamily: string;
+  /** 選んだ字のカードにフォーカスを置くか（編集できる領域の文字では置かない。カーソルを奪わないため） */
+  focus: boolean;
 }
 
 /** 異体字ポップアップ → Content Script（window.postMessage） */
@@ -73,12 +75,23 @@ export const POPUP_PAGE = "variant-popup.html";
 
 export type ContentToPanel =
   | ({ type: "analysis" } & AnalysisResult)
-  | { type: "pageChanged" }
+  /** 分析した後にページが変わった。urlChanged は同じタブの中で別の画面に移った（SPA の画面の切り替え） */
+  | { type: "pageChanged"; urlChanged: boolean }
   /** ハイライトした Range の数。truncated は上限（MAX_RANGES）で打ち切ったか */
-  | { type: "highlighted"; ranges: number; truncated: boolean }
+  | { type: "highlighted"; seq: number; ranges: number; truncated: boolean; elapsedMs: number }
   /**
    * 検索結果。total はヒット数、hits は先頭から MAX_LISTED_HITS 件まで。
    * truncated はヒット数の上限（MAX_HITS）で打ち切ったか。error は正規表現が不正なときのメッセージ
    */
-  | { type: "searchResult"; query: string; total: number; truncated: boolean; hits: SearchHitView[]; error?: string }
+  | {
+      type: "searchResult";
+      seq: number;
+      query: string;
+      total: number;
+      truncated: boolean;
+      hits: SearchHitView[];
+      error?: string;
+      /** Content Script 内の処理時間（ms） */
+      elapsedMs?: number;
+    }
   | { type: "error"; message: string };

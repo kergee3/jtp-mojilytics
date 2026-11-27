@@ -3,6 +3,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { HIGHLIGHT_CLASS_IDS, HIGHLIGHT_CLASS_LABELS, DEFAULT_HIGHLIGHT_COLORS } from "@/src/core/highlight-classes";
 import type { Settings } from "@/src/shared/settings";
+import { DATA_VERSION, dataSummary } from "@/src/core/kanji-db";
+import { fmt } from "./CharTypeView";
 
 const ALL_SITES = { origins: ["<all_urls>"] };
 
@@ -87,6 +89,46 @@ export function SettingsView({ settings, onChange, onClose }: { settings: Settin
       ) : (
         <button onClick={async () => setAllSites(await chrome.permissions.request(ALL_SITES))}>すべてのサイトで自動分析を許可</button>
       )}
+
+      <AboutData />
+    </section>
+  );
+}
+
+/** 「このデータについて」: 拡張機能とデータの版、ライセンス表記（spec 5.1） */
+function AboutData() {
+  const summary = dataSummary();
+  const open = (file: string) => chrome.tabs.create({ url: chrome.runtime.getURL(file) });
+  return (
+    <section class="about" data-testid="about">
+      <h3>このデータについて</h3>
+      <dl class="about-list">
+        <dt>拡張機能の版</dt>
+        <dd>{chrome.runtime.getManifest().version}</dd>
+        <dt>漢字の分類</dt>
+        <dd>
+          {DATA_VERSION.unihan}（Unihan）、{DATA_VERSION.haitou}（平成29年改訂を反映）
+        </dd>
+        <dt>異体字</dt>
+        <dd>
+          {DATA_VERSION.ivd}（Adobe-Japan1）、{DATA_VERSION.cmap}
+        </dd>
+        <dt>字数</dt>
+        <dd>
+          教育漢字 {fmt(summary.edu)}・常用漢字 {fmt(summary.joyo)}（許容字体を含む）・JIS 第1〜第4水準{" "}
+          {[1, 2, 3, 4].map((l) => fmt(summary.jis[l] ?? 0)).join(" / ")}・AJ1 異体字グループ {fmt(summary.aj1Groups)}（異体字{" "}
+          {fmt(summary.aj1Variants)}）
+        </dd>
+      </dl>
+      <p>
+        <button class="link" onClick={() => open("THIRD_PARTY_NOTICES.txt")}>
+          データのライセンス表記
+        </button>
+        {" ・ "}
+        <button class="link" onClick={() => open("LICENSE.txt")}>
+          この拡張機能のライセンス（Apache License 2.0）
+        </button>
+      </p>
     </section>
   );
 }
