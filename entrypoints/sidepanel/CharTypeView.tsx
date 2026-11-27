@@ -76,9 +76,9 @@ export function CharTypeView({ stats, spaceInTotal }: { stats: TextStats; spaceI
         <thead>
           <tr>
             <th>文字種</th>
-            <th class="num">文字数</th>
-            <th class="num">割合</th>
-            <th class="num" title="重複を除いた文字の種類数">異なり</th>
+            <th class="num" title="重複を含めて数えた文字の数">延べ文字数</th>
+            <th class="num" title="延べ文字数の、総文字数に対する割合">割合</th>
+            <th class="num" title="重複を除いた文字の数。異体字セレクタ（IVS）付きの字や、肌の色が違う絵文字は別の種類として数えます">種類数</th>
           </tr>
         </thead>
         <tbody>

@@ -96,10 +96,10 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
     <thead>
       <tr>
         <th>{title}</th>
-        <th class="num">文字数</th>
-        <th class="num" title="漢字の総数に対する割合">漢字中</th>
+        <th class="num" title="重複を含めて数えた文字の数">延べ文字数</th>
+        <th class="num" title="漢字の延べ文字数に対する割合">漢字中</th>
         <th class="num" title="ページの総文字数に対する割合">全体</th>
-        <th class="num" title="重複を除いた文字の種類数">異なり</th>
+        <th class="num" title="重複を除いた文字の数。異体字セレクタ（IVS）付きの字や、肌の色が違う絵文字は別の種類として数えます">種類数</th>
       </tr>
     </thead>
   );
@@ -108,7 +108,7 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
     <section class="kanji">
       <p class="summary">
         漢字 <strong data-testid="kanji-total">{fmt(k.total)}</strong> 文字
-        <span class="sub">（異なり {fmt(k.unique)}・全体の {percent(k.total, grandTotal).toFixed(1)}%）</span>
+        <span class="sub">（種類数 {fmt(k.unique)}・全体の {percent(k.total, grandTotal).toFixed(1)}%）</span>
       </p>
 
       <HighlightControls highlight={highlight} onToggleClass={onToggleClass} onEduGrade={onEduGrade} onClear={onClearHighlight} />
