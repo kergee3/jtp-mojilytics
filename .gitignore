@@ -4,3 +4,5 @@ node_modules/
 stats.html
 *.log
 data/raw/
+test-results/
+playwright-report/

@@ -1,0 +1,97 @@
+/// <reference types="node" />
+// E2E テストの共通部品: 拡張機能を読み込んだ Chromium、テスト用 HTML のサーバー、サイドパネルの操作。
+
+import { test as base, chromium, expect, type BrowserContext, type Page } from "@playwright/test";
+import { createServer, type Server } from "node:http";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+
+const ROOT = join(import.meta.dirname, "../..");
+const EXTENSION_DIR = join(ROOT, ".output/chrome-mv3-e2e");
+const FIXTURES_DIR = join(ROOT, "tests/fixtures");
+
+/**
+ * テスト用 HTML を返すサーバー。127.0.0.1 と localhost は別オリジンになるので、
+ * HTML 内の {{CROSS_ORIGIN}} を http://localhost:<port> に置き換えてクロスオリジンの iframe を作る。
+ */
+async function startServer(): Promise<{ server: Server; origin: string }> {
+  const server = createServer(async (req, res) => {
+    try {
+      const name = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname).replace(/^\/+/, "");
+      if (name.includes("..")) throw new Error("bad path");
+      const port = (server.address() as AddressInfo).port;
+      const body = (await readFile(join(FIXTURES_DIR, name), "utf8")).replaceAll("{{CROSS_ORIGIN}}", `http://localhost:${port}`);
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { server, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
+export interface Panel {
+  page: Page;
+  /** 文字種の文字数（data-char-type 行の値） */
+  count(type: string): Promise<number>;
+  total(): Promise<number>;
+  space(): Promise<number>;
+}
+
+type Fixtures = {
+  context: BrowserContext;
+  extensionId: string;
+  origin: string;
+  /** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開く */
+  openPanel: (fixture: string) => Promise<{ target: Page; panel: Panel }>;
+};
+
+export const test = base.extend<Fixtures, { serverInfo: { origin: string } }>({
+  serverInfo: [
+    async ({}, use) => {
+      const { server, origin } = await startServer();
+      await use({ origin });
+      server.close();
+    },
+    { scope: "worker" },
+  ],
+  origin: async ({ serverInfo }, use) => use(serverInfo.origin),
+  context: async ({}, use) => {
+    const context = await chromium.launchPersistentContext("", {
+      headless: true,
+      ...(process.env.E2E_CHROMIUM_PATH ? { executablePath: process.env.E2E_CHROMIUM_PATH } : {}),
+      args: [`--disable-extensions-except=${EXTENSION_DIR}`, `--load-extension=${EXTENSION_DIR}`],
+    });
+    await use(context);
+    await context.close();
+  },
+  extensionId: async ({ context }, use) => {
+    let [sw] = context.serviceWorkers();
+    sw ??= await context.waitForEvent("serviceworker");
+    await use(new URL(sw.url()).host);
+  },
+  openPanel: async ({ context, extensionId, origin }, use) => {
+    await use(async (fixture) => {
+      const target = await context.newPage();
+      const url = `${origin}/${fixture}`;
+      await target.goto(url);
+      const [sw] = context.serviceWorkers();
+      const tabId = await sw!.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id, url);
+      expect(tabId, "テスト用ページのタブ").toBeDefined();
+      const page = await context.newPage();
+      await page.goto(`chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`);
+      await expect(page.getByTestId("total")).toBeVisible();
+      const num = async (selector: string) => Number((await page.locator(selector).innerText()).replace(/[^\d]/g, ""));
+      const panel: Panel = {
+        page,
+        count: (type) => num(`tr[data-char-type="${type}"] [data-field="count"]`),
+        total: () => num(`[data-testid="total"]`),
+        space: () => num(`[data-field="space"]`),
+      };
+      return { target, panel };
+    });
+  },
+});
+
+export { expect };

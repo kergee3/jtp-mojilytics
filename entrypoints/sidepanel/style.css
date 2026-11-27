@@ -2,6 +2,9 @@
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
   font-size: 14px;
+  --border: color-mix(in srgb, currentColor 20%, transparent);
+  --muted: color-mix(in srgb, currentColor 60%, transparent);
+  --accent: #0072b2;
 }
 body {
   margin: 0;
@@ -18,35 +21,126 @@ h1 {
   font-size: 16px;
   margin: 0;
 }
-h2 {
-  font-size: 14px;
-  margin: 16px 0 4px;
+.status {
+  white-space: pre-wrap;
 }
 .error {
-  color: #c62828;
-  white-space: pre-wrap;
+  color: #d55e00;
+}
+.note,
+.sub,
+.page-url {
+  color: var(--muted);
+  font-size: 12px;
 }
 .page-title {
   font-weight: bold;
-  margin-bottom: 0;
+  margin: 12px 0 0;
 }
-.page-url,
-.note {
-  color: GrayText;
+.page-url {
+  margin: 2px 0 0;
+  word-break: break-all;
+}
+.summary {
+  margin: 8px 0 0;
+}
+.summary strong {
+  font-size: 18px;
+}
+.changed {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #e69f00 20%, transparent);
+}
+
+/* タブ */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.tabs button {
+  border: none;
+  background: none;
+  color: inherit;
+  padding: 6px 10px;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.tabs button.active {
+  border-bottom-color: var(--accent);
+  font-weight: bold;
+}
+
+/* 文字種 */
+.stack-bar {
+  display: flex;
+  height: 14px;
+  border-radius: 3px;
+  overflow: hidden;
+  margin: 8px 0;
+  background: var(--border);
+}
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.stats-table th,
+.stats-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: normal;
+}
+.stats-table thead th {
+  color: var(--muted);
   font-size: 12px;
-  word-break: break-all;
 }
-dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 8px;
+.stats-table tfoot th,
+.stats-table tfoot td {
+  font-weight: bold;
+  border-bottom: none;
 }
-dt {
-  color: GrayText;
+.stats-table .num {
+  text-align: right;
+  white-space: nowrap;
 }
-dd {
-  margin: 0;
-  word-break: break-all;
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: baseline;
+}
+.pct {
+  position: relative;
+  min-width: 64px;
+}
+.pct-bar {
+  position: absolute;
+  left: 0;
+  top: 25%;
+  height: 50%;
+  opacity: 0.25;
+  border-radius: 2px;
+}
+.pct-text {
+  position: relative;
+}
+
+/* 字形表示テスト */
+.glyph-test {
+  margin-top: 16px;
+}
+.glyph-test summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
 }
 .glyphs {
   list-style: none;
@@ -59,7 +153,7 @@ dd {
   display: flex;
   flex-direction: column;
   align-items: center;
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px;
 }
@@ -70,5 +164,19 @@ dd {
 .label {
   font-family: system-ui, sans-serif;
   font-size: 11px;
-  color: GrayText;
+  color: var(--muted);
+}
+
+/* 未分析 */
+.idle button {
+  margin-top: 4px;
+}
+.detail {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.detail pre {
+  white-space: pre-wrap;
+  word-break: break-all;
 }

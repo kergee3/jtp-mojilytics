@@ -1,128 +1,178 @@
-import { useEffect, useState } from "preact/hooks";
-import { CONTENT_SCRIPT_FILE, PORT_NAME, type ContentToPanel, type PanelToContent } from "@/src/shared/messages";
-import { detectGlyphStyle, GLYPH_FONT_FAMILY, type GlyphStyle } from "@/src/core/font-style";
-import { ensureGlyphs } from "@/src/shared/glyph-font";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import type { AnalysisResult, BackgroundToPanel, ContentToPanel } from "@/src/shared/messages";
+import { DEFAULT_EXTRACT_OPTIONS } from "@/src/content/extract";
+import { detectGlyphStyle, GLYPH_FONT_FAMILY } from "@/src/core/font-style";
+import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
+import { CharTypeView } from "./CharTypeView";
+import { GlyphTest } from "./GlyphTest";
 
 type State =
-  | { status: "idle" }
-  | { status: "connecting" }
-  | { status: "connected"; page: Extract<ContentToPanel, { type: "pong" }>; style: GlyphStyle }
+  | { status: "analyzing" }
+  | { status: "ready"; result: AnalysisResult; changed: boolean }
+  /** 分析していない（権限がない・ページが遷移した）。message で理由を、detail で元のエラーを示す */
+  | { status: "idle"; message: string; noPermission?: boolean; detail?: string }
   | { status: "error"; message: string };
 
-/** 字形表示テスト用（spec 5.2 の例）。[基底字, VS の番号, 説明] */
-const GLYPH_SAMPLES: [string, number | null, string][] = [
-  ["葛", null, "葛 U+845B（代表字）"],
-  ["葛", 0, "葛 + U+E0100（異体字）"],
-  ["辻", null, "辻 U+8FBB（代表字）"],
-  ["辻", 0, "辻 + U+E0100（異体字）"],
-  ["父", null, "父 U+7236（代表字）"],
-  ["父", 1, "父 + U+E0101（異体字）"],
+type Tab = "charTypes" | "kanji" | "search";
+const TABS: [Tab, string][] = [
+  ["charTypes", "文字種"],
+  ["kanji", "漢字分類"],
+  ["search", "検索"],
 ];
-const sampleText = ([base, vs]: (typeof GLYPH_SAMPLES)[number]) =>
-  vs === null ? base : base + String.fromCodePoint(0xe0100 + vs);
 
-async function connectToActiveTab(): Promise<Extract<ContentToPanel, { type: "pong" }>> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.id === undefined) throw new Error("対象のタブが見つかりません");
-  try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: [CONTENT_SCRIPT_FILE] });
-  } catch (e) {
-    throw new Error(
-      "このページには注入できません。chrome:// などのページか、ツールバーのアイコンをこのタブでまだクリックしていない可能性があります。\n" +
-        String(e),
-    );
-  }
-  const port = chrome.tabs.connect(tab.id, { name: PORT_NAME });
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Content Script から応答がありません")), 3000);
-    port.onMessage.addListener((msg: ContentToPanel) => {
-      if (msg.type === "pong") {
-        clearTimeout(timer);
-        port.disconnect();
-        resolve(msg);
-      }
-    });
-    port.postMessage({ type: "ping" } satisfies PanelToContent);
-  });
-}
+const NO_PERMISSION_MESSAGE = "このタブはまだ分析できません。ツールバーの mojilytics のアイコンをクリックすると、このタブを分析します。";
+
+/** 任意の権限（spec 2.1）。許可すると、アイコンをクリックしなくてもタブの切り替え時に分析できる */
+const ALL_SITES = { origins: ["<all_urls>"] };
 
 export function App() {
-  const [state, setState] = useState<State>({ status: "idle" });
-  const [fontStatus, setFontStatus] = useState<"loading" | "ok" | "failed">("loading");
+  const [state, setState] = useState<State>({ status: "analyzing" });
+  const [tab, setTab] = useState<Tab>("charTypes");
+  const connection = useRef<{ close: () => void } | null>(null);
+  const targetTabId = useRef<number | null>(null);
+  /** 分析の要求番号。タブを素早く切り替えたとき、古い要求の結果を捨てる */
+  const generation = useRef(0);
 
-  const analyze = async () => {
-    setState({ status: "connecting" });
-    try {
-      const page = await connectToActiveTab();
-      setState({ status: "connected", page, style: detectGlyphStyle(page.bodyFontFamily) });
-    } catch (e) {
-      setState({ status: "error", message: e instanceof Error ? e.message : String(e) });
+  const analyze = useCallback(async () => {
+    const gen = ++generation.current;
+    const update = (s: State | ((prev: State) => State)) => {
+      if (gen === generation.current) setState(s);
+    };
+    connection.current?.close();
+    connection.current = null;
+    setState({ status: "analyzing" });
+    const target = await resolveTargetTab();
+    if (target?.id === undefined) {
+      update({ status: "error", message: "対象のタブが見つかりません" });
+      return;
     }
-  };
-
-  // パネルを開いたら、いまのタブを分析する
-  useEffect(() => {
-    void analyze();
-    const reset = () => setState({ status: "idle" });
-    const onUpdated = (_id: number, info: chrome.tabs.OnUpdatedInfo) => {
-      if (info.status === "complete") reset();
-    };
-    chrome.tabs.onActivated.addListener(reset);
-    chrome.tabs.onUpdated.addListener(onUpdated);
-    return () => {
-      chrome.tabs.onActivated.removeListener(reset);
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-    };
+    targetTabId.current = target.id;
+    try {
+      const conn = await injectAndConnect(
+        target.id,
+        (msg: ContentToPanel) => {
+          if (msg.type === "analysis") update({ status: "ready", result: msg, changed: false });
+          else if (msg.type === "pageChanged") update((s) => (s.status === "ready" ? { ...s, changed: true } : s));
+          else if (msg.type === "error") update({ status: "error", message: msg.message });
+        },
+        () => update({ status: "idle", message: "ページが移動または再読み込みされました。" }),
+      );
+      if (gen !== generation.current) {
+        conn.close();
+        return;
+      }
+      connection.current = conn;
+      conn.send({ type: "analyze", options: DEFAULT_EXTRACT_OPTIONS });
+    } catch (e) {
+      if (e instanceof InjectError && e.noPermission)
+        update({ status: "idle", message: NO_PERMISSION_MESSAGE, noPermission: true, detail: e.message });
+      else update({ status: "error", message: `このページは分析できません（chrome:// のページ、Chrome ウェブストアなど）。\n${String(e)}` });
+    }
   }, []);
 
-  const style: GlyphStyle = state.status === "connected" ? state.style : "sans";
+  // パネルを開いたら分析する。ツールバーのアイコンのクリック（Service Worker から通知）、
+  // タブの切り替え、ページの読み込み完了でも分析を試みる（権限がなければアイコンのクリックを案内する）
   useEffect(() => {
-    setFontStatus("loading");
-    ensureGlyphs(style, GLYPH_SAMPLES.map(sampleText).join("")).then((ok) => setFontStatus(ok ? "ok" : "failed"));
-  }, [style]);
+    void analyze();
+    if (FIXED_TAB_ID !== null) return;
+    let windowId: number | undefined;
+    chrome.windows.getCurrent().then((w) => (windowId = w.id));
+    const onActivated = (info: chrome.tabs.OnActivatedInfo) => {
+      if (info.windowId === windowId) void analyze();
+    };
+    const onUpdated = (tabId: number, info: chrome.tabs.OnUpdatedInfo) => {
+      if (tabId === targetTabId.current && info.status === "complete") void analyze();
+    };
+    const onMessage = (msg: BackgroundToPanel) => {
+      if (msg.type === "actionClicked") void analyze();
+    };
+    chrome.tabs.onActivated.addListener(onActivated);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.runtime.onMessage.addListener(onMessage);
+    return () => {
+      chrome.tabs.onActivated.removeListener(onActivated);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.runtime.onMessage.removeListener(onMessage);
+      connection.current?.close();
+    };
+  }, [analyze]);
+
+  /** 全サイトへのアクセスを求める（ボタンのクリックの中で呼ぶ必要がある） */
+  const requestAllSites = async () => {
+    if (await chrome.permissions.request(ALL_SITES)) void analyze();
+  };
+
+  const result = state.status === "ready" ? state.result : null;
+  const glyphStyle = detectGlyphStyle(result?.page.bodyFontFamily ?? "");
 
   return (
     <main>
       <header>
         <h1>mojilytics</h1>
-        <button onClick={analyze} disabled={state.status === "connecting"}>
-          {state.status === "idle" ? "このタブを分析" : "再分析"}
+        <button onClick={analyze} disabled={state.status === "analyzing"} data-testid="analyze">
+          {state.status === "ready" ? "再分析" : "このタブを分析"}
         </button>
       </header>
 
-      {state.status === "connecting" && <p>接続中…</p>}
-      {state.status === "idle" && <p>タブが切り替わりました。「このタブを分析」を押してください。</p>}
-      {state.status === "error" && <p class="error">{state.message}</p>}
-      {state.status === "connected" && (
-        <section>
-          <p class="page-title">{state.page.title || "(無題)"}</p>
-          <p class="page-url">{state.page.url}</p>
-          <dl>
-            <dt>body の font-family</dt>
-            <dd>{state.page.bodyFontFamily || "(なし)"}</dd>
-            <dt>字形表示の書体</dt>
-            <dd>
-              {GLYPH_FONT_FAMILY[state.style]}（{state.style === "serif" ? "明朝系" : "ゴシック系"}）
-            </dd>
-          </dl>
-        </section>
+      {state.status === "analyzing" && <p class="status">分析中…</p>}
+      {state.status === "idle" && (
+        <div class="idle" data-testid="idle">
+          <p class="status">{state.message}</p>
+          {state.noPermission && (
+            <>
+              <p class="note">
+                アイコンをクリックしなくても、タブを切り替えたときに自動で分析させたい場合は、すべてのサイトへのアクセスを許可してください（任意）。
+              </p>
+              <button onClick={requestAllSites}>すべてのサイトで自動分析を許可</button>
+            </>
+          )}
+          {state.detail && (
+            <details class="detail">
+              <summary>詳細</summary>
+              <pre>{state.detail}</pre>
+            </details>
+          )}
+        </div>
+      )}
+      {state.status === "error" && <p class="status error">{state.message}</p>}
+
+      {result && (
+        <>
+          <section class="page-info">
+            <p class="page-title">{result.page.title || "(無題)"}</p>
+            <p class="page-url">{result.page.url}</p>
+            <p class="summary">
+              総文字数 <strong data-testid="total">{result.stats.total.toLocaleString("ja-JP")}</strong>
+              <span class="sub">
+                （テキストノード {result.textNodes.toLocaleString("ja-JP")}・{result.elapsedMs} ms）
+              </span>
+            </p>
+            {state.status === "ready" && state.changed && (
+              <p class="changed" data-testid="changed">
+                ページが変更されました。最新の内容を数えるには「再分析」を押してください。
+              </p>
+            )}
+          </section>
+
+          <nav class="tabs" role="tablist">
+            {TABS.map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={tab === id} class={tab === id ? "active" : ""} onClick={() => setTab(id)}>
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          {tab === "charTypes" && <CharTypeView stats={result.stats} />}
+          {tab === "kanji" && <p class="note">漢字分類の表示は Phase 4 で実装します。</p>}
+          {tab === "search" && <p class="note">検索は Phase 5 で実装します。</p>}
+
+          <p class="note">
+            字形表示の書体: {GLYPH_FONT_FAMILY[glyphStyle]}（body の font-family: {result.page.bodyFontFamily || "なし"}）
+          </p>
+        </>
       )}
 
-      <section>
-        <h2>字形表示テスト</h2>
-        <p class="note">
-          {GLYPH_FONT_FAMILY[style]} を text= 付きで読み込んでいます：
-          {fontStatus === "loading" ? "読み込み中…" : fontStatus === "ok" ? "読み込み完了" : "読み込みに失敗しました"}
-        </p>
-        <ul class="glyphs" style={{ fontFamily: `"${GLYPH_FONT_FAMILY[style]}"` }}>
-          {GLYPH_SAMPLES.map((s) => (
-            <li key={s[2]}>
-              <span class="glyph">{sampleText(s)}</span>
-              <span class="label">{s[2]}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <GlyphTest style={glyphStyle} />
     </main>
   );
 }

@@ -63,8 +63,10 @@ flowchart LR
 | `clipboardWrite`, `offscreen` | 異体字のコピー |
 | `optional_host_permissions: ["<all_urls>"]` | 任意。ユーザーが許可した場合のみ、タブを切り替えたときに自動で再分析する |
 
-- `activeTab` はアイコンを押したタブにしか付与されず、別オリジンへ遷移すると失効する。サイドパネルを開いたまま別タブへ移ったときは「このタブを分析」ボタンを表示し、オプション権限を許可済みなら自動で分析する
+- `activeTab` はアイコンを押したタブにしか付与されず、ページを移動すると失効する。サイドパネルを開いたまま別タブへ移ったときは、アイコンのクリックを案内する。オプション権限を許可済みなら自動で分析する
+- `sidePanel.setPanelBehavior({ openPanelOnActionClick: true })` でパネルを開くと `activeTab` が付与されない。そのため `openPanelOnActionClick` は `false` にし、Service Worker の `action.onClicked`（`activeTab` が付与される）で `sidePanel.open()` を呼んでパネルを開く。パネルが既に開いているときは、Service Worker からパネルに `actionClicked` を送り、そのタブを分析させる
 - Google Fonts の取得に host 権限はいらない。拡張機能ページの既定の CSP は `style-src` / `font-src` を制限しないため
+- E2E テスト用のビルド（`wxt build --mode e2e`、出力先 `.output/chrome-mv3-e2e`）だけは、アイコンのクリックなしで注入できるよう `host_permissions: ["<all_urls>"]` を付ける。公開用のビルドには付けない
 
 ---
 
@@ -72,8 +74,11 @@ flowchart LR
 
 ### 3.1 対象
 - `document.body` 以下のテキストノードを `TreeWalker` で走査する
-- 除外する要素: `script`, `style`, `noscript`, `template`, `svg > style`、および拡張機能自身が挿入した UI
-- 非表示の要素（`display:none`, `visibility:hidden`）は既定で除外する（設定で含められる）。判定には親要素の `checkVisibility({ checkVisibilityCSS: true })` を使い、要素ごとに結果をキャッシュする
+- 除外する要素: `script`, `style`（SVG 内を含む）, `noscript`, `template`, `textarea`, `select`, `object`、および拡張機能自身が挿入した UI（`data-mojilytics-ui` 属性）
+- 空白だけのテキストノード（HTML のインデントや改行）は数えない。テキストの中の空白は「空白・制御」として数える
+- 非表示の要素は既定で除外する（設定で含められる）
+  - `display:none`: `checkVisibility()` が偽の要素を子孫ごと除外する
+  - `visibility:hidden`: 子孫で `visible` に戻せるため、テキストノードごとに親要素の計算済みスタイルで判定する（親要素ごとにキャッシュする）
 - 画面外（スクロールしないと見えない部分）のテキストは含める
 - Shadow DOM: open は走査する。closed も `chrome.dom.openOrClosedShadowRoot()` で走査する
 - iframe: 同一オリジンのものだけ走査する。クロスオリジンの iframe は対象外

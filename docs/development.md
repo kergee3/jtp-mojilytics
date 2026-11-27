@@ -36,7 +36,8 @@ npm install
 
 補足
 - `chrome://` で始まるページや Chrome Web Store のページではエラーが表示される。Chrome の制限によるもので、想定どおり
-- サイドパネルを開いたまま別のタブに移ると「このタブを分析」ボタンが表示される。先にそのタブでツールバーのアイコンをクリックしてから、ボタンを押す（アイコンをクリックしたタブにしか、ページを読む権限 `activeTab` が付与されないため）
+- サイドパネルを開いたまま別のタブに移ると「このタブはまだ分析できません」と表示される。そのタブでツールバーのアイコンをクリックすると分析する（アイコンをクリックしたタブにしか、ページを読む権限 `activeTab` が付与されないため）。ページを再読み込み・移動したときも同じ
+- 毎回アイコンをクリックしたくない場合は、パネルの「すべてのサイトで自動分析を許可」を押して権限を許可すると、タブの切り替えやページの読み込みのたびに自動で分析する（任意）
 - コードを変更したら `npm run build` を実行し、`chrome://extensions` の jtp-mojilytics のカードにある再読み込みボタン（↻）を押す。そのあと対象のページも再読み込みする
 
 ### B. 単体テストを実行する（ドライブ名に注意）
@@ -62,6 +63,26 @@ npm run data:fetch   # 原典データを data\raw\ にダウンロード
 npm run data:build   # src\data\*.json を生成し、字数を検証
 ```
 取得元と版は `scripts/build-data/sources.mjs` で固定している。
+
+### D. E2E テストを実行する
+拡張機能を読み込んだ Chromium で、`tests/fixtures/` のテスト用 HTML を分析し、サイドパネルに表示された文字数を確かめる。
+
+1. **Playwright 用の Chromium を入れる（初回だけ）**
+   ```powershell
+   npx playwright install chromium
+   ```
+   既に別の Chromium があり、それを使いたい場合は、上のかわりに環境変数で実行ファイルを指定する
+   ```powershell
+   $env:E2E_CHROMIUM_PATH = "C:\Users\<ユーザー名>\AppData\Local\ms-playwright\chromium-xxxx\chrome-win64\chrome.exe"
+   ```
+2. **テストを実行する**
+   ```powershell
+   cd C:\chrome-ext\jtp-mojilytics
+   npm run test:e2e
+   ```
+   テスト用のビルド（`.output\chrome-mv3-e2e`）を作ってから Playwright を実行する。`5 passed` のように、すべて passed と表示されれば成功
+
+テスト用のビルドには、ツールバーのアイコンをクリックしなくても注入できるよう、全サイトへのアクセス権限を付けている。**Chrome に読み込んで使うのは A の通常のビルド（`.output\chrome-mv3`）にする。**
 
 ## 1. 技術スタック
 

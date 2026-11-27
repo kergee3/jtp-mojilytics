@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>iframe</title></head>
+<body>
+<p>親</p>
+<iframe srcdoc="<p>子供</p>"></iframe>
+<!-- {{CROSS_ORIGIN}} はテストのサーバーが別オリジンの URL に置き換える -->
+<iframe src="{{CROSS_ORIGIN}}/basic.html"></iframe>
+</body>
+</html>

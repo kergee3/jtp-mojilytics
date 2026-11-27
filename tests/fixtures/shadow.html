@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>Shadow DOM</title></head>
+<body>
+<div id="open"></div>
+<div id="closed"></div>
+<div id="slotted">光</div>
+<script>
+  document.getElementById("open").attachShadow({ mode: "open" }).innerHTML = "<p>開く</p>";
+  document.getElementById("closed").attachShadow({ mode: "closed" }).innerHTML = "<p>閉じる</p>";
+  document.getElementById("slotted").attachShadow({ mode: "open" }).innerHTML = "<b>影</b><slot></slot>";
+</script>
+</body>
+</html>
