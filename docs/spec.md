@@ -82,7 +82,7 @@ flowchart LR
 - 画面外（スクロールしないと見えない部分）のテキストは含める
 - Shadow DOM: open は走査する。closed も `chrome.dom.openOrClosedShadowRoot()` で走査する
 - iframe: 同一オリジンのものだけ走査する。クロスオリジンの iframe は対象外
-- ルビ（`<rt>`, `<rp>`）: 既定では除外する（設定で含められる）
+- ルビ（`<rt>`, `<rp>`）: 既定では除外する（設定で含められる）。含めた場合も、`<rp>` の括弧はルビに対応したブラウザでは `display:none` なので数えない
 - `input` / `textarea` の値と `alt` / `title` 属性は対象外
 
 ### 3.2 分析対象外（制約として明記する）
@@ -128,7 +128,8 @@ flowchart LR
 - 総文字数 = 分類 1（空白・制御）を除いた書記素クラスタの数。空白の数は参考値として別に表示する（設定で分母に含められる）
 - 割合 = 各分類の文字数 ÷ 総文字数 × 100（小数第 1 位まで）
 - 延べ字数に加えて **異なり字数**（重複を除いた文字の種類数）も表示する
-- 表示: 分類ごとの文字数・割合を表と横棒グラフ（または積み上げバー）で示す。分類名をクリックすると、その文字種をハイライトする（任意機能）
+- 表示: 分類ごとの文字数・割合を表と積み上げバーで示す。行をクリックすると、その文字種の文字を出現回数の多い順に一覧表示する（記号・その他はコードポイントも表示）
+- ページの URL は、`%E3%83…` のようなエンコードを戻して表示する
 
 ---
 
@@ -212,10 +213,13 @@ flowchart LR
 - サイドパネルで分類を 1 つ以上選ぶ（チェックボックス）。分類ごとに色を割り当て、凡例を表示する
 - 選べる分類: 教育漢字（学年指定可）/ 常用漢字 / **常用外** / JIS 第1〜第4水準 / JIS 外 / AJ1 異体字あり
 - 実装には **CSS Custom Highlight API** を使う
-  - `CSS.highlights.set("mojilytics-cls-joyo", new Highlight(...ranges))` で登録し、`::highlight(mojilytics-cls-joyo) { background-color: … }` を `chrome.scripting.insertCSS` で注入する
+  - `CSS.highlights.set("mojilytics-cls-nonJoyo", new Highlight(...ranges))` で登録し、`::highlight(mojilytics-cls-nonJoyo) { background-color: …; text-decoration: underline … }` のスタイルを入れる
+  - スタイルは Content Script から Constructable Stylesheet（`adoptedStyleSheets`）で入れる。`<style>` 要素と違い、ページの CSP（`style-src`）に妨げられない
+  - `::highlight()` の規則は、その文書・Shadow DOM のスタイルシートにあるものしか効かない。そのため、ハイライトする文字がある文書（同一オリジンの iframe を含む）と Shadow DOM のそれぞれにスタイルシートを入れる。`CSS.highlights` も文書ごとに別なので、iframe の文字はその iframe の `CSS.highlights` に登録する
   - DOM を書き換えないので、ページのレイアウトやスクリプトを壊さず、解除も一瞬で済む
-  - 同じテキストノード内で連続する同じ分類の文字は 1 つの `Range` にまとめ、Range の数を減らす
-  - 複数の分類が重なる場合は `Highlight.priority` で優先順位を決める
+  - 連続する同じ分類の文字は 1 つの `Range` にまとめ、Range の数を減らす（Range は文書・Shadow DOM の境界では分ける）
+  - 複数の分類が重なる場合は `Highlight.priority` で優先順位を決める（一覧の上にある分類を優先）
+- 再分析したとき・サイドパネルを閉じたときは、ハイライトを消す。再分析の後は、選んでいる分類でハイライトを付け直す
 - Range が多すぎる場合（例: 5 万件超）は警告を出し、先頭から上限件数までを表示する
 - 「ハイライト解除」ボタンで全分類のハイライトを消す
 

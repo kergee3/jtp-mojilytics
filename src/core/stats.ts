@@ -38,6 +38,8 @@ export interface TextStats {
   /** 空白・制御文字の数（参考値） */
   space: number;
   byType: Record<CountedCharType, Count>;
+  /** 文字種ごとの、文字と出現回数（出現回数の多い順） */
+  frequency: Record<CountedCharType, [string, number][]>;
   kanji: {
     total: number;
     unique: number;
@@ -45,8 +47,6 @@ export interface TextStats {
     grade: Record<Exclude<Grade, 0>, Count>;
     jis: Record<JisLevel, Count>;
     aj1: Record<Aj1Role, Count>;
-    /** 漢字ごとの出現回数（出現回数の多い順） */
-    frequency: [string, number][];
   };
 }
 
@@ -78,7 +78,7 @@ export function analyzeText(text: string): TextStats {
   const grade = zeroCounts([1, 2, 3, 4, 5, 6] as const);
   const jis = zeroCounts([0, 1, 2, 3, 4] as const);
   const aj1 = zeroCounts(["rep", "variant", "none"] as const);
-  const kanjiFreq: [string, number][] = [];
+  const frequency = Object.fromEntries(CHAR_TYPES.map((t) => [t, []])) as unknown as Record<CountedCharType, [string, number][]>;
   let total = 0;
 
   const add = (c: Count, n: number) => {
@@ -90,21 +90,22 @@ export function analyzeText(text: string): TextStats {
     const type = typeCache.get(g) as CountedCharType;
     total += n;
     add(byType[type], n);
+    frequency[type].push([g, n]);
     if (type !== "kanji") continue;
     const info = kanjiInfo(g);
     add(tier[kanjiTierOf(info)], n);
     if (info.grade > 0) add(grade[info.grade as Exclude<Grade, 0>], n);
     add(jis[info.jis], n);
     add(aj1[info.aj1], n);
-    kanjiFreq.push([g, n]);
   }
-  kanjiFreq.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  for (const list of Object.values(frequency)) list.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 
   return {
     total,
     unique: freq.size,
     space,
     byType,
+    frequency,
     kanji: {
       total: byType.kanji.count,
       unique: byType.kanji.unique,
@@ -112,7 +113,6 @@ export function analyzeText(text: string): TextStats {
       grade,
       jis,
       aj1,
-      frequency: kanjiFreq,
     },
   };
 }

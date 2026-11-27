@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>CSP とハイライト</title>
+<!-- テストのサーバーは csp- で始まるファイルに Content-Security-Policy: style-src 'none' を付ける -->
+</head>
+<body>
+<p id="plain">鷗</p>
+<div id="host"></div>
+<iframe id="frame" srcdoc="<p id='inner'>鷗</p>"></iframe>
+<script src="csp-highlight.js"></script>
+</body>
+</html>

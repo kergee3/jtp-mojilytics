@@ -14,6 +14,7 @@ const FIXTURES_DIR = join(ROOT, "tests/fixtures");
 /**
  * テスト用 HTML を返すサーバー。127.0.0.1 と localhost は別オリジンになるので、
  * HTML 内の {{CROSS_ORIGIN}} を http://localhost:<port> に置き換えてクロスオリジンの iframe を作る。
+ * パスのクエリ文字列は無視する（?q=… を付けて URL の表示を確かめられる）。
  */
 async function startServer(): Promise<{ server: Server; origin: string }> {
   const server = createServer(async (req, res) => {
@@ -22,7 +23,12 @@ async function startServer(): Promise<{ server: Server; origin: string }> {
       if (name.includes("..")) throw new Error("bad path");
       const port = (server.address() as AddressInfo).port;
       const body = (await readFile(join(FIXTURES_DIR, name), "utf8")).replaceAll("{{CROSS_ORIGIN}}", `http://localhost:${port}`);
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(body);
+      const headers: Record<string, string> = {
+        "content-type": name.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8",
+      };
+      // csp- で始まるファイルは、スタイルを一切許可しない CSP で返す（ハイライトのスタイルが CSP に妨げられないかを確かめる）
+      if (name.startsWith("csp-")) headers["content-security-policy"] = "style-src 'none'";
+      res.writeHead(200, headers).end(body);
     } catch {
       res.writeHead(404).end();
     }

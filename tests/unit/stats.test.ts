@@ -46,9 +46,11 @@ describe("analyzeText", () => {
     });
   });
 
-  it("漢字の出現回数（多い順）", () => {
-    expect(s.kanji.frequency[0]).toEqual(["葛", 3]);
-    expect(s.kanji.frequency).toHaveLength(6);
+  it("文字種ごとの出現回数（多い順）", () => {
+    expect(s.frequency.kanji[0]).toEqual(["葛", 3]);
+    expect(s.frequency.kanji).toHaveLength(6);
+    expect(s.frequency.hiragana).toEqual([["と", 1], ["の", 1]]);
+    expect(s.frequency.other).toEqual([]);
   });
 
   it("空文字列", () => {

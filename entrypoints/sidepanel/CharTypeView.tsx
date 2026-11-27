@@ -1,5 +1,8 @@
+import { Fragment } from "preact";
+import { useState } from "preact/hooks";
 import { CHAR_TYPES, CHAR_TYPE_LABELS, type CountedCharType } from "@/src/core/char-type";
 import { percent, type TextStats } from "@/src/core/stats";
+import { CharList } from "./CharList";
 
 /** 文字種の色（Okabe-Ito の配色。色覚の多様性に配慮） */
 export const CHAR_TYPE_COLORS: Record<CountedCharType, string> = {
@@ -12,21 +15,32 @@ export const CHAR_TYPE_COLORS: Record<CountedCharType, string> = {
   emoji: "#F0E442",
   other: "#D55E00",
 };
+const SPACE_COLOR = "#dddddd";
 
-const fmt = (n: number) => n.toLocaleString("ja-JP");
+export const fmt = (n: number) => n.toLocaleString("ja-JP");
 
-export function CharTypeView({ stats }: { stats: TextStats }) {
-  const { total } = stats;
+/**
+ * 文字種の表。行をクリックすると、その文字種の文字の一覧を開く。
+ * spaceInTotal が真なら、空白・制御文字も行として表示し、割合の分母に含める。
+ */
+export function CharTypeView({ stats, spaceInTotal }: { stats: TextStats; spaceInTotal: boolean }) {
+  const [open, setOpen] = useState<CountedCharType | null>(null);
+  const total = stats.total + (spaceInTotal ? stats.space : 0);
+  const rows = CHAR_TYPES.map((t) => ({ type: t, count: stats.byType[t].count, unique: stats.byType[t].unique }));
+
   return (
     <section class="char-types">
       <div class="stack-bar" role="img" aria-label="文字種の割合">
-        {CHAR_TYPES.filter((t) => stats.byType[t].count > 0).map((t) => (
-          <span
-            key={t}
-            style={{ width: `${(stats.byType[t].count / total) * 100}%`, background: CHAR_TYPE_COLORS[t] }}
-            title={`${CHAR_TYPE_LABELS[t]} ${percent(stats.byType[t].count, total)}%`}
-          />
-        ))}
+        {rows
+          .filter((r) => r.count > 0)
+          .map((r) => (
+            <span
+              key={r.type}
+              style={{ width: `${(r.count / total) * 100}%`, background: CHAR_TYPE_COLORS[r.type] }}
+              title={`${CHAR_TYPE_LABELS[r.type]} ${percent(r.count, total)}%`}
+            />
+          ))}
+        {spaceInTotal && stats.space > 0 && <span style={{ width: `${(stats.space / total) * 100}%`, background: SPACE_COLOR }} />}
       </div>
 
       <table class="stats-table">
@@ -39,28 +53,57 @@ export function CharTypeView({ stats }: { stats: TextStats }) {
           </tr>
         </thead>
         <tbody>
-          {CHAR_TYPES.map((t) => {
-            const c = stats.byType[t];
-            const p = percent(c.count, total);
+          {rows.map((r) => {
+            const p = percent(r.count, total);
+            const isOpen = open === r.type;
             return (
-              <tr key={t} data-char-type={t}>
-                <th scope="row">
-                  <span class="swatch" style={{ background: CHAR_TYPE_COLORS[t] }} />
-                  {CHAR_TYPE_LABELS[t]}
-                </th>
-                <td class="num" data-field="count">
-                  {fmt(c.count)}
-                </td>
-                <td class="num pct" data-field="percent">
-                  <span class="pct-bar" style={{ width: `${p}%`, background: CHAR_TYPE_COLORS[t] }} />
-                  <span class="pct-text">{p.toFixed(1)}%</span>
-                </td>
-                <td class="num" data-field="unique">
-                  {fmt(c.unique)}
-                </td>
-              </tr>
+              <Fragment key={r.type}>
+                <tr
+                  data-char-type={r.type}
+                  class={`clickable ${isOpen ? "open" : ""}`}
+                  onClick={() => setOpen(isOpen ? null : r.type)}
+                  title="クリックすると文字の一覧を表示します"
+                >
+                  <th scope="row">
+                    <span class="caret">{isOpen ? "▾" : "▸"}</span>
+                    <span class="swatch" style={{ background: CHAR_TYPE_COLORS[r.type] }} />
+                    {CHAR_TYPE_LABELS[r.type]}
+                  </th>
+                  <td class="num" data-field="count">
+                    {fmt(r.count)}
+                  </td>
+                  <td class="num pct" data-field="percent">
+                    <span class="pct-bar" style={{ width: `${p}%`, background: CHAR_TYPE_COLORS[r.type] }} />
+                    <span class="pct-text">{p.toFixed(1)}%</span>
+                  </td>
+                  <td class="num" data-field="unique">
+                    {fmt(r.unique)}
+                  </td>
+                </tr>
+                {isOpen && (
+                  <tr class="detail-row">
+                    <td colSpan={4}>
+                      <CharList items={stats.frequency[r.type]} showCodePoints={r.type === "other" || r.type === "symbol"} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
+          {spaceInTotal && (
+            <tr data-char-type="space">
+              <th scope="row">
+                <span class="caret" />
+                <span class="swatch" style={{ background: SPACE_COLOR }} />
+                空白・制御
+              </th>
+              <td class="num" data-field="count">
+                {fmt(stats.space)}
+              </td>
+              <td class="num">{percent(stats.space, total).toFixed(1)}%</td>
+              <td class="num">—</td>
+            </tr>
+          )}
         </tbody>
         <tfoot>
           <tr data-char-type="total">
@@ -75,9 +118,11 @@ export function CharTypeView({ stats }: { stats: TextStats }) {
           </tr>
         </tfoot>
       </table>
-      <p class="note">
-        空白・改行・制御文字 <span data-field="space">{fmt(stats.space)}</span> 文字は合計に含めていません。
-      </p>
+      {!spaceInTotal && (
+        <p class="note">
+          空白・改行・制御文字 <span data-field="space">{fmt(stats.space)}</span> 文字は合計に含めていません（設定で変更できます）。
+        </p>
+      )}
     </section>
   );
 }

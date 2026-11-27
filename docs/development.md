@@ -80,7 +80,7 @@ npm run data:build   # src\data\*.json を生成し、字数を検証
    cd C:\chrome-ext\jtp-mojilytics
    npm run test:e2e
    ```
-   テスト用のビルド（`.output\chrome-mv3-e2e`）を作ってから Playwright を実行する。`5 passed` のように、すべて passed と表示されれば成功
+   テスト用のビルド（`.output\chrome-mv3-e2e`）を作ってから Playwright を実行する。`11 passed` のように、すべて passed と表示されれば成功（テストの件数は開発が進むと増える）
 
 テスト用のビルドには、ツールバーのアイコンをクリックしなくても注入できるよう、全サイトへのアクセス権限を付けている。**Chrome に読み込んで使うのは A の通常のビルド（`.output\chrome-mv3`）にする。**
 

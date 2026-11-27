@@ -1,6 +1,11 @@
 import { PORT_NAME, type ContentToPanel, type PanelToContent } from "@/src/shared/messages";
 import { extractText, OWN_UI_ATTR, type Extracted } from "@/src/content/extract";
+import { Highlighter, type HighlightLayer } from "@/src/content/highlight";
 import { analyzeText } from "@/src/core/stats";
+import { graphemes } from "@/src/core/segment";
+import { charTypeOf } from "@/src/core/char-type";
+import { kanjiInfo, type KanjiInfo } from "@/src/core/kanji-db";
+import { highlightName, matchesClass, type HighlightRequest } from "@/src/core/highlight-classes";
 
 declare global {
   interface Window {
@@ -19,38 +24,56 @@ export default defineContentScript({
     if (window.__mojilyticsLoaded) return; // 二重注入を防ぐ
     window.__mojilyticsLoaded = true;
 
-    /** 最後に抽出した結果。後のフェーズでハイライト・検索に使う */
+    /** 最後に抽出した結果。ハイライト・検索に使う */
     let extracted: Extracted | null = null;
     let observer: MutationObserver | null = null;
+    const classHighlighter = new Highlighter();
 
     chrome.runtime.onConnect.addListener((port) => {
       if (port.name !== PORT_NAME) return;
       const send = (msg: ContentToPanel) => port.postMessage(msg);
 
       port.onMessage.addListener((msg: PanelToContent) => {
-        if (msg.type !== "analyze") return;
         try {
-          const t0 = performance.now();
-          extracted = extractText(document, msg.options);
-          const stats = analyzeText(extracted.text);
-          send({
-            type: "analysis",
-            page: {
-              url: location.href,
-              title: document.title,
-              bodyFontFamily: document.body ? getComputedStyle(document.body).fontFamily : "",
-            },
-            stats,
-            textNodes: extracted.segments.length,
-            elapsedMs: Math.round(performance.now() - t0),
-          });
-          watchChanges(() => send({ type: "pageChanged" }));
+          switch (msg.type) {
+            case "analyze": {
+              classHighlighter.clear(); // 抽出し直すので古い Range は使わない
+              const t0 = performance.now();
+              extracted = extractText(document, msg.options);
+              const stats = analyzeText(extracted.text);
+              send({
+                type: "analysis",
+                page: {
+                  url: location.href,
+                  title: document.title,
+                  bodyFontFamily: document.body ? getComputedStyle(document.body).fontFamily : "",
+                },
+                stats,
+                textNodes: extracted.segments.length,
+                elapsedMs: Math.round(performance.now() - t0),
+              });
+              watchChanges(() => send({ type: "pageChanged" }));
+              break;
+            }
+            case "highlight": {
+              if (!extracted || msg.requests.length === 0) {
+                classHighlighter.clear();
+                send({ type: "highlighted", ranges: 0, truncated: false });
+                break;
+              }
+              const result = classHighlighter.apply(extracted, classLayers(extracted.text, msg.requests));
+              send({ type: "highlighted", ...result });
+              break;
+            }
+          }
         } catch (e) {
           send({ type: "error", message: e instanceof Error ? e.message : String(e) });
         }
       });
 
+      // サイドパネルが閉じた・別のタブに移ったら、ハイライトを消して監視をやめる
       port.onDisconnect.addListener(() => {
+        classHighlighter.clear();
         observer?.disconnect();
         observer = null;
       });
@@ -77,3 +100,31 @@ export default defineContentScript({
     }
   },
 });
+
+/** 漢字分類ごとに、当てはまる文字の範囲を集める。連続する文字は 1 つの範囲にまとめる */
+function classLayers(text: string, requests: HighlightRequest[]): HighlightLayer[] {
+  const layers: HighlightLayer[] = requests.map((r, i) => ({
+    name: highlightName(r.id),
+    color: r.color,
+    priority: requests.length - i, // 一覧の上にある分類を優先する
+    intervals: [],
+  }));
+  const infoCache = new Map<string, KanjiInfo | null>();
+  for (const { segment: g, index } of graphemes(text)) {
+    let info = infoCache.get(g);
+    if (info === undefined) {
+      info = charTypeOf(g) === "kanji" ? kanjiInfo(g) : null;
+      infoCache.set(g, info);
+    }
+    if (!info) continue;
+    const end = index + g.length;
+    requests.forEach((r, i) => {
+      if (!matchesClass(info, r)) return;
+      const intervals = layers[i]!.intervals;
+      const last = intervals[intervals.length - 1];
+      if (last && last[1] === index) last[1] = end;
+      else intervals.push([index, end]);
+    });
+  }
+  return layers;
+}

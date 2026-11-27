@@ -1,0 +1,209 @@
+// 漢字分類タブ（spec 5.4, 6 章）: 階層別・JIS 水準別・AJ1 異体字の表と、分類のハイライト。
+
+import { Fragment } from "preact";
+import { useMemo, useState } from "preact/hooks";
+import { KANJI_TIERS, KANJI_TIER_LABELS, kanjiTierOf, percent, type KanjiTier, type TextStats } from "@/src/core/stats";
+import { kanjiInfo, type Aj1Role, type JisLevel } from "@/src/core/kanji-db";
+import { HIGHLIGHT_CLASS_IDS, HIGHLIGHT_CLASS_LABELS, type HighlightClassId } from "@/src/core/highlight-classes";
+import { CharList } from "./CharList";
+import { fmt } from "./CharTypeView";
+
+const JIS_LABELS: Record<JisLevel, string> = { 1: "第1水準", 2: "第2水準", 3: "第3水準", 4: "第4水準", 0: "JIS X 0213 外" };
+const AJ1_LABELS: Record<Aj1Role, string> = { rep: "代表字として出現", variant: "異体字として出現", none: "異体字なし" };
+
+type Items = [string, number][];
+
+/** 漢字の出現回数の一覧を、各分類ごとの一覧に分ける */
+function groupKanji(frequency: Items) {
+  const tier = Object.fromEntries(KANJI_TIERS.map((t) => [t, [] as Items])) as Record<KanjiTier, Items>;
+  const grade: Record<number, Items> = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
+  const jis: Record<JisLevel, Items> = { 0: [], 1: [], 2: [], 3: [], 4: [] };
+  const aj1: Record<Aj1Role, Items> = { rep: [], variant: [], none: [] };
+  for (const item of frequency) {
+    const info = kanjiInfo(item[0]);
+    tier[kanjiTierOf(info)].push(item);
+    if (info.grade > 0) grade[info.grade]!.push(item);
+    jis[info.jis].push(item);
+    aj1[info.aj1].push(item);
+  }
+  return { tier, grade, jis, aj1 };
+}
+
+export interface HighlightState {
+  selected: HighlightClassId[];
+  eduGrade: number;
+  colors: Record<HighlightClassId, string>;
+  result: { ranges: number; truncated: boolean } | null;
+}
+
+interface Props {
+  stats: TextStats;
+  /** ページ全体の総文字数（割合の分母） */
+  grandTotal: number;
+  highlight: HighlightState;
+  onToggleClass: (id: HighlightClassId) => void;
+  onEduGrade: (grade: number) => void;
+  onClearHighlight: () => void;
+}
+
+export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGrade, onClearHighlight }: Props) {
+  const groups = useMemo(() => groupKanji(stats.frequency.kanji), [stats]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [gradesOpen, setGradesOpen] = useState(false);
+  const k = stats.kanji;
+
+  const row = (key: string, label: preact.ComponentChildren, count: number, unique: number, items: Items, cls = "") => {
+    const isOpen = open === key;
+    return (
+      <Fragment key={key}>
+        <tr data-kanji-row={key} class={`clickable ${cls} ${isOpen ? "open" : ""}`} onClick={() => setOpen(isOpen ? null : key)}>
+          <th scope="row">
+            <span class="caret">{isOpen ? "▾" : "▸"}</span>
+            {label}
+          </th>
+          <td class="num" data-field="count">
+            {fmt(count)}
+          </td>
+          <td class="num">{percent(count, k.total).toFixed(1)}%</td>
+          <td class="num">{percent(count, grandTotal).toFixed(1)}%</td>
+          <td class="num" data-field="unique">
+            {fmt(unique)}
+          </td>
+        </tr>
+        {isOpen && (
+          <tr class="detail-row">
+            <td colSpan={5}>
+              <CharList items={items} />
+            </td>
+          </tr>
+        )}
+      </Fragment>
+    );
+  };
+
+  const head = (title: string) => (
+    <thead>
+      <tr>
+        <th>{title}</th>
+        <th class="num">文字数</th>
+        <th class="num" title="漢字の総数に対する割合">漢字中</th>
+        <th class="num" title="ページの総文字数に対する割合">全体</th>
+        <th class="num" title="重複を除いた文字の種類数">異なり</th>
+      </tr>
+    </thead>
+  );
+
+  return (
+    <section class="kanji">
+      <p class="summary">
+        漢字 <strong data-testid="kanji-total">{fmt(k.total)}</strong> 文字
+        <span class="sub">（異なり {fmt(k.unique)}・全体の {percent(k.total, grandTotal).toFixed(1)}%）</span>
+      </p>
+
+      <HighlightControls highlight={highlight} onToggleClass={onToggleClass} onEduGrade={onEduGrade} onClear={onClearHighlight} />
+
+      <h2>階層別</h2>
+      <table class="stats-table">
+        {head("分類")}
+        <tbody>
+          {KANJI_TIERS.map((t) => (
+            <Fragment key={t}>
+              {row(
+                t,
+                <>
+                  {KANJI_TIER_LABELS[t]}
+                  {t === "edu" && (
+                    <button
+                      class="link small"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setGradesOpen(!gradesOpen);
+                      }}
+                    >
+                      {gradesOpen ? "学年を隠す" : "学年別"}
+                    </button>
+                  )}
+                </>,
+                k.tier[t].count,
+                k.tier[t].unique,
+                groups.tier[t],
+              )}
+              {t === "edu" &&
+                gradesOpen &&
+                ([1, 2, 3, 4, 5, 6] as const).map((g) =>
+                  row(`grade${g}`, `第${g}学年`, k.grade[g].count, k.grade[g].unique, groups.grade[g]!, "sub-row"),
+                )}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
+
+      <h2>JIS X 0213 水準別</h2>
+      <table class="stats-table">
+        {head("水準")}
+        <tbody>{([1, 2, 3, 4, 0] as const).map((l) => row(`jis${l}`, JIS_LABELS[l], k.jis[l].count, k.jis[l].unique, groups.jis[l]))}</tbody>
+      </table>
+
+      <h2>Adobe-Japan1 異体字</h2>
+      <table class="stats-table">
+        {head("出現のしかた")}
+        <tbody>
+          {(["rep", "variant", "none"] as const).map((r) => row(`aj1-${r}`, AJ1_LABELS[r], k.aj1[r].count, k.aj1[r].unique, groups.aj1[r]))}
+        </tbody>
+      </table>
+      <p class="note">行をクリックすると、その分類の漢字を出現回数の多い順に表示します。</p>
+    </section>
+  );
+}
+
+function HighlightControls({
+  highlight,
+  onToggleClass,
+  onEduGrade,
+  onClear,
+}: {
+  highlight: HighlightState;
+  onToggleClass: (id: HighlightClassId) => void;
+  onEduGrade: (grade: number) => void;
+  onClear: () => void;
+}) {
+  const { selected, eduGrade, colors, result } = highlight;
+  return (
+    <fieldset class="highlight-controls">
+      <legend>ページ上でハイライト</legend>
+      <ul>
+        {HIGHLIGHT_CLASS_IDS.map((id) => (
+          <li key={id}>
+            <label>
+              <input type="checkbox" data-highlight-class={id} checked={selected.includes(id)} onChange={() => onToggleClass(id)} />
+              <span class="swatch" style={{ background: colors[id] }} />
+              {HIGHLIGHT_CLASS_LABELS[id]}
+            </label>
+            {id === "edu" && (
+              <select value={eduGrade} onChange={(e) => onEduGrade(Number(e.currentTarget.value))} aria-label="学年">
+                <option value={0}>全学年</option>
+                {[1, 2, 3, 4, 5, 6].map((g) => (
+                  <option key={g} value={g}>
+                    第{g}学年
+                  </option>
+                ))}
+              </select>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div class="highlight-status">
+        <button onClick={onClear} disabled={selected.length === 0}>
+          ハイライト解除
+        </button>
+        {result && selected.length > 0 && (
+          <span class="note" data-testid="highlight-result">
+            {fmt(result.ranges)} 箇所をハイライト
+            {result.truncated && "（多すぎるため一部だけ表示しています）"}
+          </span>
+        )}
+      </div>
+      {selected.length > 1 && <p class="note">分類が重なる文字は、一覧の上にある分類の色で表示します。</p>}
+    </fieldset>
+  );
+}

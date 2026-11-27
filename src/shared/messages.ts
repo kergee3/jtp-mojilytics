@@ -4,13 +4,17 @@
 
 import type { ExtractOptions } from "@/src/content/extract";
 import type { TextStats } from "@/src/core/stats";
+import type { HighlightRequest } from "@/src/core/highlight-classes";
 
 export const PORT_NAME = "mojilytics";
 
 /** Content Script のファイル（WXT が entrypoints/content.ts から生成する） */
 export const CONTENT_SCRIPT_FILE = "content-scripts/content.js";
 
-export type PanelToContent = { type: "analyze"; options: ExtractOptions };
+export type PanelToContent =
+  | { type: "analyze"; options: ExtractOptions }
+  /** 漢字分類のハイライトを置き換える。requests が空ならハイライトを消す */
+  | { type: "highlight"; requests: HighlightRequest[] };
 
 export interface PageInfo {
   url: string;
@@ -34,4 +38,6 @@ export type BackgroundToPanel = { type: "actionClicked"; tabId?: number };
 export type ContentToPanel =
   | ({ type: "analysis" } & AnalysisResult)
   | { type: "pageChanged" }
+  /** ハイライトした Range の数。truncated は上限（MAX_RANGES）で打ち切ったか */
+  | { type: "highlighted"; ranges: number; truncated: boolean }
   | { type: "error"; message: string };

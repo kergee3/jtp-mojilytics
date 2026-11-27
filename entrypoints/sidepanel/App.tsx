@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import type { AnalysisResult, BackgroundToPanel, ContentToPanel } from "@/src/shared/messages";
-import { DEFAULT_EXTRACT_OPTIONS } from "@/src/content/extract";
+import type { AnalysisResult, BackgroundToPanel, ContentToPanel, PanelToContent } from "@/src/shared/messages";
 import { detectGlyphStyle, GLYPH_FONT_FAMILY } from "@/src/core/font-style";
+import { HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight-classes";
+import { loadSettings, saveSettings, type Settings } from "@/src/shared/settings";
 import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
 import { CharTypeView } from "./CharTypeView";
+import { KanjiView, type HighlightState } from "./KanjiView";
+import { SettingsView } from "./SettingsView";
 import { GlyphTest } from "./GlyphTest";
 
 type State =
   | { status: "analyzing" }
-  | { status: "ready"; result: AnalysisResult; changed: boolean }
+  /** version は分析のたびに増える（ハイライトを付け直すきっかけにする） */
+  | { status: "ready"; result: AnalysisResult; changed: boolean; version: number }
   /** 分析していない（権限がない・ページが遷移した）。message で理由を、detail で元のエラーを示す */
   | { status: "idle"; message: string; noPermission?: boolean; detail?: string }
   | { status: "error"; message: string };
@@ -25,15 +29,33 @@ const NO_PERMISSION_MESSAGE = "このタブはまだ分析できません。ツ�
 /** 任意の権限（spec 2.1）。許可すると、アイコンをクリックしなくてもタブの切り替え時に分析できる */
 const ALL_SITES = { origins: ["<all_urls>"] };
 
+/** %E3%83… のようにエンコードされた URL を読める形にする */
+function displayUrl(url: string): string {
+  try {
+    return decodeURI(url);
+  } catch {
+    return url;
+  }
+}
+
 export function App() {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [state, setState] = useState<State>({ status: "analyzing" });
   const [tab, setTab] = useState<Tab>("charTypes");
-  const connection = useRef<{ close: () => void } | null>(null);
+  const [selected, setSelected] = useState<HighlightClassId[]>([]);
+  const [eduGrade, setEduGrade] = useState(0);
+  const [highlightResult, setHighlightResult] = useState<HighlightState["result"]>(null);
+
+  const connection = useRef<{ send: (msg: PanelToContent) => void; close: () => void } | null>(null);
+  const settingsRef = useRef<Settings | null>(null);
   const targetTabId = useRef<number | null>(null);
   /** 分析の要求番号。タブを素早く切り替えたとき、古い要求の結果を捨てる */
   const generation = useRef(0);
 
   const analyze = useCallback(async () => {
+    const current = settingsRef.current;
+    if (!current) return;
     const gen = ++generation.current;
     const update = (s: State | ((prev: State) => State)) => {
       if (gen === generation.current) setState(s);
@@ -41,6 +63,7 @@ export function App() {
     connection.current?.close();
     connection.current = null;
     setState({ status: "analyzing" });
+    setHighlightResult(null);
     const target = await resolveTargetTab();
     if (target?.id === undefined) {
       update({ status: "error", message: "対象のタブが見つかりません" });
@@ -51,9 +74,11 @@ export function App() {
       const conn = await injectAndConnect(
         target.id,
         (msg: ContentToPanel) => {
-          if (msg.type === "analysis") update({ status: "ready", result: msg, changed: false });
-          else if (msg.type === "pageChanged") update((s) => (s.status === "ready" ? { ...s, changed: true } : s));
-          else if (msg.type === "error") update({ status: "error", message: msg.message });
+          if (gen !== generation.current) return;
+          if (msg.type === "analysis") setState({ status: "ready", result: msg, changed: false, version: gen });
+          else if (msg.type === "pageChanged") setState((s) => (s.status === "ready" ? { ...s, changed: true } : s));
+          else if (msg.type === "highlighted") setHighlightResult({ ranges: msg.ranges, truncated: msg.truncated });
+          else if (msg.type === "error") setState({ status: "error", message: msg.message });
         },
         () => update({ status: "idle", message: "ページが移動または再読み込みされました。" }),
       );
@@ -62,7 +87,7 @@ export function App() {
         return;
       }
       connection.current = conn;
-      conn.send({ type: "analyze", options: DEFAULT_EXTRACT_OPTIONS });
+      conn.send({ type: "analyze", options: { includeRuby: current.includeRuby, includeHidden: current.includeHidden } });
     } catch (e) {
       if (e instanceof InjectError && e.noPermission)
         update({ status: "idle", message: NO_PERMISSION_MESSAGE, noPermission: true, detail: e.message });
@@ -70,10 +95,18 @@ export function App() {
     }
   }, []);
 
-  // パネルを開いたら分析する。ツールバーのアイコンのクリック（Service Worker から通知）、
-  // タブの切り替え、ページの読み込み完了でも分析を試みる（権限がなければアイコンのクリックを案内する）
+  // 設定を読み込んでから最初の分析をする
   useEffect(() => {
-    void analyze();
+    loadSettings().then((s) => {
+      settingsRef.current = s;
+      setSettings(s);
+      void analyze();
+    });
+  }, [analyze]);
+
+  // ツールバーのアイコンのクリック（Service Worker から通知）、タブの切り替え、ページの読み込み完了でも分析を試みる
+  // （権限がなければアイコンのクリックを案内する）
+  useEffect(() => {
     if (FIXED_TAB_ID !== null) return;
     let windowId: number | undefined;
     chrome.windows.getCurrent().then((w) => (windowId = w.id));
@@ -97,21 +130,55 @@ export function App() {
     };
   }, [analyze]);
 
-  /** 全サイトへのアクセスを求める（ボタンのクリックの中で呼ぶ必要がある） */
+  // 分析が終わったとき・選んだ分類や色が変わったときに、ハイライトを付け直す
+  const version = state.status === "ready" ? state.version : null;
+  useEffect(() => {
+    if (version === null || !settings || !connection.current) return;
+    connection.current.send({
+      type: "highlight",
+      requests: selected.map((id) => ({ id, color: settings.colors[id], ...(id === "edu" ? { grade: eduGrade } : {}) })),
+    });
+  }, [version, selected, eduGrade, settings?.colors]);
+
+  const changeSettings = (next: Settings) => {
+    const prev = settingsRef.current;
+    settingsRef.current = next;
+    setSettings(next);
+    void saveSettings(next);
+    if (prev && (prev.includeRuby !== next.includeRuby || prev.includeHidden !== next.includeHidden)) void analyze();
+  };
+
+  const toggleClass = (id: HighlightClassId) =>
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : HIGHLIGHT_CLASS_IDS.filter((x) => x === id || s.includes(x))));
+
   const requestAllSites = async () => {
     if (await chrome.permissions.request(ALL_SITES)) void analyze();
   };
 
   const result = state.status === "ready" ? state.result : null;
   const glyphStyle = detectGlyphStyle(result?.page.bodyFontFamily ?? "");
+  const grandTotal = result ? result.stats.total + (settings?.spaceInTotal ? result.stats.space : 0) : 0;
+
+  if (showSettings && settings) {
+    return (
+      <main>
+        <SettingsView settings={settings} onChange={changeSettings} onClose={() => setShowSettings(false)} />
+      </main>
+    );
+  }
 
   return (
     <main>
       <header>
         <h1>mojilytics</h1>
-        <button onClick={analyze} disabled={state.status === "analyzing"} data-testid="analyze">
-          {state.status === "ready" ? "再分析" : "このタブを分析"}
-        </button>
+        <div class="header-buttons">
+          <button onClick={analyze} disabled={state.status === "analyzing"} data-testid="analyze">
+            {state.status === "ready" ? "再分析" : "このタブを分析"}
+          </button>
+          <button onClick={() => setShowSettings(true)} title="設定" aria-label="設定" data-testid="open-settings">
+            ⚙
+          </button>
+        </div>
       </header>
 
       {state.status === "analyzing" && <p class="status">分析中…</p>}
@@ -136,13 +203,15 @@ export function App() {
       )}
       {state.status === "error" && <p class="status error">{state.message}</p>}
 
-      {result && (
+      {result && settings && (
         <>
           <section class="page-info">
             <p class="page-title">{result.page.title || "(無題)"}</p>
-            <p class="page-url">{result.page.url}</p>
+            <p class="page-url" data-testid="page-url">
+              {displayUrl(result.page.url)}
+            </p>
             <p class="summary">
-              総文字数 <strong data-testid="total">{result.stats.total.toLocaleString("ja-JP")}</strong>
+              総文字数 <strong data-testid="total">{grandTotal.toLocaleString("ja-JP")}</strong>
               <span class="sub">
                 （テキストノード {result.textNodes.toLocaleString("ja-JP")}・{result.elapsedMs} ms）
               </span>
@@ -156,14 +225,30 @@ export function App() {
 
           <nav class="tabs" role="tablist">
             {TABS.map(([id, label]) => (
-              <button key={id} role="tab" aria-selected={tab === id} class={tab === id ? "active" : ""} onClick={() => setTab(id)}>
+              <button
+                key={id}
+                role="tab"
+                aria-selected={tab === id}
+                class={tab === id ? "active" : ""}
+                onClick={() => setTab(id)}
+                data-testid={`tab-${id}`}
+              >
                 {label}
               </button>
             ))}
           </nav>
 
-          {tab === "charTypes" && <CharTypeView stats={result.stats} />}
-          {tab === "kanji" && <p class="note">漢字分類の表示は Phase 4 で実装します。</p>}
+          {tab === "charTypes" && <CharTypeView stats={result.stats} spaceInTotal={settings.spaceInTotal} />}
+          {tab === "kanji" && (
+            <KanjiView
+              stats={result.stats}
+              grandTotal={grandTotal}
+              highlight={{ selected, eduGrade, colors: settings.colors, result: highlightResult }}
+              onToggleClass={toggleClass}
+              onEduGrade={setEduGrade}
+              onClearHighlight={() => setSelected([])}
+            />
+          )}
           {tab === "search" && <p class="note">検索は Phase 5 で実装します。</p>}
 
           <p class="note">
