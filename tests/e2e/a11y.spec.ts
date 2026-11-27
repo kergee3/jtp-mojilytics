@@ -67,5 +67,5 @@ test("設定の「このデータについて」に版を表示し、ライセ�
   const notices = await panel.page.evaluate(async (id) => (await fetch(`chrome-extension://${id}/THIRD_PARTY_NOTICES.txt`)).text(), extensionId);
   expect(notices).toContain("Ideographic Variation Database");
   const license = await panel.page.evaluate(async (id) => (await fetch(`chrome-extension://${id}/LICENSE.txt`)).text(), extensionId);
-  expect(license).toContain("Apache License");
+  expect(license).toContain("MIT License");
 });

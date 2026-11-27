@@ -4,7 +4,7 @@
   "description": "Chrome extension for Japanese character analysis and Adobe-Japan1 variant selection",
   "private": true,
   "type": "module",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "scripts": {
     "dev": "wxt",
     "build": "wxt build",

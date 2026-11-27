@@ -126,7 +126,7 @@ function AboutData() {
         </button>
         {" ・ "}
         <button class="link" onClick={() => open("LICENSE.txt")}>
-          この拡張機能のライセンス（Apache License 2.0）
+          この拡張機能のライセンス（MIT License）
         </button>
       </p>
     </section>
