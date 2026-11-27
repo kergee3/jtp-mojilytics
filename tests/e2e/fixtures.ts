@@ -26,8 +26,10 @@ async function startServer(): Promise<{ server: Server; origin: string }> {
       const headers: Record<string, string> = {
         "content-type": name.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8",
       };
-      // csp- で始まるファイルは、スタイルを一切許可しない CSP で返す（ハイライトのスタイルが CSP に妨げられないかを確かめる）
-      if (name.startsWith("csp-")) headers["content-security-policy"] = "style-src 'none'";
+      // csp- で始まるファイルは、スタイルを一切許可しない CSP で返す（ハイライトのスタイルが CSP に妨げられないかを確かめる）。
+      // csp-strict- で始まるファイルは、iframe・フォントを含めてすべてを禁止する（異体字ポップアップの iframe を確かめる）
+      if (name.startsWith("csp-strict-")) headers["content-security-policy"] = "default-src 'none'";
+      else if (name.startsWith("csp-")) headers["content-security-policy"] = "style-src 'none'";
       res.writeHead(200, headers).end(body);
     } catch {
       res.writeHead(404).end();
@@ -69,6 +71,8 @@ export const test = base.extend<Fixtures, { serverInfo: { origin: string } }>({
       ...(process.env.E2E_CHROMIUM_PATH ? { executablePath: process.env.E2E_CHROMIUM_PATH } : {}),
       args: [`--disable-extensions-except=${EXTENSION_DIR}`, `--load-extension=${EXTENSION_DIR}`],
     });
+    // コピーした内容をテストで読めるようにする
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await use(context);
     await context.close();
   },

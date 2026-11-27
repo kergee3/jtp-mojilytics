@@ -1,0 +1,29 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  color: #222;
+  background: #fff;
+}
+body {
+  margin: 0;
+}
+.popup {
+  position: relative;
+  padding: 8px 10px 10px;
+}
+.close {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  border: none;
+  background: none;
+  font-size: 18px;
+  line-height: 1;
+  color: #666;
+  cursor: pointer;
+  z-index: 1;
+}
+.popup .variants-head {
+  padding-right: 20px;
+}

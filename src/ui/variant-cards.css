@@ -1,0 +1,106 @@
+/* 異体字の候補カード（サイドパネルと異体字ポップアップで共通） */
+.variants {
+  position: relative;
+  --v-border: color-mix(in srgb, currentColor 20%, transparent);
+  --v-muted: color-mix(in srgb, currentColor 60%, transparent);
+}
+.variants-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.variants-title {
+  font-weight: bold;
+  margin-right: 4px;
+}
+.badge {
+  font-size: 11px;
+  padding: 0 5px;
+  border: 1px solid var(--v-border);
+  border-radius: 8px;
+  color: var(--v-muted);
+}
+.variants-note {
+  font-size: 11px;
+  color: var(--v-muted);
+  margin: 6px 0 0;
+}
+.variant-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+}
+.variant-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 4px;
+  border: 1px solid var(--v-border);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.variant-card:hover,
+.variant-card:focus-visible {
+  border-color: #0072b2;
+  background: color-mix(in srgb, #0072b2 8%, transparent);
+}
+.variant-card.selected {
+  border-width: 2px;
+  padding: 5px 3px;
+}
+.vglyph {
+  font-size: 44px;
+  line-height: 1.15;
+  transition: opacity 0.15s;
+}
+.vglyph.loading {
+  opacity: 0.3;
+}
+.vkind {
+  font-size: 12px;
+  font-weight: bold;
+}
+.variant-card.rep .vkind {
+  color: #0072b2;
+}
+.variant-card.variant .vkind {
+  color: #d55e00;
+}
+.vcp,
+.vmeta,
+.vuse {
+  font-size: 10px;
+  color: var(--v-muted);
+  font-variant-numeric: tabular-nums;
+}
+.vsel {
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, #e69f00 35%, transparent);
+  color: CanvasText;
+}
+.toast {
+  position: sticky;
+  bottom: 4px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: #1b5e20;
+  color: #fff;
+  font-size: 12px;
+  word-break: break-all;
+}
+.toast.failed {
+  background: #b71c1c;
+}

@@ -31,8 +31,9 @@ npm install
    2. ツールバーの jtp-mojilytics のアイコンをクリックすると、右側にサイドパネルが開く
    3. 次の内容が表示されれば正常
       - ページのタイトルと URL
-      - 「body の font-family」と「字形表示の書体」（Noto Sans JP か Noto Serif JP）
-      - 「字形表示テスト」に「読み込み完了」と表示され、葛・辻の代表字と異体字の形が違って見える
+      - 「字形表示の書体」（Noto Sans JP か Noto Serif JP）と「body の font-family」
+      - 「検索」タブで「葛」と入力すると、ページの「葛」が黄色くハイライトされ、サイドパネルに代表字と異体字の候補が表示される。2 つの字形の形が違って見える（Google Fonts から字形を読み込むため、インターネットへの接続が必要）
+      - ページ上で、赤い下線の付いた「葛」をクリックすると、文字の近くに候補のポップアップが開く。候補をクリックするとコピーされる
 
 補足
 - `chrome://` で始まるページや Chrome Web Store のページではエラーが表示される。Chrome の制限によるもので、想定どおり
@@ -80,7 +81,7 @@ npm run data:build   # src\data\*.json を生成し、字数を検証
    cd C:\chrome-ext\jtp-mojilytics
    npm run test:e2e
    ```
-   テスト用のビルド（`.output\chrome-mv3-e2e`）を作ってから Playwright を実行する。`17 passed` のように、すべて passed と表示されれば成功（テストの件数は開発が進むと増える）
+   テスト用のビルド（`.output\chrome-mv3-e2e`）を作ってから Playwright を実行する。`24 passed` のように、すべて passed と表示されれば成功（テストの件数は開発が進むと増える）
 
 テスト用のビルドには、ツールバーのアイコンをクリックしなくても注入できるよう、全サイトへのアクセス権限を付けている。**Chrome に読み込んで使うのは A の通常のビルド（`.output\chrome-mv3`）にする。**
 
@@ -192,6 +193,11 @@ jtp-mojilytics/
 5. コピー: 代表字は単独コードポイント、異体字は IVS シーケンス。`navigator.clipboard` → 失敗したら Offscreen Document。トースト通知
 
 **完了条件**: https と http の両方のページで、ページ内ポップアップとサイドパネルの両方からコピーでき、貼り付けた結果のコードポイントが期待どおりになる（E2E テストでクリップボードを読んで検証する）。
+
+**結果**: E2E テスト（`tests/e2e/variants.spec.ts`）で、http のページについて次を確認した。https のページは、Wikipedia などの実際のページを手で確かめる
+- サイドパネルとページ内ポップアップの両方からコピーでき、代表字は単独コードポイント（U+845B）、異体字は IVS シーケンス（U+845B U+E0100）、侮 U+FA30 は U+4FAE U+E0101 になる
+- 同一オリジンの iframe の中の文字、`default-src 'none'` の CSP のページでもポップアップを表示できる
+- `navigator.clipboard` が使えないときの Offscreen Document でのコピー
 
 ### Phase 7: 品質の仕上げ
 1. 性能: 大きなページ（Wikipedia の長い記事、青空文庫の長編）で計測し、分割処理と Range 数の上限を調整する

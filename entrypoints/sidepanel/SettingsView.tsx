@@ -6,6 +6,12 @@ import type { Settings } from "@/src/shared/settings";
 
 const ALL_SITES = { origins: ["<all_urls>"] };
 
+const GLYPH_STYLE_OPTIONS: [Settings["glyphStyle"], string][] = [
+  ["auto", "自動（ページの本文が明朝系なら明朝、それ以外はゴシック）"],
+  ["serif", "明朝（Noto Serif JP）"],
+  ["sans", "ゴシック（Noto Sans JP）"],
+];
+
 export function SettingsView({ settings, onChange, onClose }: { settings: Settings; onChange: (s: Settings) => void; onClose: () => void }) {
   const [allSites, setAllSites] = useState<boolean | null>(null);
   useEffect(() => {
@@ -50,6 +56,24 @@ export function SettingsView({ settings, onChange, onClose }: { settings: Settin
         ))}
       </ul>
       <button onClick={() => onChange({ ...settings, colors: { ...DEFAULT_HIGHLIGHT_COLORS } })}>色を元に戻す</button>
+
+      <h3>異体字の字形を表示する書体</h3>
+      <div class="glyph-style-settings">
+        {GLYPH_STYLE_OPTIONS.map(([value, label]) => (
+          <label class="setting" key={value}>
+            <input
+              type="radio"
+              name="glyphStyle"
+              checked={settings.glyphStyle === value}
+              onChange={() => onChange({ ...settings, glyphStyle: value })}
+            />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+      <p class="note">
+        字形は Google Fonts（Noto Serif JP / Noto Sans JP）で表示します。Google Fonts に送るのは表示する候補の漢字（数文字）だけで、ページの URL や本文は送りません。
+      </p>
 
       <h3>自動分析</h3>
       <p class="note">

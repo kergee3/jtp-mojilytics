@@ -2,6 +2,7 @@ import { PORT_NAME, type ContentToPanel, type PanelToContent } from "@/src/share
 import { extractText, OWN_UI_ATTR, type Extracted } from "@/src/content/extract";
 import { Highlighter, type HighlightLayer } from "@/src/content/highlight";
 import { SearchSession } from "@/src/content/search-session";
+import { VariantPopup } from "@/src/content/variant-popup";
 import { analyzeText } from "@/src/core/stats";
 import { graphemes } from "@/src/core/segment";
 import { charTypeOf } from "@/src/core/char-type";
@@ -30,6 +31,8 @@ export default defineContentScript({
     let observer: MutationObserver | null = null;
     const classHighlighter = new Highlighter();
     const searchSession = new SearchSession();
+    let bodyFontFamily = "";
+    const variantPopup = new VariantPopup(searchSession, () => bodyFontFamily);
 
     chrome.runtime.onConnect.addListener((port) => {
       if (port.name !== PORT_NAME) return;
@@ -41,16 +44,14 @@ export default defineContentScript({
             case "analyze": {
               classHighlighter.clear(); // 抽出し直すので古い Range は使わない
               const t0 = performance.now();
+              variantPopup.detach();
               extracted = extractText(document, msg.options);
-              searchSession.reset(extracted);
               const stats = analyzeText(extracted.text);
+              searchSession.reset(extracted, stats.frequency.kanji);
+              bodyFontFamily = document.body ? getComputedStyle(document.body).fontFamily : "";
               send({
                 type: "analysis",
-                page: {
-                  url: location.href,
-                  title: document.title,
-                  bodyFontFamily: document.body ? getComputedStyle(document.body).fontFamily : "",
-                },
+                page: { url: location.href, title: document.title, bodyFontFamily },
                 stats,
                 textNodes: extracted.segments.length,
                 elapsedMs: Math.round(performance.now() - t0),
@@ -70,6 +71,7 @@ export default defineContentScript({
             }
             case "search":
               send(searchSession.run(msg.query, msg.options));
+              variantPopup.refresh();
               break;
             case "focusHit":
               searchSession.focus(msg.index);
@@ -84,6 +86,7 @@ export default defineContentScript({
       port.onDisconnect.addListener(() => {
         classHighlighter.clear();
         searchSession.clear();
+        variantPopup.detach();
         observer?.disconnect();
         observer = null;
       });

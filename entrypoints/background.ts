@@ -1,4 +1,6 @@
-import type { BackgroundToPanel } from "@/src/shared/messages";
+import type { BackgroundToPanel, ClipboardMessage } from "@/src/shared/messages";
+
+const OFFSCREEN_URL = "offscreen.html";
 
 export default defineBackground(() => {
   // openPanelOnActionClick でパネルを開くと activeTab が付与されないため使わない。
@@ -12,4 +14,28 @@ export default defineBackground(() => {
     const msg: BackgroundToPanel = { type: "actionClicked", tabId: tab.id };
     chrome.runtime.sendMessage(msg).catch(() => {});
   });
+
+  // navigator.clipboard でコピーできなかったときの代わり（spec 8.3）
+  chrome.runtime.onMessage.addListener((msg: ClipboardMessage, _sender, sendResponse) => {
+    if (msg?.type !== "copyText") return;
+    copyViaOffscreen(msg.text).then(sendResponse, () => sendResponse(false));
+    return true; // 非同期に応答する
+  });
 });
+
+let creating: Promise<void> | null = null;
+
+async function copyViaOffscreen(text: string): Promise<boolean> {
+  if (!(await chrome.offscreen.hasDocument())) {
+    creating ??= chrome.offscreen
+      .createDocument({
+        url: OFFSCREEN_URL,
+        reasons: [chrome.offscreen.Reason.CLIPBOARD],
+        justification: "選んだ異体字をクリップボードにコピーする",
+      })
+      .finally(() => (creating = null));
+    await creating;
+  }
+  const msg: ClipboardMessage = { type: "offscreenCopy", text };
+  return (await chrome.runtime.sendMessage(msg)) === true;
+}

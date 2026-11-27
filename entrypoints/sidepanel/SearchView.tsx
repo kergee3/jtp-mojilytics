@@ -1,7 +1,13 @@
 // 検索タブ（spec 7 章）: 検索語とオプション、ヒット数と移動、ヒット一覧（前後の文字付き）。
+// 選んだヒットに AJ1 異体字グループの文字があれば、その候補を表示する（spec 8.2）。
 
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { SearchOptions } from "@/src/core/search";
+import type { GlyphStyle } from "@/src/core/font-style";
+import { graphemes } from "@/src/core/segment";
+import { charTypeOf } from "@/src/core/char-type";
+import { variantSetOf, type VariantSet } from "@/src/core/variants";
+import { VariantCards } from "@/src/ui/VariantCards";
 import { MAX_LISTED_HITS, type ContentToPanel } from "@/src/shared/messages";
 import { fmt } from "./CharTypeView";
 
@@ -15,6 +21,17 @@ const OPTION_LABELS: [keyof SearchOptions, string][] = [
   ["regex", "正規表現"],
 ];
 
+/** 文字列の中の AJ1 異体字グループの文字の候補（同じ基底字は 1 つにまとめる） */
+function variantSetsIn(text: string, frequency: [string, number][]): VariantSet[] {
+  const sets = new Map<string, VariantSet>();
+  for (const { segment: g } of graphemes(text)) {
+    if (charTypeOf(g) !== "kanji") continue;
+    const set = variantSetOf(g, frequency);
+    if (set && !sets.has(set.base)) sets.set(set.base, set);
+  }
+  return [...sets.values()];
+}
+
 interface Props {
   query: string;
   options: SearchOptions;
@@ -24,10 +41,18 @@ interface Props {
   onQuery: (q: string) => void;
   onOptions: (o: SearchOptions) => void;
   onFocus: (index: number) => void;
+  /** ページの漢字の出現回数（候補ごとの出現回数に使う） */
+  frequency: [string, number][];
+  glyphStyle: GlyphStyle;
 }
 
-export function SearchView({ query, options, result, current, onQuery, onOptions, onFocus }: Props) {
+export function SearchView({ query, options, result, current, onQuery, onOptions, onFocus, frequency, glyphStyle }: Props) {
   const total = result && result.query === query ? result.total : 0;
+  const hits = result && result.query === query ? result.hits : [];
+  /** 異体字グループの文字を含むヒット */
+  const hasVariants = useMemo(() => hits.map((h) => variantSetsIn(h.match, []).length > 0), [hits]);
+  const currentMatch = hits[current]?.match ?? "";
+  const currentSets = useMemo(() => variantSetsIn(currentMatch, frequency), [currentMatch, frequency]);
   const listRef = useRef<HTMLOListElement>(null);
   const move = (delta: number) => {
     if (total === 0) return;
@@ -85,10 +110,19 @@ export function SearchView({ query, options, result, current, onQuery, onOptions
         </div>
       )}
 
-      {result && result.query === query && result.hits.length > 0 && (
+      {currentSets.length > 0 && (
+        <div class="variant-panel" data-testid="variant-panel">
+          {currentSets.map((set) => (
+            <VariantCards key={set.base} set={set} style={glyphStyle} />
+          ))}
+        </div>
+      )}
+
+      {hits.length > 0 && (
         <ol class="hit-list" ref={listRef} data-testid="hit-list">
-          {result.hits.map((h, i) => (
+          {hits.map((h, i) => (
             <li key={i} data-index={i} class={i === current ? "current" : ""} onClick={() => onFocus(i)}>
+              {hasVariants[i] && <span class="has-variants">異体字</span>}
               <span class="ctx">{h.before}</span>
               <mark>{h.match}</mark>
               <span class="ctx">{h.after}</span>

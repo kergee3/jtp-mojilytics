@@ -133,40 +133,6 @@ h1 {
   position: relative;
 }
 
-/* 字形表示テスト */
-.glyph-test {
-  margin-top: 16px;
-}
-.glyph-test summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 12px;
-}
-.glyphs {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-.glyphs li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px;
-}
-.glyph {
-  font-size: 48px;
-  line-height: 1.2;
-}
-.label {
-  font-family: system-ui, sans-serif;
-  font-size: 11px;
-  color: var(--muted);
-}
-
 /* 未分析 */
 .idle button {
   margin-top: 4px;
@@ -393,4 +359,25 @@ button.link.small {
 }
 .hit-list li.current mark {
   background: #ff9632;
+}
+.hit-list .has-variants {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  color: #fff;
+  background: #a0003c;
+  vertical-align: 1px;
+}
+
+/* 異体字の候補 */
+.variant-panel {
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }

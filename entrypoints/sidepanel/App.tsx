@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { AnalysisResult, BackgroundToPanel, ContentToPanel, PanelToContent } from "@/src/shared/messages";
-import { detectGlyphStyle, GLYPH_FONT_FAMILY } from "@/src/core/font-style";
+import { GLYPH_FONT_FAMILY } from "@/src/core/font-style";
 import { HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight-classes";
 import { DEFAULT_SEARCH_OPTIONS, type SearchOptions } from "@/src/core/search";
-import { loadSettings, saveSettings, type Settings } from "@/src/shared/settings";
+import { loadSettings, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
 import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
 import { CharTypeView } from "./CharTypeView";
 import { KanjiView, type HighlightState } from "./KanjiView";
 import { SettingsView } from "./SettingsView";
 import { SearchView, type SearchResult } from "./SearchView";
-import { GlyphTest } from "./GlyphTest";
 
 type State =
   | { status: "analyzing" }
@@ -185,7 +184,7 @@ export function App() {
   };
 
   const result = state.status === "ready" ? state.result : null;
-  const glyphStyle = detectGlyphStyle(result?.page.bodyFontFamily ?? "");
+  const glyphStyle = resolveGlyphStyle(settings?.glyphStyle ?? "auto", result?.page.bodyFontFamily ?? "");
   const grandTotal = result ? result.stats.total + (settings?.spaceInTotal ? result.stats.space : 0) : 0;
 
   if (showSettings && settings) {
@@ -287,16 +286,17 @@ export function App() {
               onQuery={setSearchQuery}
               onOptions={setSearchOptions}
               onFocus={focusHit}
+              frequency={result.stats.frequency.kanji}
+              glyphStyle={glyphStyle}
             />
           )}
 
           <p class="note">
-            字形表示の書体: {GLYPH_FONT_FAMILY[glyphStyle]}（body の font-family: {result.page.bodyFontFamily || "なし"}）
+            字形表示の書体: {GLYPH_FONT_FAMILY[glyphStyle]}
+            {settings.glyphStyle === "auto" ? `（自動。body の font-family: ${result.page.bodyFontFamily || "なし"}）` : "（設定で指定）"}
           </p>
         </>
       )}
-
-      <GlyphTest style={glyphStyle} />
     </main>
   );
 }

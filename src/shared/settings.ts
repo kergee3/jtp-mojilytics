@@ -1,6 +1,7 @@
 // 設定（spec 9 章）。chrome.storage.sync に保存する。
 
 import { DEFAULT_HIGHLIGHT_COLORS, type HighlightClassId } from "@/src/core/highlight-classes";
+import { detectGlyphStyle, type GlyphStyle } from "@/src/core/font-style";
 
 export interface Settings {
   /** ルビ（rt, rp）を分析に含める */
@@ -11,6 +12,8 @@ export interface Settings {
   spaceInTotal: boolean;
   /** 漢字分類のハイライトの色 */
   colors: Record<HighlightClassId, string>;
+  /** 字形表示の書体。auto は対象ページの body の font-family で決める（spec 8.4） */
+  glyphStyle: "auto" | GlyphStyle;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -18,7 +21,13 @@ export const DEFAULT_SETTINGS: Settings = {
   includeHidden: false,
   spaceInTotal: false,
   colors: { ...DEFAULT_HIGHLIGHT_COLORS },
+  glyphStyle: "auto",
 };
+
+/** 設定と対象ページの body の font-family から、字形表示の書体を決める */
+export function resolveGlyphStyle(setting: Settings["glyphStyle"], bodyFontFamily: string): GlyphStyle {
+  return setting === "auto" ? detectGlyphStyle(bodyFontFamily) : setting;
+}
 
 const KEY = "settings";
 
