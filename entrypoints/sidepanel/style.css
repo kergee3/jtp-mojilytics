@@ -1,0 +1,74 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+body {
+  margin: 0;
+}
+main {
+  padding: 12px;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+h1 {
+  font-size: 16px;
+  margin: 0;
+}
+h2 {
+  font-size: 14px;
+  margin: 16px 0 4px;
+}
+.error {
+  color: #c62828;
+  white-space: pre-wrap;
+}
+.page-title {
+  font-weight: bold;
+  margin-bottom: 0;
+}
+.page-url,
+.note {
+  color: GrayText;
+  font-size: 12px;
+  word-break: break-all;
+}
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+}
+dt {
+  color: GrayText;
+}
+dd {
+  margin: 0;
+  word-break: break-all;
+}
+.glyphs {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.glyphs li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 6px;
+  padding: 8px;
+}
+.glyph {
+  font-size: 48px;
+  line-height: 1.2;
+}
+.label {
+  font-family: system-ui, sans-serif;
+  font-size: 11px;
+  color: GrayText;
+}
