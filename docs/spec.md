@@ -324,7 +324,7 @@ https://fonts.googleapis.com/css2?family=Noto+Serif+JP&text=<候補文字をURL�
 ```
 
 - 設定画面: ルビを含めるか / 非表示テキストを含めるか / 空白を分母に含めるか / ハイライト色 / 字形表示の書体（自動・明朝・ゴシック）/ 全サイト自動分析（オプション権限）/ このデータについて（拡張機能とデータの版、分類ごとの字数、ライセンス表記）
-- ライセンス表記: `THIRD_PARTY_NOTICES.md` と `LICENSE` を、ビルドのときに `THIRD_PARTY_NOTICES.txt` / `LICENSE.txt` として拡張機能のパッケージに入れ（WXT の `build:publicAssets` フック）、設定画面から開く
+- ライセンス表記: `THIRD_PARTY_NOTICES.md` と `LICENSE` の全文を簡単な HTML に変換し（LICENSE は段落ごと）、、ビルドのときに 1 つのページ `licenses.html` にまとめて拡張機能のパッケージに入れ（WXT の `build:publicAssets` フック、変換は `scripts/licenses-page.ts`）、設定画面から開く。テキストファイルのままだと文字コードが指定されず日本語が化けるため、`<meta charset="utf-8">` を付けた HTML にする
 - 結果のエクスポート（CSV・クリップボード）は任意機能
 
 ---

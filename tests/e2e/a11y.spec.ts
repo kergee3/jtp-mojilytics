@@ -63,9 +63,11 @@ test("設定の「このデータについて」に版を表示し、ライセ�
   await expect(about).toContainText("IVD 2026-08-03");
   await expect(about).toContainText("Unicode 18.0.0");
   await expect(about).toContainText("教育漢字 1,026");
-  // パッケージにライセンス表記が入っている
-  const notices = await panel.page.evaluate(async (id) => (await fetch(`chrome-extension://${id}/THIRD_PARTY_NOTICES.txt`)).text(), extensionId);
-  expect(notices).toContain("Ideographic Variation Database");
-  const license = await panel.page.evaluate(async (id) => (await fetch(`chrome-extension://${id}/LICENSE.txt`)).text(), extensionId);
-  expect(license).toContain("MIT License");
+  // ライセンス表記のページを開ける（日本語が化けずに表示される）
+  const [notices] = await Promise.all([panel.page.context().waitForEvent("page"), about.getByRole("button", { name: "データのライセンス表記" }).click()]);
+  await expect(notices).toHaveURL(new RegExp(`chrome-extension://${extensionId}/licenses.html#notices$`));
+  await expect(notices.getByRole("heading", { name: "jtp-mojilytics のライセンス表記" })).toBeVisible();
+  await expect(notices.locator("#notices")).toContainText("文字データは、次の資料から");
+  await expect(notices.locator("#notices table").first()).toContainText("Ideographic Variation Database");
+  await expect(notices.locator("#license p").nth(1)).toHaveText("Copyright (c) 2026 kergee");
 });

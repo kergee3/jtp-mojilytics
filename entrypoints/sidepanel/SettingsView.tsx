@@ -121,11 +121,11 @@ function AboutData() {
         </dd>
       </dl>
       <p>
-        <button class="link" onClick={() => open("THIRD_PARTY_NOTICES.txt")}>
+        <button class="link" onClick={() => open("licenses.html#notices")}>
           データのライセンス表記
         </button>
         {" ・ "}
-        <button class="link" onClick={() => open("LICENSE.txt")}>
+        <button class="link" onClick={() => open("licenses.html#license")}>
           この拡張機能のライセンス（MIT License）
         </button>
       </p>

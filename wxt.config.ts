@@ -1,13 +1,15 @@
 import { defineConfig } from "wxt";
 import preact from "@preact/preset-vite";
-import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { licensesPage } from "./scripts/licenses-page";
 
 export default defineConfig({
   hooks: {
-    // ライセンス表記を拡張機能のパッケージに入れる（設定画面の「このデータについて」から開く）
+    // ライセンス表記のページを拡張機能のパッケージに入れる（設定画面の「このデータについて」から開く）。
+    // .txt のままでは文字コードが指定されず日本語が化けるので、charset を指定した HTML にする
     "build:publicAssets": (_wxt, files) => {
-      files.push({ absoluteSrc: resolve("THIRD_PARTY_NOTICES.md"), relativeDest: "THIRD_PARTY_NOTICES.txt" });
-      files.push({ absoluteSrc: resolve("LICENSE"), relativeDest: "LICENSE.txt" });
+      const read = (file: string) => readFileSync(file, "utf8");
+      files.push({ contents: licensesPage(read("THIRD_PARTY_NOTICES.md"), read("LICENSE")), relativeDest: "licenses.html" });
     },
   },
   vite: () => ({
