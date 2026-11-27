@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { kanjiInfo } from "@/src/core/kanji-db";
+import { kanjiTierOf } from "@/src/core/stats";
+
+const VS17 = "\u{E0100}";
+const VS18 = "\u{E0101}";
+const VS19 = "\u{E0102}";
+
+describe("kanjiInfo: 教育・常用・JIS", () => {
+  it.each([
+    // [字, 学年, 常用, JIS 水準, 階層]
+    ["一", 1, true, 1, "edu"],
+    ["区", 3, true, 1, "edu"],
+    ["崎", 4, true, 1, "edu"], // 平成29年改訂で追加された都道府県名の漢字
+    ["城", 4, true, 1, "edu"], // 平成29年改訂で第6学年から第4学年へ移動
+    ["胃", 6, true, 1, "edu"], // 平成29年改訂で第4学年から第6学年へ移動
+    ["飾", 0, true, 1, "joyo"],
+    ["𠮟", 0, true, 3, "joyo"], // 常用漢字の通用字体（JIS 第3水準）
+    ["叱", 0, true, 1, "joyo"], // 許容字体も常用として数える
+    ["鷗", 0, false, 3, "jis34"],
+    ["﨑", 0, false, 3, "jis34"],
+    ["𠮷", 0, false, 0, "outside"],
+    ["々", 0, false, 0, "outside"],
+    ["仝", 0, false, 0, "outside"], // JIS X 0208 の 1 区（記号の領域）
+  ] as const)("%s", (c, grade, joyo, jis, tier) => {
+    const info = kanjiInfo(c);
+    expect({ grade: info.grade, joyo: info.joyo, jis: info.jis, tier: kanjiTierOf(info) }).toEqual({ grade, joyo, jis, tier });
+  });
+
+  it("分類は IVS を除いた基底字で判定する", () => {
+    const info = kanjiInfo("葛" + VS17);
+    expect({ grade: info.grade, joyo: info.joyo, jis: info.jis }).toEqual({ grade: 0, joyo: true, jis: 1 });
+  });
+});
+
+describe("kanjiInfo: Adobe-Japan1 異体字", () => {
+  it("IVS なしの基底字は代表字", () => {
+    expect(kanjiInfo("葛").aj1).toBe("rep");
+  });
+  it("代表 CID の IVS は代表字（葛は E0101 が代表）", () => {
+    const info = kanjiInfo("葛" + VS18);
+    expect(info.aj1).toBe("rep");
+    expect(info.member?.cid).toBe(7652);
+  });
+  it("代表 CID 以外の IVS は異体字", () => {
+    const info = kanjiInfo("葛" + VS17);
+    expect(info.aj1).toBe("variant");
+    expect(info.member?.cid).toBe(1481);
+  });
+  it("AJ1 に登録されていない IVS は代表字として扱う", () => {
+    const info = kanjiInfo("葛" + VS19);
+    expect(info.aj1).toBe("rep");
+    expect(info.member).toBeUndefined();
+  });
+  it("単独コードポイント（侮 U+FA30）は結び付いたメンバーで判定する", () => {
+    const info = kanjiInfo("\u{FA30}");
+    expect(info.aj1).toBe("variant");
+    expect(info.group?.base).toBe("侮");
+    expect(info.member?.vs).toBe(0xe0101);
+  });
+  it("グループを持たない字は none", () => {
+    expect(kanjiInfo("区").aj1).toBe("none");
+    expect(kanjiInfo("崎").aj1).toBe("none");
+  });
+  it("﨑 U+FA11 はそれ自体が基底字のグループを持つ", () => {
+    expect(kanjiInfo("﨑").group?.base).toBe("﨑");
+  });
+});
