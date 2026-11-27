@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { AnalysisResult, BackgroundToPanel, ContentToPanel, PanelToContent } from "@/src/shared/messages";
 import { detectGlyphStyle, GLYPH_FONT_FAMILY } from "@/src/core/font-style";
 import { HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight-classes";
+import { DEFAULT_SEARCH_OPTIONS, type SearchOptions } from "@/src/core/search";
 import { loadSettings, saveSettings, type Settings } from "@/src/shared/settings";
 import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
 import { CharTypeView } from "./CharTypeView";
 import { KanjiView, type HighlightState } from "./KanjiView";
 import { SettingsView } from "./SettingsView";
+import { SearchView, type SearchResult } from "./SearchView";
 import { GlyphTest } from "./GlyphTest";
 
 type State =
@@ -29,6 +31,9 @@ const NO_PERMISSION_MESSAGE = "このタブはまだ分析できません。ツ�
 /** 任意の権限（spec 2.1）。許可すると、アイコンをクリックしなくてもタブの切り替え時に分析できる */
 const ALL_SITES = { origins: ["<all_urls>"] };
 
+/** 検索語の入力が止まってから検索するまでの時間（ms） */
+const SEARCH_DEBOUNCE_MS = 300;
+
 /** %E3%83… のようにエンコードされた URL を読める形にする */
 function displayUrl(url: string): string {
   try {
@@ -46,6 +51,10 @@ export function App() {
   const [selected, setSelected] = useState<HighlightClassId[]>([]);
   const [eduGrade, setEduGrade] = useState(0);
   const [highlightResult, setHighlightResult] = useState<HighlightState["result"]>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOptions, setSearchOptions] = useState<SearchOptions>(DEFAULT_SEARCH_OPTIONS);
+  const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
+  const [currentHit, setCurrentHit] = useState(-1);
 
   const connection = useRef<{ send: (msg: PanelToContent) => void; close: () => void } | null>(null);
   const settingsRef = useRef<Settings | null>(null);
@@ -64,6 +73,8 @@ export function App() {
     connection.current = null;
     setState({ status: "analyzing" });
     setHighlightResult(null);
+    setSearchResult(null);
+    setCurrentHit(-1);
     const target = await resolveTargetTab();
     if (target?.id === undefined) {
       update({ status: "error", message: "対象のタブが見つかりません" });
@@ -78,6 +89,10 @@ export function App() {
           if (msg.type === "analysis") setState({ status: "ready", result: msg, changed: false, version: gen });
           else if (msg.type === "pageChanged") setState((s) => (s.status === "ready" ? { ...s, changed: true } : s));
           else if (msg.type === "highlighted") setHighlightResult({ ranges: msg.ranges, truncated: msg.truncated });
+          else if (msg.type === "searchResult") {
+            setSearchResult(msg);
+            setCurrentHit(msg.total > 0 ? 0 : -1);
+          }
           else if (msg.type === "error") setState({ status: "error", message: msg.message });
         },
         () => update({ status: "idle", message: "ページが移動または再読み込みされました。" }),
@@ -139,6 +154,20 @@ export function App() {
       requests: selected.map((id) => ({ id, color: settings.colors[id], ...(id === "edu" ? { grade: eduGrade } : {}) })),
     });
   }, [version, selected, eduGrade, settings?.colors]);
+
+  // 分析が終わったとき・検索語やオプションが変わったときに検索する（入力中は待つ）
+  useEffect(() => {
+    if (version === null) return;
+    const timer = setTimeout(() => {
+      connection.current?.send({ type: "search", query: searchQuery, options: searchOptions });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [version, searchQuery, searchOptions]);
+
+  const focusHit = (index: number) => {
+    setCurrentHit(index);
+    connection.current?.send({ type: "focusHit", index });
+  };
 
   const changeSettings = (next: Settings) => {
     const prev = settingsRef.current;
@@ -249,7 +278,17 @@ export function App() {
               onClearHighlight={() => setSelected([])}
             />
           )}
-          {tab === "search" && <p class="note">検索は Phase 5 で実装します。</p>}
+          {tab === "search" && (
+            <SearchView
+              query={searchQuery}
+              options={searchOptions}
+              result={searchResult}
+              current={currentHit}
+              onQuery={setSearchQuery}
+              onOptions={setSearchOptions}
+              onFocus={focusHit}
+            />
+          )}
 
           <p class="note">
             字形表示の書体: {GLYPH_FONT_FAMILY[glyphStyle]}（body の font-family: {result.page.bodyFontFamily || "なし"}）

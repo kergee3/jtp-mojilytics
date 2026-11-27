@@ -15,6 +15,8 @@ export interface HighlightLayer {
   priority: number;
   /** 連結文字列上の範囲 [start, end) の一覧（昇順・重なりなし） */
   intervals: [number, number][];
+  /** ::highlight() の宣言。省略すると color から半透明の背景と下線を作る */
+  css?: string;
 }
 
 type StyleScope = Document | ShadowRoot;
@@ -61,7 +63,7 @@ export class Highlighter {
       }
     }
 
-    const css = layers.map((l) => cssRule(l.name, l.color)).join("\n");
+    const css = layers.map((l) => `::highlight(${l.name}) { ${l.css ?? defaultDeclarations(l.color)} }`).join("\n");
     for (const scope of scopes) this.adoptSheet(scope, css);
     return { ranges: total, truncated };
   }
@@ -94,9 +96,9 @@ export class Highlighter {
   }
 }
 
-function cssRule(name: string, color: string): string {
+function defaultDeclarations(color: string): string {
   // 背景は半透明にして文字を読めるようにし、色以外でも分かるよう下線も付ける
-  return `::highlight(${name}) { background-color: ${color}55; text-decoration: underline 2px ${color}; }`;
+  return `background-color: ${color}55; text-decoration: underline 2px ${color};`;
 }
 
 /**

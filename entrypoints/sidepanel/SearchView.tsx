@@ -1,0 +1,105 @@
+// 検索タブ（spec 7 章）: 検索語とオプション、ヒット数と移動、ヒット一覧（前後の文字付き）。
+
+import { useEffect, useRef } from "preact/hooks";
+import type { SearchOptions } from "@/src/core/search";
+import { MAX_LISTED_HITS, type ContentToPanel } from "@/src/shared/messages";
+import { fmt } from "./CharTypeView";
+
+export type SearchResult = Extract<ContentToPanel, { type: "searchResult" }>;
+
+const OPTION_LABELS: [keyof SearchOptions, string][] = [
+  ["variants", "異体字を同一視"],
+  ["kana", "ひらがな/カタカナ同一視"],
+  ["width", "全角/半角同一視"],
+  ["caseSensitive", "大文字/小文字を区別"],
+  ["regex", "正規表現"],
+];
+
+interface Props {
+  query: string;
+  options: SearchOptions;
+  result: SearchResult | null;
+  /** 選んでいるヒットの番号（ヒットがなければ -1） */
+  current: number;
+  onQuery: (q: string) => void;
+  onOptions: (o: SearchOptions) => void;
+  onFocus: (index: number) => void;
+}
+
+export function SearchView({ query, options, result, current, onQuery, onOptions, onFocus }: Props) {
+  const total = result && result.query === query ? result.total : 0;
+  const listRef = useRef<HTMLOListElement>(null);
+  const move = (delta: number) => {
+    if (total === 0) return;
+    onFocus((current + delta + total) % total);
+  };
+
+  // 選んだヒットが一覧の見える位置に来るようにする
+  useEffect(() => {
+    listRef.current?.querySelector(`li[data-index="${current}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [current]);
+
+  return (
+    <section class="search">
+      <input
+        type="search"
+        class="search-input"
+        placeholder="ページ内を検索"
+        value={query}
+        autoFocus
+        data-testid="search-input"
+        onInput={(e) => onQuery(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || (e.key === "Enter" && !e.shiftKey)) {
+            e.preventDefault();
+            move(1);
+          } else if (e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey)) {
+            e.preventDefault();
+            move(-1);
+          }
+        }}
+      />
+      <div class="search-options">
+        {OPTION_LABELS.map(([key, label]) => (
+          <label key={key}>
+            <input type="checkbox" checked={options[key]} onChange={(e) => onOptions({ ...options, [key]: e.currentTarget.checked })} />
+            {label}
+          </label>
+        ))}
+      </div>
+
+      {result?.error && <p class="status error">正規表現が正しくありません: {result.error}</p>}
+
+      {query && result && !result.error && (
+        <div class="search-nav">
+          <span data-testid="search-count">
+            {total === 0 ? "見つかりません" : `${fmt(current + 1)} / ${fmt(total)} 件`}
+            {result.truncated && "（上限に達したため、以降は検索していません）"}
+          </span>
+          <button onClick={() => move(-1)} disabled={total === 0} aria-label="前のヒット" title="前（↑ / Shift+Enter）">
+            ▲
+          </button>
+          <button onClick={() => move(1)} disabled={total === 0} aria-label="次のヒット" title="次（↓ / Enter）">
+            ▼
+          </button>
+        </div>
+      )}
+
+      {result && result.query === query && result.hits.length > 0 && (
+        <ol class="hit-list" ref={listRef} data-testid="hit-list">
+          {result.hits.map((h, i) => (
+            <li key={i} data-index={i} class={i === current ? "current" : ""} onClick={() => onFocus(i)}>
+              <span class="ctx">{h.before}</span>
+              <mark>{h.match}</mark>
+              <span class="ctx">{h.after}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {result && result.total > MAX_LISTED_HITS && (
+        <p class="note">一覧には先頭の {fmt(MAX_LISTED_HITS)} 件だけを表示しています（ハイライトはすべてのヒットに付けています）。</p>
+      )}
+      <p class="note">↓ / Enter で次へ、↑ / Shift+Enter で前へ移動します。</p>
+    </section>
+  );
+}

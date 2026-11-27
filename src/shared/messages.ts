@@ -5,6 +5,7 @@
 import type { ExtractOptions } from "@/src/content/extract";
 import type { TextStats } from "@/src/core/stats";
 import type { HighlightRequest } from "@/src/core/highlight-classes";
+import type { SearchOptions } from "@/src/core/search";
 
 export const PORT_NAME = "mojilytics";
 
@@ -14,7 +15,21 @@ export const CONTENT_SCRIPT_FILE = "content-scripts/content.js";
 export type PanelToContent =
   | { type: "analyze"; options: ExtractOptions }
   /** 漢字分類のハイライトを置き換える。requests が空ならハイライトを消す */
-  | { type: "highlight"; requests: HighlightRequest[] };
+  | { type: "highlight"; requests: HighlightRequest[] }
+  /** 検索してヒットをハイライトし、最初のヒットへスクロールする。query が空なら検索のハイライトを消す */
+  | { type: "search"; query: string; options: SearchOptions }
+  /** index 番目のヒットを選び、そこへスクロールする */
+  | { type: "focusHit"; index: number };
+
+/** ヒット一覧に表示する 1 件（前後の文字付き） */
+export interface SearchHitView {
+  before: string;
+  match: string;
+  after: string;
+}
+
+/** サイドパネルへ送るヒットの数の上限（ハイライトはすべてのヒットに付ける） */
+export const MAX_LISTED_HITS = 1000;
 
 export interface PageInfo {
   url: string;
@@ -40,4 +55,9 @@ export type ContentToPanel =
   | { type: "pageChanged" }
   /** ハイライトした Range の数。truncated は上限（MAX_RANGES）で打ち切ったか */
   | { type: "highlighted"; ranges: number; truncated: boolean }
+  /**
+   * 検索結果。total はヒット数、hits は先頭から MAX_LISTED_HITS 件まで。
+   * truncated はヒット数の上限（MAX_HITS）で打ち切ったか。error は正規表現が不正なときのメッセージ
+   */
+  | { type: "searchResult"; query: string; total: number; truncated: boolean; hits: SearchHitView[]; error?: string }
   | { type: "error"; message: string };

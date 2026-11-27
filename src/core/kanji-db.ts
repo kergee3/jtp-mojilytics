@@ -94,6 +94,14 @@ export function aj1GroupOf(baseCp: number): Aj1Group | undefined {
   return getAj1().byBase.get(baseCp);
 }
 
+/**
+ * 単独コードポイントで符号化された異体字（侮 U+FA30 など）なら、そのグループの基底字のコードポイント。
+ * 検索で異体字を同一視するときに使う
+ */
+export function standaloneBaseOf(cp: number): number | undefined {
+  return getAj1().byStandalone.get(cp)?.group.base.codePointAt(0);
+}
+
 /** メンバーが代表字か（代表 CID と同じ CID か） */
 export function isRepresentative(group: Aj1Group, member: Aj1Member): boolean {
   return member.cid === group.repCid;

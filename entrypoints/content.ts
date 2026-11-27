@@ -1,6 +1,7 @@
 import { PORT_NAME, type ContentToPanel, type PanelToContent } from "@/src/shared/messages";
 import { extractText, OWN_UI_ATTR, type Extracted } from "@/src/content/extract";
 import { Highlighter, type HighlightLayer } from "@/src/content/highlight";
+import { SearchSession } from "@/src/content/search-session";
 import { analyzeText } from "@/src/core/stats";
 import { graphemes } from "@/src/core/segment";
 import { charTypeOf } from "@/src/core/char-type";
@@ -28,6 +29,7 @@ export default defineContentScript({
     let extracted: Extracted | null = null;
     let observer: MutationObserver | null = null;
     const classHighlighter = new Highlighter();
+    const searchSession = new SearchSession();
 
     chrome.runtime.onConnect.addListener((port) => {
       if (port.name !== PORT_NAME) return;
@@ -40,6 +42,7 @@ export default defineContentScript({
               classHighlighter.clear(); // 抽出し直すので古い Range は使わない
               const t0 = performance.now();
               extracted = extractText(document, msg.options);
+              searchSession.reset(extracted);
               const stats = analyzeText(extracted.text);
               send({
                 type: "analysis",
@@ -65,6 +68,12 @@ export default defineContentScript({
               send({ type: "highlighted", ...result });
               break;
             }
+            case "search":
+              send(searchSession.run(msg.query, msg.options));
+              break;
+            case "focusHit":
+              searchSession.focus(msg.index);
+              break;
           }
         } catch (e) {
           send({ type: "error", message: e instanceof Error ? e.message : String(e) });
@@ -74,6 +83,7 @@ export default defineContentScript({
       // サイドパネルが閉じた・別のタブに移ったら、ハイライトを消して監視をやめる
       port.onDisconnect.addListener(() => {
         classHighlighter.clear();
+        searchSession.clear();
         observer?.disconnect();
         observer = null;
       });
