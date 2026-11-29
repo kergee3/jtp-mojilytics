@@ -26,10 +26,12 @@ test("漢字分類の表（階層別・JIS 水準別・AJ1 異体字）", async 
   expect(await kanjiRow(panel, "joyo")).toBe(2); // 飾 葛󠄀
   expect(await kanjiRow(panel, "jis12")).toBe(0);
   expect(await kanjiRow(panel, "jis34")).toBe(1); // 鷗
-  expect(await kanjiRow(panel, "outside")).toBe(2); // 𠮷 々
+  expect(await kanjiRow(panel, "marks")).toBe(1); // 々
+  expect(await kanjiRow(panel, "outside")).toBe(1); // 𠮷
   expect(await kanjiRow(panel, "jis1")).toBe(4);
   expect(await kanjiRow(panel, "jis3")).toBe(1);
-  expect(await kanjiRow(panel, "jis0")).toBe(2);
+  expect(await kanjiRow(panel, "jisNonKanji")).toBe(1); // 々
+  expect(await kanjiRow(panel, "jis0")).toBe(1); // 𠮷
   expect(await kanjiRow(panel, "aj1-rep")).toBe(1); // 飾
   expect(await kanjiRow(panel, "aj1-variant")).toBe(1); // 葛󠄀
   expect(await kanjiRow(panel, "aj1-none")).toBe(5);
@@ -42,7 +44,9 @@ test("漢字分類の表（階層別・JIS 水準別・AJ1 異体字）", async 
   // 行をクリックすると文字の一覧
   await panel.page.locator('tr[data-kanji-row="outside"]').click();
   await expect(panel.page.getByTestId("char-list")).toContainText("𠮷");
-  await expect(panel.page.getByTestId("char-list")).toContainText("々");
+  await expect(panel.page.getByTestId("char-list")).not.toContainText("々");
+  await panel.page.locator('tr[data-kanji-row="marks"]').click();
+  await expect(panel.page.getByTestId("char-list")).toHaveText(/^々/);
 });
 
 test("文字種の行をクリックすると文字の一覧（コードポイント付き）を表示する", async ({ openPanel }) => {
@@ -59,9 +63,12 @@ test("常用外の漢字をハイライトし、解除できる。DOM は変更�
   const before = await target.evaluate(() => document.body.innerHTML);
   await panel.page.getByTestId("tab-kanji").click();
   await panel.page.locator('input[data-highlight-class="nonJoyo"]').check();
-  // 鷗𠮷 は連続しているので 1 つの範囲、々 は別の範囲
-  await expect(panel.page.getByTestId("highlight-result")).toContainText("2 箇所");
-  expect(await highlightedTexts(target, NON_JOYO)).toEqual(["鷗𠮷", "々"]);
+  // 鷗𠮷 は連続しているので 1 つの範囲。々（くり返し記号など）は常用外に含めない
+  await expect(panel.page.getByTestId("highlight-result")).toContainText("1 箇所");
+  expect(await highlightedTexts(target, NON_JOYO)).toEqual(["鷗𠮷"]);
+  await panel.page.locator('input[data-highlight-class="marks"]').check();
+  await expect.poll(() => highlightedTexts(target, "mojilytics-cls-marks")).toEqual(["々"]);
+  await panel.page.locator('input[data-highlight-class="marks"]').uncheck();
   expect(await target.evaluate(() => document.body.innerHTML)).toBe(before);
 
   // 学年を指定した教育漢字

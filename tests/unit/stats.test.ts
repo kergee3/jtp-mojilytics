@@ -29,6 +29,7 @@ describe("analyzeText", () => {
     expect(s.kanji.tier).toEqual({
       edu: { count: 1, unique: 1 }, // 区
       joyo: { count: 6, unique: 4 }, // 葛×3 飾 葛󠄀 侮
+      marks: { count: 0, unique: 0 },
       jis12: { count: 0, unique: 0 },
       jis34: { count: 1, unique: 1 }, // 侮 U+FA30（JIS 第3水準）
       outside: { count: 0, unique: 0 },
@@ -83,5 +84,16 @@ describe("性能", () => {
     expect(s.total).toBeGreaterThan(90_000);
     // 目標は 100ms（spec 10 章）。テスト環境の揺れを考えて上限は緩くする
     expect(ms).toBeLessThan(1000);
+  });
+});
+
+describe("くり返し記号など", () => {
+  it("文字種は漢字、階層は「くり返し記号など」、JIS 水準は「非漢字」", () => {
+    const s = analyzeText("人々〆切〇仝𠮷");
+    expect(s.byType.kanji).toEqual({ count: 7, unique: 7 });
+    expect(s.kanji.tier.marks).toEqual({ count: 4, unique: 4 });
+    expect(s.kanji.tier.outside).toEqual({ count: 1, unique: 1 }); // 𠮷
+    expect(s.kanji.jis.nonKanji).toEqual({ count: 4, unique: 4 });
+    expect(s.kanji.jis[0]).toEqual({ count: 1, unique: 1 });
   });
 });

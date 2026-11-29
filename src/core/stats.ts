@@ -11,12 +11,13 @@ export interface Count {
 }
 
 /** 階層別（排他）の段。上から最初に当てはまった段に入る（spec 5.4 (a)） */
-export const KANJI_TIERS = ["edu", "joyo", "jis12", "jis34", "outside"] as const;
+export const KANJI_TIERS = ["edu", "joyo", "marks", "jis12", "jis34", "outside"] as const;
 export type KanjiTier = (typeof KANJI_TIERS)[number];
 
 export const KANJI_TIER_LABELS: Record<KanjiTier, string> = {
   edu: "教育漢字",
   joyo: "常用漢字（教育漢字以外）",
+  marks: "くり返し記号など（々〆〇仝）",
   jis12: "JIS 第1・第2水準（常用漢字以外）",
   jis34: "JIS 第3・第4水準（常用漢字以外）",
   outside: "JIS X 0213 外",
@@ -25,9 +26,22 @@ export const KANJI_TIER_LABELS: Record<KanjiTier, string> = {
 export function kanjiTierOf(info: KanjiInfo): KanjiTier {
   if (info.grade > 0) return "edu";
   if (info.joyo) return "joyo";
+  if (info.mark) return "marks";
   if (info.jis === 1 || info.jis === 2) return "jis12";
   if (info.jis === 3 || info.jis === 4) return "jis34";
   return "outside";
+}
+
+/**
+ * JIS X 0213 水準別の行（spec 5.4 (b)）。nonKanji は 1 面 1 区（非漢字の領域）にあるくり返し記号など、
+ * 0 は JIS X 0213 にない字
+ */
+export const JIS_ROWS = [1, 2, 3, 4, "nonKanji", 0] as const;
+export type JisRow = (typeof JIS_ROWS)[number];
+
+export function jisRowOf(info: KanjiInfo): JisRow {
+  if (info.jis > 0) return info.jis as Exclude<JisLevel, 0>;
+  return info.mark ? "nonKanji" : 0;
 }
 
 export interface TextStats {
@@ -45,7 +59,7 @@ export interface TextStats {
     unique: number;
     tier: Record<KanjiTier, Count>;
     grade: Record<Exclude<Grade, 0>, Count>;
-    jis: Record<JisLevel, Count>;
+    jis: Record<JisRow, Count>;
     aj1: Record<Aj1Role, Count>;
   };
 }
@@ -76,7 +90,7 @@ export function analyzeText(text: string): TextStats {
   const byType = zeroCounts(CHAR_TYPES);
   const tier = zeroCounts(KANJI_TIERS);
   const grade = zeroCounts([1, 2, 3, 4, 5, 6] as const);
-  const jis = zeroCounts([0, 1, 2, 3, 4] as const);
+  const jis = zeroCounts(JIS_ROWS);
   const aj1 = zeroCounts(["rep", "variant", "none"] as const);
   const frequency = Object.fromEntries(CHAR_TYPES.map((t) => [t, []])) as unknown as Record<CountedCharType, [string, number][]>;
   let total = 0;
@@ -95,7 +109,7 @@ export function analyzeText(text: string): TextStats {
     const info = kanjiInfo(g);
     add(tier[kanjiTierOf(info)], n);
     if (info.grade > 0) add(grade[info.grade as Exclude<Grade, 0>], n);
-    add(jis[info.jis], n);
+    add(jis[jisRowOf(info)], n);
     add(aj1[info.aj1], n);
   }
   for (const list of Object.values(frequency)) list.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));

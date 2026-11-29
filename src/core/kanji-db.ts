@@ -29,11 +29,22 @@ export interface KanjiInfo {
   grade: Grade;
   joyo: boolean;
   jis: JisLevel;
+  /** くり返し記号など（仝々〆〇）。JIS X 0213 では 1 面 1 区（非漢字の領域）にある字 */
+  mark: boolean;
   aj1: Aj1Role;
   group?: Aj1Group;
   /** IVS 付き・単独コードポイントで書かれていた場合の該当メンバー */
   member?: Aj1Member;
 }
+
+// ---------------------------------------------------------------- くり返し記号など
+/**
+ * 漢字のように使うが、JIS X 0208 / 0213 では漢字の水準ではなく 1 区（記号の領域）に置かれている字（spec 5.1）。
+ * 仝 1-1-24（同上記号）、々 1-1-25（同の字点）、〆 1-1-26（しめ）、〇 1-1-27（漢数字のゼロ）。
+ * 文字種は漢字として数え、漢字分類では「くり返し記号など」の段にまとめる。常用漢字表にないが「常用外」には含めない
+ */
+export const KANJI_MARKS = "々〆〇仝";
+const MARK_CODE_POINTS = new Set([...KANJI_MARKS].map((c) => c.codePointAt(0)!));
 
 // ---------------------------------------------------------------- 分類フラグ
 // ビット 0-2: 学年（0〜6）、ビット 3: 常用、ビット 4-6: JIS 水準（0〜4）
@@ -133,6 +144,7 @@ export function kanjiInfo(g: string): KanjiInfo {
     grade: (f & 0b111) as Grade,
     joyo: (f & JOYO_BIT) !== 0,
     jis: ((f >> JIS_SHIFT) & 0b111) as JisLevel,
+    mark: MARK_CODE_POINTS.has(base),
     aj1: "none",
   };
 

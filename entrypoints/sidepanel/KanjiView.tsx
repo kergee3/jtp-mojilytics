@@ -2,13 +2,22 @@
 
 import { Fragment } from "preact";
 import { useMemo, useState } from "preact/hooks";
-import { KANJI_TIERS, KANJI_TIER_LABELS, kanjiTierOf, percent, type KanjiTier, type TextStats } from "@/src/core/stats";
-import { kanjiInfo, type Aj1Role, type JisLevel } from "@/src/core/kanji-db";
+import { JIS_ROWS, jisRowOf, KANJI_TIERS, KANJI_TIER_LABELS, kanjiTierOf, percent, type JisRow, type KanjiTier, type TextStats } from "@/src/core/stats";
+import { kanjiInfo, type Aj1Role } from "@/src/core/kanji-db";
 import { HIGHLIGHT_CLASS_IDS, HIGHLIGHT_CLASS_LABELS, type HighlightClassId } from "@/src/core/highlight-classes";
 import { CharList } from "./CharList";
 import { fmt, RowToggle } from "./CharTypeView";
 
-const JIS_LABELS: Record<JisLevel, string> = { 1: "第1水準", 2: "第2水準", 3: "第3水準", 4: "第4水準", 0: "JIS X 0213 外" };
+const JIS_LABELS: Record<JisRow, string> = {
+  1: "第1水準",
+  2: "第2水準",
+  3: "第3水準",
+  4: "第4水準",
+  nonKanji: "非漢字（1面1区。々〆〇仝）",
+  0: "JIS X 0213 外",
+};
+/** 行の識別子（data-kanji-row）。E2E テストで使う */
+const jisRowKey = (l: JisRow) => (l === "nonKanji" ? "jisNonKanji" : `jis${l}`);
 const AJ1_LABELS: Record<Aj1Role, string> = { rep: "代表字として出現", variant: "異体字として出現", none: "異体字なし" };
 
 type Items = [string, number][];
@@ -17,13 +26,13 @@ type Items = [string, number][];
 function groupKanji(frequency: Items) {
   const tier = Object.fromEntries(KANJI_TIERS.map((t) => [t, [] as Items])) as Record<KanjiTier, Items>;
   const grade: Record<number, Items> = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
-  const jis: Record<JisLevel, Items> = { 0: [], 1: [], 2: [], 3: [], 4: [] };
+  const jis = Object.fromEntries(JIS_ROWS.map((l) => [l, [] as Items])) as Record<JisRow, Items>;
   const aj1: Record<Aj1Role, Items> = { rep: [], variant: [], none: [] };
   for (const item of frequency) {
     const info = kanjiInfo(item[0]);
     tier[kanjiTierOf(info)].push(item);
     if (info.grade > 0) grade[info.grade]!.push(item);
-    jis[info.jis].push(item);
+    jis[jisRowOf(info)].push(item);
     aj1[info.aj1].push(item);
   }
   return { tier, grade, jis, aj1 };
@@ -152,7 +161,7 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
       <h2>JIS X 0213 水準別</h2>
       <table class="stats-table">
         {head("水準")}
-        <tbody>{([1, 2, 3, 4, 0] as const).map((l) => row(`jis${l}`, JIS_LABELS[l], k.jis[l].count, k.jis[l].unique, groups.jis[l]))}</tbody>
+        <tbody>{JIS_ROWS.map((l) => row(jisRowKey(l), JIS_LABELS[l], k.jis[l].count, k.jis[l].unique, groups.jis[l]))}</tbody>
       </table>
 
       <h2>Adobe-Japan1 異体字</h2>
