@@ -48,9 +48,11 @@ interface Props {
   glyphStyle: GlyphStyle;
   /** 設定で「日本の異体字も同一視」がオンか（「異体字を同一視」のラベルに範囲を示す） */
   jpVariants: boolean;
+  /** 文字の一覧のボックスから検索した（オプションを使わず、その字だけに完全一致で検索している） */
+  exact: boolean;
 }
 
-export function SearchView({ query, options, result, current, onQuery, onOptions, onFocus, frequency, glyphStyle, jpVariants }: Props) {
+export function SearchView({ query, options, result, current, onQuery, onOptions, onFocus, frequency, glyphStyle, jpVariants, exact }: Props) {
   const total = result && result.query === query ? result.total : 0;
   const hits = result && result.query === query ? result.hits : [];
   /** 異体字グループの文字を含むヒット */
@@ -97,6 +99,12 @@ export function SearchView({ query, options, result, current, onQuery, onOptions
           </label>
         ))}
       </div>
+
+      {exact && query && (
+        <p class="note exact-note" data-testid="exact-note">
+          文字の一覧で選んだ「{query}」だけに完全一致で検索しています（上のオプションは使いません）。検索語かオプションを変えると、通常の検索に戻ります。
+        </p>
+      )}
 
       {result?.error && (
         <p class="status error" role="alert">

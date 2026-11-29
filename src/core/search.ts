@@ -35,6 +35,16 @@ export const DEFAULT_SEARCH_OPTIONS: SearchOptions = {
   regex: false,
 };
 
+/** 文字の一覧から 1 字を検索するときのオプション。同一視をせず、その字だけに一致させる（ヒット数が一覧の出現回数と一致する） */
+export const EXACT_SEARCH_OPTIONS: SearchOptions = {
+  variants: false,
+  jpVariants: false,
+  kana: false,
+  width: false,
+  caseSensitive: true,
+  regex: false,
+};
+
 export interface Normalized {
   text: string;
   /** 正規化後の i 番目（UTF-16 単位）を作った元の文字の開始位置 */

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { AnalysisResult, BackgroundToPanel, ContentToPanel, PanelToContent } from "@/src/shared/messages";
 import { GLYPH_FONT_FAMILY } from "@/src/core/font-style";
 import { HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight-classes";
-import { DEFAULT_SEARCH_OPTIONS, type SearchOptions } from "@/src/core/search";
+import { DEFAULT_SEARCH_OPTIONS, EXACT_SEARCH_OPTIONS, type SearchOptions } from "@/src/core/search";
 import { loadSettings, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
 import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
 import { INJECT_FAILURE_MESSAGES } from "@/src/shared/inject-error";
+import { CharPickContext, type CharPick } from "./CharList";
 import { CharTypeView } from "./CharTypeView";
 import { KanjiView, type HighlightState } from "./KanjiView";
 import { SettingsView } from "./SettingsView";
@@ -54,6 +55,8 @@ export function App() {
   const [searchOptions, setSearchOptions] = useState<SearchOptions>(DEFAULT_SEARCH_OPTIONS);
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
   const [currentHit, setCurrentHit] = useState(-1);
+  /** 文字の一覧のボックスから検索した（その字だけに完全一致で検索する。検索語かオプションを変えると通常の検索に戻る） */
+  const [exactSearch, setExactSearch] = useState(false);
 
   const connection = useRef<{ send: (msg: PanelToContent) => void; close: () => void } | null>(null);
   const settingsRef = useRef<Settings | null>(null);
@@ -64,6 +67,8 @@ export function App() {
   const highlightSeq = useRef(0);
   /** 検索の要求番号。前の検索の結果が後から届いても表示しない */
   const searchSeq = useRef(0);
+  /** 次の検索を待たずにすぐ送る（文字のボックスをクリックしたとき） */
+  const searchNow = useRef(false);
 
   const analyze = useCallback(async () => {
     const current = settingsRef.current;
@@ -170,17 +175,69 @@ export function App() {
   const jpVariants = settings?.searchJpVariants ?? false;
   useEffect(() => {
     if (version === null) return;
+    const delay = searchNow.current ? 0 : SEARCH_DEBOUNCE_MS;
+    searchNow.current = false;
     const timer = setTimeout(() => {
-      const options = { ...searchOptions, jpVariants };
+      const options = exactSearch ? EXACT_SEARCH_OPTIONS : { ...searchOptions, jpVariants };
       connection.current?.send({ type: "search", query: searchQuery, options, seq: ++searchSeq.current });
-    }, SEARCH_DEBOUNCE_MS);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [version, searchQuery, searchOptions, jpVariants]);
+  }, [version, searchQuery, searchOptions, jpVariants, exactSearch]);
 
   const focusHit = (index: number) => {
     setCurrentHit(index);
     connection.current?.send({ type: "focusHit", index });
   };
+
+  /**
+   * 文字の一覧のボックスのクリック: その字を検索してハイライトし、最初の出現へスクロールする（検索側で最初のヒットを選ぶ）。
+   * 同じ字をもう一度クリックすると、次の出現へ移る（最後まで行ったら最初に戻る）
+   */
+  const clearCharPick = () => {
+    searchNow.current = true;
+    setExactSearch(false);
+    setSearchQuery("");
+  };
+  const pickPosition = exactSearch && searchResult?.query === searchQuery ? { current: currentHit, total: searchResult.total } : null;
+  /** 前後の出現へ移る（delta = -1 / 1。端まで行ったら反対の端に戻る） */
+  const moveCharPick = (delta: number) => {
+    if (pickPosition && pickPosition.total > 0) focusHit((pickPosition.current + delta + pickPosition.total) % pickPosition.total);
+  };
+  const charPick: CharPick = {
+    picked: exactSearch ? searchQuery : null,
+    position: pickPosition,
+    onClear: clearCharPick,
+    onMove: moveCharPick,
+    onPick: (g) => {
+      if (exactSearch && searchQuery === g) {
+        moveCharPick(1);
+        return;
+      }
+      searchNow.current = true;
+      setExactSearch(true);
+      setSearchQuery(g);
+    },
+  };
+
+  // 一覧から検索しているときは ← → で前後の出現へ移り、Esc で解除する。
+  // 入力欄・タブ・ヒット一覧では、それぞれのキー操作を優先する
+  const charPickRef = useRef(charPick);
+  charPickRef.current = charPick;
+  useEffect(() => {
+    if (!exactSearch) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [role="tablist"], [role="listbox"]')) return;
+      const pick = charPickRef.current;
+      if (e.key === "Escape") pick.onClear();
+      else if (e.key === "ArrowLeft") pick.onMove(-1);
+      else if (e.key === "ArrowRight") pick.onMove(1);
+      else return;
+      e.preventDefault();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [exactSearch]);
 
   const changeSettings = (next: Settings) => {
     const prev = settingsRef.current;
@@ -312,6 +369,7 @@ export function App() {
           </div>
 
           <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+            <CharPickContext.Provider value={charPick}>
             {tab === "charTypes" && <CharTypeView stats={result.stats} spaceInTotal={settings.spaceInTotal} />}
             {tab === "kanji" && (
               <KanjiView
@@ -323,14 +381,22 @@ export function App() {
                 onClearHighlight={() => setSelected([])}
               />
             )}
+            </CharPickContext.Provider>
             {tab === "search" && (
               <SearchView
                 query={searchQuery}
                 options={searchOptions}
                 result={searchResult}
                 current={currentHit}
-                onQuery={setSearchQuery}
-                onOptions={setSearchOptions}
+                exact={exactSearch}
+                onQuery={(q) => {
+                  setExactSearch(false);
+                  setSearchQuery(q);
+                }}
+                onOptions={(o) => {
+                  setExactSearch(false);
+                  setSearchOptions(o);
+                }}
                 onFocus={focusHit}
                 frequency={result.stats.frequency.kanji}
                 glyphStyle={glyphStyle}

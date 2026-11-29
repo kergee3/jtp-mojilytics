@@ -49,6 +49,21 @@ test("漢字分類の表（階層別・JIS 水準別・AJ1 異体字）", async 
   await expect(panel.page.getByTestId("char-list")).toHaveText(/^々/);
 });
 
+test("文字の一覧を選んでコピーすると、1 行に「文字 回数」が並ぶ", async ({ openPanel }) => {
+  const { panel } = await openPanel("kanji.html");
+  await panel.page.getByTestId("tab-kanji").click();
+  await panel.page.locator('tr[data-kanji-row="jis1"]').click(); // 一 区 飾 葛󠄀
+  const copied = await panel.page.getByTestId("char-list").locator("ul").evaluate((ul) => {
+    const sel = getSelection()!;
+    sel.selectAllChildren(ul);
+    return sel.toString();
+  });
+  const lines = copied.split("\n").filter((l) => l !== "");
+  expect(lines).toHaveLength(4);
+  expect(lines).toContain("一 1");
+  for (const l of lines) expect(l).toMatch(/^\S+ \d+$/);
+});
+
 test("文字種の行をクリックすると文字の一覧（コードポイント付き）を表示する", async ({ openPanel }) => {
   const { panel } = await openPanel("kanji.html");
   expect(await panel.count("other")).toBe(2);
@@ -118,4 +133,79 @@ test("設定: 空白を総文字数に含める・ルビを含める", async ({ 
 test("URL をデコードして表示する", async ({ openPanel }) => {
   const { panel } = await openPanel("basic.html?q=%E6%97%A5%E6%9C%AC");
   await expect(panel.page.getByTestId("page-url")).toContainText("basic.html?q=日本");
+});
+
+/** 要素がビューポートの中に見えているか */
+function inViewport(target: Page, id: string) {
+  return target.evaluate((i) => {
+    const r = document.getElementById(i)!.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= innerHeight;
+  }, id);
+}
+
+test("文字の一覧のボックスをクリックすると、その字だけを検索して最初の出現へスクロールする。もう一度で次へ", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("char-pick.html");
+  await panel.page.locator('tr[data-char-type="kanji"]').click();
+  const chip = (g: string) => panel.page.locator(`.char-list [data-char="${g}"]`);
+
+  await chip("鷺").click();
+  await expect.poll(() => highlightedTexts(target, "mojilytics-search")).toEqual(["鷺", "鷺"]);
+  await expect.poll(() => inViewport(target, "first")).toBe(true);
+  await expect(chip("鷺")).toHaveAttribute("aria-current", "true");
+  await expect(panel.page.getByTestId("tab-charTypes")).toHaveAttribute("aria-selected", "true"); // タブは切り替えない
+
+  await chip("鷺").click();
+  await expect.poll(() => inViewport(target, "second")).toBe(true);
+  await expect(panel.page.getByTestId("pick-bar")).toContainText("「鷺」を検索中（2 / 2 件）");
+  await chip("鷺").click(); // 最後の次は最初に戻る
+  await expect.poll(() => inViewport(target, "first")).toBe(true);
+
+  // ◀ ▶ ボタンと ← → キーで前後へ移る
+  await panel.page.getByTestId("pick-next").click();
+  await expect(panel.page.getByTestId("pick-bar")).toContainText("（2 / 2 件）");
+  await expect.poll(() => inViewport(target, "second")).toBe(true);
+  await panel.page.getByTestId("pick-prev").click();
+  await expect(panel.page.getByTestId("pick-bar")).toContainText("（1 / 2 件）");
+  await expect.poll(() => inViewport(target, "first")).toBe(true);
+  await panel.page.keyboard.press("ArrowLeft"); // 最初の前は最後
+  await expect(panel.page.getByTestId("pick-bar")).toContainText("（2 / 2 件）");
+  await panel.page.keyboard.press("ArrowRight");
+  await expect(panel.page.getByTestId("pick-bar")).toContainText("（1 / 2 件）");
+
+  // 解除ボタンで、印とハイライトを消す。Esc でも解除できる
+  await panel.page.getByTestId("pick-clear").click();
+  await expect(panel.page.getByTestId("pick-bar")).toHaveCount(0);
+  await expect(chip("鷺")).not.toHaveAttribute("aria-current", "true");
+  await expect.poll(() => highlightedTexts(target, "mojilytics-search")).toBeNull();
+  await chip("鷺").click();
+  await expect.poll(() => highlightedTexts(target, "mojilytics-search")).toEqual(["鷺", "鷺"]);
+  await panel.page.keyboard.press("Escape");
+  await expect(panel.page.getByTestId("pick-bar")).toHaveCount(0);
+  await expect.poll(() => highlightedTexts(target, "mojilytics-search")).toBeNull();
+
+  // 完全一致: 「葛」は IVS 付きの「葛󠄀」にヒットしない（一覧の回数 1 と一致する）
+  await chip("葛").click();
+  await expect.poll(() => highlightedTexts(target, "mojilytics-search")).toEqual(["葛"]);
+  await expect(chip("鷺")).not.toHaveAttribute("aria-current", "true");
+
+  // 検索タブには、一覧で選んだ字で完全一致の検索をしていることを示す。検索語を変えると通常の検索に戻る
+  await panel.page.getByTestId("tab-search").click();
+  await expect(panel.page.getByTestId("search-input")).toHaveValue("葛");
+  await expect(panel.page.getByTestId("exact-note")).toBeVisible();
+  await panel.page.getByTestId("search-input").fill("葛飾");
+  await expect(panel.page.getByTestId("exact-note")).toHaveCount(0);
+});
+
+test("文字の一覧はドラッグで選んでも検索せず、コピーできる", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("char-pick.html");
+  await panel.page.locator('tr[data-char-type="kanji"]').click();
+  const box = (await panel.page.locator('.char-list [data-char="目"]').boundingBox())!;
+  await panel.page.mouse.move(box.x + 2, box.y + box.height / 2);
+  await panel.page.mouse.down();
+  await panel.page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 5 });
+  await panel.page.mouse.up();
+  expect(await panel.page.evaluate(() => getSelection()!.toString())).toBe("目 2");
+  await panel.page.waitForTimeout(500);
+  expect(await highlightedTexts(target, "mojilytics-search")).toBeNull();
+  await expect(panel.page.locator('.char-list [aria-current="true"]')).toHaveCount(0);
 });

@@ -199,13 +199,40 @@ h1 {
   flex-wrap: wrap;
   gap: 4px;
 }
-.char-list li {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
+/* ボックスの中は flex にしない（flex の子はコピー時に改行で区切られるため）。文字と回数の間は空白文字で空ける */
+.char-list .pick {
+  display: block;
+  white-space: nowrap;
   padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
+}
+.char-list .pick[role="button"] {
+  cursor: pointer;
+}
+.char-list .pick[role="button"]:hover {
+  border-color: var(--accent);
+}
+/* 検索中の字と解除ボタン。コピーする範囲に入らないよう選択できなくする */
+.char-list .pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  user-select: none;
+}
+.char-list .pick-bar [role="status"] {
+  margin-right: 4px;
+}
+.char-list .pick-bar button {
+  min-width: 28px;
+}
+/* 今検索している文字 */
+.char-list .pick[aria-current="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .char-list .char {
   font-size: 16px;
