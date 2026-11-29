@@ -94,6 +94,15 @@ npx playwright test tests/e2e/perf.spec.ts --reporter=line
 
 テスト用のビルドには、ツールバーのアイコンをクリックしなくても注入できるよう、全サイトへのアクセス権限を付けている。**Chrome に読み込んで使うのは A の通常のビルド（`.output\chrome-mv3`）にする。**
 
+### F. アイコンを作り直す（元絵を変えるときだけ）
+元絵 `scripts\icons\source.png`（白地に黒の絵）を差し替えて、スクリプトを実行する。`public\icon\` の 16・32・48・128px の PNG を作り直す。Python と Pillow（`pip install pillow`）が必要
+```powershell
+cd C:\chrome-ext\jtp-mojilytics
+python scripts/icons/make-icons.py
+npm run build
+```
+WXT が `public\icon\<サイズ>.png` を見つけて manifest の `icons` に登録する。作り方（白い角丸の台、小さいサイズで線を太らせる、128px の余白）はスクリプトの先頭に書いてある
+
 ## 1. 技術スタック
 
 | 項目 | 採用 | 理由 |
@@ -115,6 +124,8 @@ jtp-mojilytics/
 │   ├─ fetch.ts               原典データのダウンロード（data/raw/ へ。git 管理外）
 │   ├─ build-kanji-classes.ts 教育・常用・JIS 水準 → kanji-classes.json
 │   └─ build-aj1-variants.ts  IVD + CMap → aj1-variants.json
+├─ scripts/icons/             アイコンの元絵（source.png）と生成スクリプト
+├─ public/icon/               アイコン（16・32・48・128px。生成したものをコミットする）
 ├─ data/raw/                  原典データ（.gitignore）
 ├─ src/
 │   ├─ core/                  DOM に依存しない処理（単体テストの対象）
