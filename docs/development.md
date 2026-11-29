@@ -81,7 +81,7 @@ npm run data:build   # src\data\*.json を生成し、字数を検証
    cd C:\chrome-ext\jtp-mojilytics
    npm run test:e2e
    ```
-   テスト用のビルド（`.output\chrome-mv3-e2e`）を作ってから Playwright を実行する。`38 passed` のように、すべて passed と表示されれば成功（テストの件数は開発が進むと増える）。`3 skipped` は性能の計測（E 参照）で、通常は実行しない
+   テスト用のビルド（`.output\chrome-mv3-e2e`）を作ってから Playwright を実行する。`38 passed` のように、すべて passed と表示されれば成功（テストの件数は開発が進むと増える）。`4 skipped` は性能の計測（E）とストアの画像（G）で、通常は実行しない
 
 ### E. 性能を計測する（任意）
 大きなページ（10 万・100 万・300 万文字）で、分析・ハイライト・検索にかかる時間を表示する。先に D の準備（ブラウザーとテスト用のビルド）をしておく。
@@ -102,6 +102,24 @@ python scripts/icons/make-icons.py
 npm run build
 ```
 WXT が `public\icon\<サイズ>.png` を見つけて manifest の `icons` に登録する。作り方（白い角丸の台、小さいサイズで線を太らせる、128px の余白）はスクリプトの先頭に書いてある
+
+### G. Chrome ウェブストアの画像を作り直す（画面を変えたとき）
+スクリーンショット（1280×800、5 枚）と小さいプロモーション タイル（440×280）を `docs\store\` に作り直す。デモ用のページ `tests/fixtures/store-demo.html`（架空の文章）を分析し、左にページ、右にサイドパネルを並べた画像にする。先に D の準備をしておく。字形の表示に Google Fonts を使うので、インターネットへの接続が必要
+```powershell
+cd C:\chrome-ext\jtp-mojilytics
+npx wxt build --mode e2e
+$env:STORE_SHOTS = "1"
+npx playwright test tests/e2e/store-screenshots.spec.ts
+Remove-Item Env:STORE_SHOTS
+```
+掲載情報の下書き（説明文、権限が必要な理由、データの使用）は `docs\store\listing.md`、プライバシーポリシーは `PRIVACY.md`
+
+### H. 公開用のパッケージを作る
+```powershell
+cd C:\chrome-ext\jtp-mojilytics
+npm run zip
+```
+`.output\mojilytics-<版>-chrome.zip` ができる。これを Chrome ウェブストアのデベロッパー ダッシュボードにアップロードする。版は `package.json` の `version` で決まる
 
 ## 1. 技術スタック
 
@@ -125,6 +143,7 @@ jtp-mojilytics/
 │   ├─ build-kanji-classes.ts 教育・常用・JIS 水準 → kanji-classes.json
 │   └─ build-aj1-variants.ts  IVD + CMap → aj1-variants.json
 ├─ scripts/icons/             アイコンの元絵（source.png）と生成スクリプト
+├─ .github/workflows/         GitHub Actions（CI、データ生成の差分チェック）
 ├─ public/icon/               アイコン（16・32・48・128px。生成したものをコミットする）
 ├─ data/raw/                  原典データ（.gitignore）
 ├─ src/
@@ -145,6 +164,8 @@ jtp-mojilytics/
 │   ├─ unit/
 │   ├─ fixtures/              テスト用 HTML（ルビ、Shadow DOM、iframe、絵文字など）
 │   └─ e2e/
+├─ docs/store/                Chrome ウェブストアの掲載情報の下書きと画像
+├─ PRIVACY.md                 プライバシーポリシー
 └─ THIRD_PARTY_NOTICES.md
 ```
 
@@ -235,6 +256,13 @@ jtp-mojilytics/
 1. `wxt zip` でパッケージを作る
 2. Chrome Web Store の掲載情報: 単一用途の説明、各権限の理由、プライバシーへの対応（データを収集しないことを明記）、スクリーンショット
 3. GitHub Actions: lint、単体テスト、E2E テスト、データ生成結果の差分チェック
+
+**結果**
+- パッケージ: `npm run zip` で `mojilytics-0.1.0-chrome.zip`（146 KB）。中身は manifest・スクリプト・HTML・CSS・アイコン・ライセンス表記のページだけで、ソースマップやテスト用のファイルは入らない（H）
+- 掲載情報: `docs/store/listing.md` に説明文・単一用途・権限が必要な理由・データの使用の答えをまとめた。スクリーンショット 5 枚とプロモーション タイルは E2E テストの仕組みで作る（G）。プライバシーポリシーは `PRIVACY.md`
+- GitHub Actions: `.github/workflows/ci.yml`（型チェック・単体テスト・zip の作成、E2E テスト）と `.github/workflows/data-check.yml`（原典データから作り直して `src/data` と比べる。データの生成に関わるファイルを変えたときと手動のときだけ）。lint は ESLint を入れず、TypeScript の型チェック（`npm run compile`）で代える
+- E2E テストは、環境変数で Chromium を指定しなければ Playwright の Chromium 本体（`channel: "chromium"`、新しいヘッドレスモード）を使う。ヘッドレス専用のシェルでは拡張機能を読み込めないため
+- 公開の前に残っていること: プライバシーポリシーとサポートの URL（リポジトリは非公開なので、公開する場所を決める）、`PRIVACY.md` の連絡先、デベロッパー アカウントの登録
 
 ## 4. 開発のコツ
 

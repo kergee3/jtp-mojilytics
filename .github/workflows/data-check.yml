@@ -1,0 +1,37 @@
+# 文字データの生成結果が、コミットしている src/data/*.json と一致するかを確かめる（docs/development.md の Phase 8）。
+# 原典データをダウンロードするので、データの生成に関わるファイルを変えたときと、手動で実行したときだけ動かす
+name: データ生成の差分チェック
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/build-data/**"
+      - "data/**"
+      - "src/data/**"
+      - ".github/workflows/data-check.yml"
+  pull_request:
+    paths:
+      - "scripts/build-data/**"
+      - "data/**"
+      - "src/data/**"
+      - ".github/workflows/data-check.yml"
+  workflow_dispatch:
+
+jobs:
+  data:
+    name: 原典データから作り直して比べる
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 原典データのダウンロード
+        run: npm run data:fetch
+      - name: データの生成
+        run: npm run data:build
+      - name: 差分がないこと
+        run: git diff --exit-code --stat -- src/data

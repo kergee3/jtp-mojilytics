@@ -1,0 +1,142 @@
+// Chrome ウェブストアのスクリーンショット（1280×800）と小さいプロモーション タイル（440×280）を作る。通常のテストでは実行しない。
+//   $env:STORE_SHOTS = "1"; npx playwright test tests/e2e/store-screenshots.spec.ts
+// 出力先は docs/store/。左にページ、右にサイドパネルを並べた画像にする（実際の Chrome の画面に近い配置）。
+// 字形の表示に Google Fonts を使うので、インターネットへの接続が必要。
+
+import type { Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test, expect } from "./fixtures";
+
+test.skip(!process.env.STORE_SHOTS, "STORE_SHOTS=1 のときだけ実行する");
+test.setTimeout(120_000);
+
+const OUT = join(import.meta.dirname, "../../docs/store");
+const W = 1280;
+const H = 800;
+const PANEL_W = 400;
+
+/** ページ（左）とサイドパネル（右）の画面を撮り、1 枚の画像にまとめる */
+async function compose(target: Page, panel: Page, name: string) {
+  await target.setViewportSize({ width: W - PANEL_W - 1, height: H });
+  await panel.setViewportSize({ width: PANEL_W, height: H });
+  await panel.waitForTimeout(400);
+  const left = (await target.screenshot()).toString("base64");
+  const right = (await panel.screenshot()).toString("base64");
+  const sheet = await target.context().newPage();
+  await sheet.setViewportSize({ width: W, height: H });
+  await sheet.setContent(
+    `<body style="margin:0;display:flex;background:#dadce0;gap:1px">` +
+      `<img src="data:image/png;base64,${left}"><img src="data:image/png;base64,${right}"></body>`,
+  );
+  await sheet.screenshot({ path: join(OUT, name) });
+  await sheet.close();
+}
+
+/** ページの中の文字列 text の offset 文字目の中心（ビューポート座標） */
+function charCenter(target: Page, text: string, offset = 0) {
+  return target.evaluate(
+    ([t, i]) => {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const at = n.textContent!.indexOf(t);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(n, at + i);
+        range.setEnd(n, at + i + 1);
+        (n.parentElement as HTMLElement).scrollIntoView({ block: "center" });
+        const r = range.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }
+      throw new Error(`not found: ${t}`);
+    },
+    [text, offset] as const,
+  );
+}
+
+test("ストアの画像", async ({ openPanel, context }) => {
+  // 1. 文字種の割合と、出現回数の多い文字。ボックスのクリックでページ内を検索
+  {
+    const { target, panel } = await openPanel("store-demo.html");
+    const p = panel.page;
+    await target.setViewportSize({ width: W - PANEL_W - 1, height: H });
+    await p.locator('tr[data-char-type="kanji"]').click();
+    await p.locator('.char-list [data-char="字"]').click();
+    await expect(p.getByTestId("pick-bar")).toContainText("件");
+    await target.evaluate(() => scrollTo(0, 0));
+    await compose(target, p, "screenshot-1-char-types.png");
+    await target.close();
+    await p.close();
+  }
+
+  // 2. 漢字の分類を、ページ上で色分け
+  {
+    const { target, panel } = await openPanel("store-demo.html");
+    const p = panel.page;
+    await p.getByTestId("tab-kanji").click();
+    for (const id of ["nonJoyo", "jis3", "jisOutside"]) await p.locator(`input[data-highlight-class="${id}"]`).check();
+    await expect(p.getByTestId("highlight-result")).toContainText("箇所");
+    await compose(target, p, "screenshot-2-kanji-classes.png");
+    await target.close();
+    await p.close();
+  }
+
+  // 3. 検索して、異体字の字形を確かめる
+  {
+    const { target, panel } = await openPanel("store-demo.html");
+    const p = panel.page;
+    await p.getByTestId("tab-search").click();
+    await p.getByTestId("search-input").fill("葛");
+    await expect(p.getByTestId("search-count")).toHaveText("1 / 4 件"); // 葛飾・葛󠄀城・葛飾・「葛」
+    await p.getByTestId("hit-list").locator("li").nth(1).click();
+    await expect(p.getByTestId("variant-panel")).toBeVisible();
+    await p.evaluate(() => document.fonts.ready);
+
+    // 4. ページ上の字をクリックして、異体字を選んでコピーする
+    await compose(target, p, "screenshot-3-search-variants.png");
+    await target.bringToFront();
+    const { x, y } = await charCenter(target, "葛\u{E0100}城");
+    await target.mouse.click(x, y);
+    const popup = target.locator('[data-testid="mojilytics-popup"]');
+    await expect(popup).toBeVisible();
+    await target.frameLocator('[data-testid="mojilytics-popup"]').locator("body").evaluate(() => document.fonts.ready);
+    await target.waitForTimeout(500);
+    await compose(target, p, "screenshot-4-popup.png");
+    await target.close();
+    await p.close();
+  }
+
+  // 5. 日本の異体字も同じ字とみなして検索（設定でオン）
+  {
+    const { target, panel } = await openPanel("store-demo.html");
+    const p = panel.page;
+    await p.getByTestId("open-settings").click();
+    await p.getByLabel("「異体字を同一視」で、日本の異体字も同じ字とみなす", { exact: false }).check();
+    await p.getByRole("button", { name: "閉じる" }).click();
+    await p.getByTestId("tab-search").click();
+    await p.getByTestId("search-input").fill("高橋");
+    await expect(p.getByTestId("search-count")).toHaveText("1 / 2 件");
+    await compose(target, p, "screenshot-5-jp-variants.png");
+    // 次の実行に残さないよう、設定を戻す
+    await p.getByTestId("open-settings").click();
+    await p.getByLabel("「異体字を同一視」で、日本の異体字も同じ字とみなす", { exact: false }).uncheck();
+    await target.close();
+    await p.close();
+  }
+
+  // 小さいプロモーション タイル（440×280）
+  {
+    const icon = (await readFile(join(import.meta.dirname, "../../public/icon/128.png"))).toString("base64");
+    const tile = await context.newPage();
+    await tile.setViewportSize({ width: 440, height: 280 });
+    await tile.setContent(`<!doctype html><meta charset="utf-8">
+      <body style="margin:0;width:440px;height:280px;display:flex;align-items:center;gap:18px;padding:0 30px;box-sizing:border-box;
+        background:linear-gradient(135deg,#234e70,#0072b2);color:#fff;font-family:'Meiryo','Yu Gothic',sans-serif">
+        <img src="data:image/png;base64,${icon}" width="128" height="128" style="flex:none;margin-left:-16px">
+        <div><div style="font-size:34px;font-weight:bold;letter-spacing:0.02em">mojilytics</div>
+          <div style="font-size:16px;line-height:1.6;margin-top:6px">文字種・漢字分類の分析と<br>異体字の確認・コピー</div></div>
+      </body>`);
+    await tile.screenshot({ path: join(OUT, "promo-small-440x280.png") });
+    await tile.close();
+  }
+});

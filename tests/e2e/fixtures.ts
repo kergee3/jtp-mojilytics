@@ -68,7 +68,9 @@ export const test = base.extend<Fixtures, { serverInfo: { origin: string } }>({
   context: async ({}, use) => {
     const context = await chromium.launchPersistentContext("", {
       headless: true,
-      ...(process.env.E2E_CHROMIUM_PATH ? { executablePath: process.env.E2E_CHROMIUM_PATH } : {}),
+      // 拡張機能を読み込むには、ヘッドレス専用のシェルではなく Chromium 本体（新しいヘッドレスモード）を使う。
+      // E2E_CHROMIUM_PATH を指定したときは、そのブラウザーを使う
+      ...(process.env.E2E_CHROMIUM_PATH ? { executablePath: process.env.E2E_CHROMIUM_PATH } : { channel: "chromium" }),
       args: [`--disable-extensions-except=${EXTENSION_DIR}`, `--load-extension=${EXTENSION_DIR}`],
     });
     // コピーした内容をテストで読めるようにする
