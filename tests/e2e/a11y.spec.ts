@@ -66,7 +66,7 @@ test("設定の「このデータについて」に版を表示し、ライセ�
   // ライセンス表記のページを開ける（日本語が化けずに表示される）
   const [notices] = await Promise.all([panel.page.context().waitForEvent("page"), about.getByRole("button", { name: "データのライセンス表記" }).click()]);
   await expect(notices).toHaveURL(new RegExp(`chrome-extension://${extensionId}/licenses.html#notices$`));
-  await expect(notices.getByRole("heading", { name: "jtp-mojilytics のライセンス表記" })).toBeVisible();
+  await expect(notices.getByRole("heading", { name: "mojilytics のライセンス表記" })).toBeVisible();
   await expect(notices.locator("#notices")).toContainText("文字データは、次の資料から");
   await expect(notices.locator("#notices table").first()).toContainText("Ideographic Variation Database");
   await expect(notices.locator("#license p").nth(1)).toHaveText("Copyright (c) 2026 kergee");

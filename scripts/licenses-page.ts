@@ -84,12 +84,12 @@ export function licensesPage(notices: string, license: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>jtp-mojilytics のライセンス表記</title>
+<title>mojilytics のライセンス表記</title>
 <style>${STYLE}</style>
 </head>
 <body>
 <main>
-<h1>jtp-mojilytics のライセンス表記</h1>
+<h1>mojilytics のライセンス表記</h1>
 <ul>
 <li><a href="#notices">データと、拡張機能に含めているソフトウェア</a></li>
 <li><a href="#license">この拡張機能のライセンス（MIT License）</a></li>

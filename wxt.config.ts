@@ -16,7 +16,7 @@ export default defineConfig({
     plugins: [preact()],
   }),
   manifest: ({ mode }) => ({
-    name: "jtp-mojilytics",
+    name: "mojilytics",
     description: "ページ内の文字種・漢字分類を分析し、Adobe-Japan1 異体字を選んでコピーできます",
     minimum_chrome_version: "120",
     permissions: ["sidePanel", "activeTab", "scripting", "storage", "clipboardWrite", "offscreen"],

@@ -1,4 +1,4 @@
-# jtp-mojilytics 仕様書 v0.2
+# mojilytics 仕様書 v0.2
 
 Webページ内の日本語テキストを文字種・漢字分類で分析し、ハイライト・検索・Adobe-Japan1 異体字の選択とコピーを行う Chrome 拡張機能。
 

@@ -1,5 +1,5 @@
 {
-  "name": "jtp-mojilytics",
+  "name": "mojilytics",
   "version": "0.1.0",
   "description": "Chrome extension for Japanese character analysis and Adobe-Japan1 variant selection",
   "private": true,

@@ -19,7 +19,7 @@ export const INJECT_FAILURE_MESSAGES: Record<InjectFailure, string> = {
   browserPage: "Chrome の設定画面や拡張機能のページなど、ブラウザーの内部のページは分析できません。",
   webStore: "Chrome ウェブストアのページは、Chrome の制限により分析できません。",
   file:
-    "パソコンの中のファイル（file://）を分析するには、chrome://extensions で jtp-mojilytics の「詳細」を開き、「ファイルの URL へのアクセスを許可する」をオンにしてください。",
+    "パソコンの中のファイル（file://）を分析するには、chrome://extensions で mojilytics の「詳細」を開き、「ファイルの URL へのアクセスを許可する」をオンにしてください。",
   errorPage: "ページを読み込めなかったときのエラー画面は分析できません。ページを読み込み直してから、もう一度お試しください。",
   unknown: "このページは分析できません。",
 };
