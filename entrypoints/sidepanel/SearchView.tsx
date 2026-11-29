@@ -13,7 +13,9 @@ import { fmt } from "./CharTypeView";
 
 export type SearchResult = Extract<ContentToPanel, { type: "searchResult" }>;
 
-const OPTION_LABELS: [keyof SearchOptions, string][] = [
+const JP_VARIANTS_TITLE = "新字体・旧字体（国/國）、人名用漢字の異体字、互換漢字、人名・地名の異体字（高/髙、崎/﨑 など）も同じ字とみなします（設定で変更できます）";
+
+const OPTION_LABELS: [Exclude<keyof SearchOptions, "jpVariants">, string][] = [
   ["variants", "異体字を同一視"],
   ["kana", "ひらがな/カタカナ同一視"],
   ["width", "全角/半角同一視"],
@@ -44,9 +46,11 @@ interface Props {
   /** ページの漢字の出現回数（候補ごとの出現回数に使う） */
   frequency: [string, number][];
   glyphStyle: GlyphStyle;
+  /** 設定で「日本の異体字も同一視」がオンか（「異体字を同一視」のラベルに範囲を示す） */
+  jpVariants: boolean;
 }
 
-export function SearchView({ query, options, result, current, onQuery, onOptions, onFocus, frequency, glyphStyle }: Props) {
+export function SearchView({ query, options, result, current, onQuery, onOptions, onFocus, frequency, glyphStyle, jpVariants }: Props) {
   const total = result && result.query === query ? result.total : 0;
   const hits = result && result.query === query ? result.hits : [];
   /** 異体字グループの文字を含むヒット */
@@ -87,9 +91,9 @@ export function SearchView({ query, options, result, current, onQuery, onOptions
       />
       <div class="search-options" role="group" aria-label="検索のオプション">
         {OPTION_LABELS.map(([key, label]) => (
-          <label key={key}>
+          <label key={key} title={key === "variants" && jpVariants ? JP_VARIANTS_TITLE : undefined}>
             <input type="checkbox" checked={options[key]} onChange={(e) => onOptions({ ...options, [key]: e.currentTarget.checked })} />
-            {label}
+            {key === "variants" && jpVariants ? `${label}（日本の異体字も）` : label}
           </label>
         ))}
       </div>
@@ -153,6 +157,7 @@ export function SearchView({ query, options, result, current, onQuery, onOptions
               onClick={() => onFocus(i)}
             >
               {hasVariants[i] && <span class="has-variants">異体字</span>}
+              {h.jpVariant && <span class="jp-variant">異体字で一致</span>}
               <span class="ctx">{h.before}</span>
               <mark>{h.match}</mark>
               <span class="ctx">{h.after}</span>

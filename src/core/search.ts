@@ -6,10 +6,16 @@
 
 import { isIvs } from "./segment";
 import { standaloneBaseOf } from "./kanji-db";
+import jpVariantsJson from "@/src/data/jp-variants.json";
 
 export interface SearchOptions {
   /** 異体字を同一視する（IVS を無視し、単独コードポイントの異体字を基底字とみなす） */
   variants: boolean;
+  /**
+   * variants が真のとき、日本の異体字（新字体・旧字体、人名用漢字の異体字、互換漢字、人名・地名の異体字）も同一視する。
+   * 検索タブではなく設定で指定する（spec 7.1・5.6）
+   */
+  jpVariants: boolean;
   /** ひらがなとカタカナを同一視する */
   kana: boolean;
   /** 全角と半角を同一視する（英数字・記号・カナ） */
@@ -22,6 +28,7 @@ export interface SearchOptions {
 
 export const DEFAULT_SEARCH_OPTIONS: SearchOptions = {
   variants: true,
+  jpVariants: false,
   kana: false,
   width: false,
   caseSensitive: false,
@@ -40,6 +47,18 @@ export interface Normalized {
 export interface SearchHit {
   start: number;
   end: number;
+  /** 日本の異体字の同一視によって一致した（それがなければ一致しない）ヒット */
+  jpVariant?: boolean;
+}
+
+let jpVariantMap: Map<number, number> | null = null;
+
+/** 日本の異体字なら、そのまとまりの代表の字のコードポイント（spec 5.6） */
+export function jpVariantOf(cp: number): number | undefined {
+  if (!jpVariantMap) {
+    jpVariantMap = new Map(Object.entries(jpVariantsJson.map).map(([v, r]) => [v.codePointAt(0)!, r.codePointAt(0)!]));
+  }
+  return jpVariantMap.get(cp);
 }
 
 /** ヒット数の上限。超えた分は返さない */
@@ -59,6 +78,7 @@ function normalizeCodePoint(cp: number, next: number | undefined, o: SearchOptio
     if (isIvs(cp)) return { out: "", consumed: 1 };
     const base = standaloneBaseOf(cp);
     if (base !== undefined) cp = base;
+    if (o.jpVariants) cp = jpVariantOf(cp) ?? cp;
   }
   let out = String.fromCodePoint(cp);
   let consumed = 1;
@@ -147,6 +167,8 @@ export function search(original: string, normalized: Normalized, query: string, 
   } catch (e) {
     throw new SearchError(e instanceof Error ? e.message : String(e));
   }
+  // 日本の異体字の同一視で一致したかを調べるための、同一視しない場合の照合（ヒット全体に一致するか）
+  const strict = o.variants && o.jpVariants ? strictMatcher(query, o) : null;
   const hits: SearchHit[] = [];
   for (const m of normalized.text.matchAll(re)) {
     if (m[0].length === 0) continue; // 空文字列に一致する正規表現は数えない
@@ -156,10 +178,25 @@ export function search(original: string, normalized: Normalized, query: string, 
     const end = normalized.ends[ne - 1]!;
     // 異体字を同一視しないとき、「葛」が「葛+IVS」の基底字部分だけに一致するのは除く（文字の途中で切れるため）
     if (!o.variants && end < original.length && isIvs(original.codePointAt(end)!)) continue;
-    hits.push({ start, end });
+    const hit: SearchHit = { start, end };
+    if (strict && !strict(original.slice(start, end))) hit.jpVariant = true;
+    hits.push(hit);
     if (hits.length >= MAX_HITS) return { hits, truncated: true };
   }
   return { hits, truncated: false };
+}
+
+/** 日本の異体字を同一視しないとき、文字列 s の全体が検索語に一致するかを調べる関数 */
+function strictMatcher(query: string, o: SearchOptions): (s: string) => boolean {
+  const plain = { ...o, jpVariants: false };
+  const q = normalizeQuery(query, plain);
+  let re: RegExp;
+  try {
+    re = new RegExp(`^(?:${o.regex ? q : escapeRegExp(q)})$`, o.caseSensitive ? "u" : "iu");
+  } catch {
+    return () => true;
+  }
+  return (s) => re.test(normalizeText(s, plain).text);
 }
 
 /** ヒットの前後の文字（一覧の表示用）。サロゲートペアの途中で切らない */

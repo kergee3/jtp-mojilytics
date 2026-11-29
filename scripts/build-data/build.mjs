@@ -189,6 +189,94 @@ function buildAj1(cpToCid) {
   return groups;
 }
 
+// ---------------------------------------------------------------- 日本の異体字（spec 5.6）
+// 検索で「日本の異体字も同一視」をオンにしたときに使う対応表（異体字 → 代表の字）。
+// 次の組を 1 つのまとまりにし（union-find）、まとまりごとに代表の字を 1 つ決める。
+//   1. Unihan kJapaneseNewVariant / kJapaneseOldVariant（新字体・旧字体）
+//   2. Unihan kJinmeiyoKanji / kJoyoKanji の「2010:U+XXXX」（人名用漢字の異体字、常用漢字の許容字体）
+//   3. CJK 互換漢字と、その正規分解の統合漢字（Unicode で正規等価。例: 神 U+FA19 と 神）
+//   4. data/name-variants.tsv（人名・地名でよく使う異体字。手で選んだ一覧）
+const NAME_VARIANTS = join(ROOT, "data/name-variants.tsv");
+
+/** 同じまとまりになっていなければならない組と、別のままでなければならない組（データの検証） */
+const MUST_JOIN = ["高髙", "崎﨑嵜", "吉𠮷", "辺邊邉", "浜濱濵", "国國", "沢澤", "桧檜", "竜龍", "神\u{FA19}", "亜亞"];
+const MUST_SEPARATE = ["斎斉", "埼崎", "高嵩", "吉告", "辺迄"];
+
+async function buildJpVariants(unihan, joyoSet, jis) {
+  const parent = new Map();
+  const find = (x) => {
+    while (parent.has(x) && parent.get(x) !== x) x = parent.get(x);
+    return x;
+  };
+  const union = (a, b) => {
+    if (!parent.has(a)) parent.set(a, a);
+    if (!parent.has(b)) parent.set(b, b);
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(rb, ra);
+  };
+  const targets = (v) => [...(v ?? "").matchAll(/U\+([0-9A-F]+)/g)].map((m) => parseInt(m[1], 16));
+  const counts = { newOld: 0, jinmeiyoJoyo: 0, compat: 0, names: 0 };
+
+  for (const field of ["kJapaneseNewVariant", "kJapaneseOldVariant"]) {
+    for (const [cp, v] of unihan.get(field) ?? []) for (const t of targets(v)) if (t !== cp) (union(t, cp), counts.newOld++);
+  }
+  for (const field of ["kJinmeiyoKanji", "kJoyoKanji"]) {
+    for (const [cp, v] of unihan.get(field) ?? []) for (const t of targets(v)) if (t !== cp) (union(t, cp), counts.jinmeiyoJoyo++);
+  }
+  for (const [lo, hi] of [[0xf900, 0xfaff], [0x2f800, 0x2fa1f]]) {
+    for (let cp = lo; cp <= hi; cp++) {
+      const n = chr(cp).normalize("NFC");
+      if (n !== chr(cp) && [...n].length === 1) (union(n.codePointAt(0), cp), counts.compat++);
+    }
+  }
+  const nameFirst = new Set();
+  for (const line of (await readFile(NAME_VARIANTS, "utf8")).split("\n")) {
+    const chars = [...line.replace(/#.*$/, "").replace(/\s+/g, "")];
+    if (chars.length < 2) continue;
+    nameFirst.add(chars[0].codePointAt(0));
+    for (const c of chars.slice(1)) (union(chars[0].codePointAt(0), c.codePointAt(0)), counts.names++);
+  }
+  console.log(`  ・組: 新字体・旧字体 ${counts.newOld}、人名用漢字・許容字体 ${counts.jinmeiyoJoyo}、互換漢字 ${counts.compat}、人名・地名の一覧 ${counts.names}`);
+
+  // まとまりごとに代表の字を決める: 常用漢字 → 人名・地名の一覧の先頭 → JIS X 0208 の漢字 → コードポイントの小さい字
+  const jis0208 = new Set([...jis[1], ...jis[2]].map((c) => c.codePointAt(0)));
+  const rank = (cp) => [joyoSet.has(chr(cp)) ? 0 : 1, nameFirst.has(cp) ? 0 : 1, jis0208.has(cp) ? 0 : 1, cp];
+  const better = (a, b) => {
+    const ra = rank(a);
+    const rb = rank(b);
+    for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return ra[i] < rb[i];
+    return false;
+  };
+  const groups = new Map();
+  for (const cp of parent.keys()) {
+    const r = find(cp);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(cp);
+  }
+  const map = {};
+  let multiJoyo = [];
+  for (const members of groups.values()) {
+    const rep = members.reduce((a, b) => (better(b, a) ? b : a));
+    const joyoMembers = members.filter((cp) => joyoSet.has(chr(cp)));
+    if (joyoMembers.length > 1) multiJoyo.push(joyoMembers.map(chr).join(""));
+    for (const cp of sortCps(members)) if (cp !== rep) map[chr(cp)] = chr(rep);
+  }
+  const repOf = (c) => map[c] ?? c;
+  console.log(`  ・まとまり: ${groups.size}、対応表の字: ${Object.keys(map).length}`);
+  console.log(`  ・常用漢字を 2 字以上含むまとまり（新字体で 1 字にまとめられた字など）: ${multiJoyo.join(" ") || "なし"}`);
+  for (const s of MUST_JOIN) {
+    const reps = new Set([...s].map(repOf));
+    if (reps.size !== 1) throw new Error(`日本の異体字: ${s} が 1 つのまとまりになっていない`);
+  }
+  for (const s of MUST_SEPARATE) {
+    const [a, b] = [...s];
+    if (repOf(a) === repOf(b)) throw new Error(`日本の異体字: ${a} と ${b} が同じまとまりになっている`);
+  }
+  console.log(`  ✓ 同じまとまり: ${MUST_JOIN.join(" ")} / 別のまとまり: ${MUST_SEPARATE.join(" ")}`);
+  return map;
+}
+
 // ---------------------------------------------------------------- main
 await preload();
 await mkdir(OUT, { recursive: true });
@@ -209,10 +297,14 @@ const jis = buildJis(unihan);
 console.log("Adobe-Japan1");
 const groups = buildAj1(readCmap());
 
+console.log("日本の異体字");
+const jpVariants = await buildJpVariants(unihan, joyoSet, jis);
+
 const version = Object.fromEntries(Object.entries(SOURCES).map(([k, v]) => [k, v.version]));
 await writeFile(join(OUT, "kanji-classes.json"), JSON.stringify({ version, edu, joyo, jis }) + "\n");
 await writeFile(join(OUT, "aj1-variants.json"), JSON.stringify({ version, groups }) + "\n");
-console.log(`→ ${join("src/data", "kanji-classes.json")}, ${join("src/data", "aj1-variants.json")}`);
+await writeFile(join(OUT, "jp-variants.json"), JSON.stringify({ version, map: jpVariants }) + "\n");
+console.log(`→ ${["kanji-classes.json", "aj1-variants.json", "jp-variants.json"].map((f) => join("src/data", f)).join(", ")}`);
 
 // 確認用のサンプル
 for (const c of ["葛", "辻", "父", "崎", "高"]) {

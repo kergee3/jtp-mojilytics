@@ -83,7 +83,7 @@ export class SearchSession {
     const ex = this.extracted;
     if (!ex || !query) return empty;
 
-    const key = `${options.variants}/${options.kana}/${options.width}`;
+    const key = `${options.variants}/${options.jpVariants}/${options.kana}/${options.width}`;
     if (this.normalized?.key !== key) this.normalized = { key, value: normalizeText(ex.text, options) };
     let result: { hits: SearchHit[]; truncated: boolean };
     try {
@@ -106,7 +106,7 @@ export class SearchSession {
       query,
       total: this.hits.length,
       truncated: result.truncated,
-      hits: this.hits.slice(0, MAX_LISTED_HITS).map((h) => contextOf(ex.text, h)),
+      hits: this.hits.slice(0, MAX_LISTED_HITS).map((h) => ({ ...contextOf(ex.text, h), ...(h.jpVariant ? { jpVariant: true } : {}) })),
     };
   }
 

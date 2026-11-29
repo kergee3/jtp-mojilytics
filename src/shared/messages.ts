@@ -27,6 +27,8 @@ export interface SearchHitView {
   before: string;
   match: string;
   after: string;
+  /** 日本の異体字の同一視によって一致した（一覧に「異体字で一致」と表示する） */
+  jpVariant?: boolean;
 }
 
 /** サイドパネルへ送るヒットの数の上限（ハイライトはすべてのヒットに付ける） */

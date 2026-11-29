@@ -439,3 +439,18 @@ button.link.small {
 .about-list dd {
   margin: 0;
 }
+.hit-list .jp-variant {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  color: #0b5d4f;
+  border: 1px solid #44aa99;
+  vertical-align: 1px;
+}
+@media (prefers-color-scheme: dark) {
+  .hit-list .jp-variant {
+    color: #7fd6c6;
+  }
+}

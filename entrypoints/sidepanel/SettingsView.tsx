@@ -59,6 +59,23 @@ export function SettingsView({ settings, onChange, onClose }: { settings: Settin
       </ul>
       <button onClick={() => onChange({ ...settings, colors: { ...DEFAULT_HIGHLIGHT_COLORS } })}>色を元に戻す</button>
 
+      <h3>検索</h3>
+      <label class="setting">
+        <input
+          type="checkbox"
+          checked={settings.searchJpVariants}
+          onChange={(e) => onChange({ ...settings, searchJpVariants: e.currentTarget.checked })}
+        />
+        <span>
+          「異体字を同一視」で、日本の異体字も同じ字とみなす
+          <span class="note">
+            {" "}
+            — 新字体・旧字体（国/國、沢/澤）、人名用漢字の異体字、互換漢字、人名・地名でよく使う異体字（高/髙、崎/﨑、吉/𠮷、辺/邊/邉 など）。オフのときは
+            Adobe-Japan1 の異体字（IVS 付きの字など）だけを同一視します
+          </span>
+        </span>
+      </label>
+
       <h3>異体字の字形を表示する書体</h3>
       <div class="glyph-style-settings">
         {GLYPH_STYLE_OPTIONS.map(([value, label]) => (

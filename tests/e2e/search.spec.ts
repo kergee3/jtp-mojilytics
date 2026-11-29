@@ -96,3 +96,27 @@ test("検索語を消すと検索のハイライトも消える", async ({ openP
   await expect.poll(() => highlightedTexts(target, "mojilytics-search")).toBeNull();
   expect(await highlightedTexts(target, "mojilytics-search-current")).toBeNull();
 });
+
+test("設定でオンにしたときだけ、日本の異体字（髙/高 など）も同一視し、「異体字で一致」と示す", async ({ openPanel }) => {
+  const { panel } = await openPanel("jp-variants.html");
+  const page = panel.page;
+  await page.getByTestId("tab-search").click();
+  const input = page.getByTestId("search-input");
+  const count = page.getByTestId("search-count");
+  await input.fill("高橋");
+  await expect(count).toHaveText("1 / 1 件"); // 既定では 髙橋 は一致しない
+  await expect(page.getByText("異体字を同一視", { exact: true })).toBeVisible();
+
+  await page.getByTestId("open-settings").click();
+  await page.getByLabel("「異体字を同一視」で、日本の異体字も同じ字とみなす", { exact: false }).check();
+  await page.getByRole("button", { name: "閉じる" }).click();
+  await page.getByTestId("tab-search").click();
+  await expect(page.getByText("異体字を同一視（日本の異体字も）")).toBeVisible();
+  await expect(count).toHaveText("1 / 2 件");
+  const items = page.getByTestId("hit-list").locator("li");
+  await expect(items.nth(0)).toContainText("異体字で一致"); // 髙橋
+  await expect(items.nth(1)).not.toContainText("異体字で一致"); // 高橋
+
+  await input.fill("渡辺");
+  await expect(count).toHaveText("1 / 2 件");
+});

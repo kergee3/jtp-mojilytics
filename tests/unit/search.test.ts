@@ -102,3 +102,48 @@ describe("contextOf", () => {
     expect(c).toEqual({ before: "家の牛", match: "丼と", after: "𠮷野家" });
   });
 });
+
+describe("日本の異体字も同一視（設定でオンにしたときだけ。spec 5.6）", () => {
+  const jp = { jpVariants: true };
+  const hitsOf = (text: string, query: string, o: Partial<SearchOptions> = {}) => {
+    const options = opts(o);
+    return search(text, normalizeText(text, options), query, options).hits;
+  };
+
+  it("既定（オフ）では、人名の異体字・旧字体を区別する", () => {
+    expect(find("髙橋さんと高橋さん", "高橋")).toEqual(["高橋"]);
+    expect(find("國と国", "国")).toEqual(["国"]);
+  });
+
+  it("オンにすると、人名・地名の異体字、新字体・旧字体、互換漢字も一致する", () => {
+    expect(find("髙橋さんと高橋さん", "高橋", jp)).toEqual(["髙橋", "高橋"]);
+    expect(find("渡辺・渡邊・渡邉", "渡辺", jp)).toEqual(["渡辺", "渡邊", "渡邉"]);
+    expect(find("長﨑と長嵜と長崎", "長崎", jp)).toEqual(["長﨑", "長嵜", "長崎"]);
+    expect(find("國と国", "國", jp)).toEqual(["國", "国"]);
+    expect(find("\u{FA19}社と神社", "神社", jp)).toEqual(["\u{FA19}社", "神社"]);
+  });
+
+  it("サロゲートペアの字（𠮷）でも元の位置を正しく返す", () => {
+    expect(find("𠮷野家と吉野家", "吉野", jp)).toEqual(["𠮷野", "吉野"]);
+    expect(find("𠮷野家と吉野家", "𠮷野", jp)).toEqual(["𠮷野", "吉野"]);
+  });
+
+  it("違う字は同一視しない（斎/斉、埼/崎）", () => {
+    expect(find("斎藤と斉藤", "斎藤", jp)).toEqual(["斎藤"]);
+    expect(find("埼玉と崎玉", "埼玉", jp)).toEqual(["埼玉"]);
+  });
+
+  it("「異体字を同一視」がオフなら、日本の異体字も同一視しない", () => {
+    expect(find("髙橋と高橋", "高橋", { ...jp, variants: false })).toEqual(["高橋"]);
+  });
+
+  it("日本の異体字の同一視によって一致したヒットに印を付ける", () => {
+    expect(hitsOf("髙橋と高橋と葛\u{E0100}", "高橋", jp).map((h) => h.jpVariant ?? false)).toEqual([true, false]);
+    // AJ1 の異体字（IVS）だけの違いは、日本の異体字による一致ではない
+    expect(hitsOf("葛\u{E0100}と葛", "葛", jp).map((h) => h.jpVariant ?? false)).toEqual([false, false]);
+    // 正規表現でも判定する
+    expect(hitsOf("髙田と高田", "高.", { ...jp, regex: true }).map((h) => h.jpVariant ?? false)).toEqual([true, false]);
+    // オフのときは印を付けない
+    expect(hitsOf("髙橋と高橋", "高橋").map((h) => h.jpVariant ?? false)).toEqual([false]);
+  });
+});

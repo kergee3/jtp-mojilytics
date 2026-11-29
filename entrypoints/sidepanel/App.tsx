@@ -165,14 +165,17 @@ export function App() {
     });
   }, [version, selected, eduGrade, settings?.colors]);
 
-  // 分析が終わったとき・検索語やオプションが変わったときに検索する（入力中は待つ）
+  // 分析が終わったとき・検索語やオプションが変わったときに検索する（入力中は待つ）。
+  // 日本の異体字の同一視は、検索タブではなく設定で指定する
+  const jpVariants = settings?.searchJpVariants ?? false;
   useEffect(() => {
     if (version === null) return;
     const timer = setTimeout(() => {
-      connection.current?.send({ type: "search", query: searchQuery, options: searchOptions, seq: ++searchSeq.current });
+      const options = { ...searchOptions, jpVariants };
+      connection.current?.send({ type: "search", query: searchQuery, options, seq: ++searchSeq.current });
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [version, searchQuery, searchOptions]);
+  }, [version, searchQuery, searchOptions, jpVariants]);
 
   const focusHit = (index: number) => {
     setCurrentHit(index);
@@ -331,6 +334,7 @@ export function App() {
                 onFocus={focusHit}
                 frequency={result.stats.frequency.kanji}
                 glyphStyle={glyphStyle}
+                jpVariants={jpVariants}
               />
             )}
           </div>

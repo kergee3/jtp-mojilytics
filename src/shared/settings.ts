@@ -14,6 +14,8 @@ export interface Settings {
   colors: Record<HighlightClassId, string>;
   /** 字形表示の書体。auto は対象ページの body の font-family で決める（spec 8.4） */
   glyphStyle: "auto" | GlyphStyle;
+  /** 検索で「異体字を同一視」のとき、日本の異体字（新字体・旧字体、人名・地名の異体字など）も同一視する（spec 7.1・5.6） */
+  searchJpVariants: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -22,6 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
   spaceInTotal: false,
   colors: { ...DEFAULT_HIGHLIGHT_COLORS },
   glyphStyle: "auto",
+  searchJpVariants: false,
 };
 
 /** 設定と対象ページの body の font-family から、字形表示の書体を決める */
