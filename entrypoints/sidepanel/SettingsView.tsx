@@ -43,6 +43,19 @@ export function SettingsView({ settings, onChange, onClose }: { settings: Settin
         <button onClick={onClose}>閉じる</button>
       </header>
 
+      <h3>自動分析</h3>
+      <p class="note">
+        すべてのサイトへのアクセスを許可すると、ツールバーのアイコンをクリックしなくても、タブの切り替えやページの読み込みのたびに分析します。
+      </p>
+      {allSites === null ? null : allSites ? (
+        <>
+          <p>許可しています。</p>
+          <button onClick={async () => setAllSites(!(await chrome.permissions.remove(ALL_SITES)))}>許可を取り消す</button>
+        </>
+      ) : (
+        <button onClick={async () => setAllSites(await chrome.permissions.request(ALL_SITES))}>すべてのサイトで自動分析を許可</button>
+      )}
+
       <h3>文字の大きさ</h3>
       <div class="panel-size-settings" role="radiogroup" aria-label="サイドパネルの文字の大きさ">
         {PANEL_SIZE_OPTIONS.map(([value, label]) => (
@@ -116,19 +129,6 @@ export function SettingsView({ settings, onChange, onClose }: { settings: Settin
       <p class="note">
         字形は Google Fonts（Noto Serif JP / Noto Sans JP）で表示します。Google Fonts に送るのは表示する候補の漢字（数文字）だけで、ページの URL や本文は送りません。
       </p>
-
-      <h3>自動分析</h3>
-      <p class="note">
-        すべてのサイトへのアクセスを許可すると、ツールバーのアイコンをクリックしなくても、タブの切り替えやページの読み込みのたびに分析します。
-      </p>
-      {allSites === null ? null : allSites ? (
-        <>
-          <p>許可しています。</p>
-          <button onClick={async () => setAllSites(!(await chrome.permissions.remove(ALL_SITES)))}>許可を取り消す</button>
-        </>
-      ) : (
-        <button onClick={async () => setAllSites(await chrome.permissions.request(ALL_SITES))}>すべてのサイトで自動分析を許可</button>
-      )}
 
       <AboutData />
     </section>
