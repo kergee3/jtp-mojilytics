@@ -105,7 +105,7 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
     <thead>
       <tr>
         <th>{title}</th>
-        <th class="num" title="重複を含めて数えた文字の数">延べ文字数</th>
+        <th class="num" title="重複を含めて数えた文字の数">延べ<wbr />文字数</th>
         <th class="num" title="漢字の延べ文字数に対する割合">漢字中</th>
         <th class="num" title="ページの総文字数に対する割合">全体</th>
         <th class="num" title="重複を除いた文字の数。異体字セレクタ（IVS）付きの字や、肌の色が違う絵文字は別の種類として数えます">種類数</th>
@@ -123,6 +123,7 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
       <HighlightControls highlight={highlight} onToggleClass={onToggleClass} onEduGrade={onEduGrade} onClear={onClearHighlight} />
 
       <h2>階層別</h2>
+      <div class="table-scroll">
       <table class="stats-table">
         {head("分類")}
         <tbody>
@@ -157,20 +158,25 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
           ))}
         </tbody>
       </table>
+      </div>
 
       <h2>JIS X 0213 水準別</h2>
+      <div class="table-scroll">
       <table class="stats-table">
         {head("水準")}
         <tbody>{JIS_ROWS.map((l) => row(jisRowKey(l), JIS_LABELS[l], k.jis[l].count, k.jis[l].unique, groups.jis[l]))}</tbody>
       </table>
+      </div>
 
       <h2>Adobe-Japan1 異体字</h2>
+      <div class="table-scroll">
       <table class="stats-table">
         {head("出現のしかた")}
         <tbody>
           {(["rep", "variant", "none"] as const).map((r) => row(`aj1-${r}`, AJ1_LABELS[r], k.aj1[r].count, k.aj1[r].unique, groups.aj1[r]))}
         </tbody>
       </table>
+      </div>
       <p class="note">行をクリックすると、その分類の漢字を出現回数の多い順に表示します。</p>
     </section>
   );

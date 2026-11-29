@@ -3,7 +3,7 @@ import type { AnalysisResult, BackgroundToPanel, ContentToPanel, PanelToContent 
 import { GLYPH_FONT_FAMILY } from "@/src/core/font-style";
 import { HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight-classes";
 import { DEFAULT_SEARCH_OPTIONS, EXACT_SEARCH_OPTIONS, type SearchOptions } from "@/src/core/search";
-import { loadSettings, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
+import { loadSettings, panelZoom, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
 import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
 import { INJECT_FAILURE_MESSAGES } from "@/src/shared/inject-error";
 import { CharPickContext, type CharPick } from "./CharList";
@@ -131,6 +131,13 @@ export function App() {
       void analyze();
     });
   }, [analyze]);
+
+  // 文字の大きさ: サイドパネル全体を拡大する
+  const panelSize = settings?.panelSize ?? "normal";
+  useEffect(() => {
+    document.documentElement.style.zoom = String(panelZoom(panelSize));
+    document.documentElement.dataset.panelSize = panelSize;
+  }, [panelSize]);
 
   // ツールバーのアイコンのクリック（Service Worker から通知）、タブの切り替え、ページの読み込み完了でも分析を試みる
   // （権限がなければアイコンのクリックを案内する）

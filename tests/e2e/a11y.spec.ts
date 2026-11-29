@@ -71,3 +71,27 @@ test("設定の「このデータについて」に版を表示し、ライセ�
   await expect(notices.locator("#notices table").first()).toContainText("Ideographic Variation Database");
   await expect(notices.locator("#license p").nth(1)).toHaveText("Copyright (c) 2026 kergee");
 });
+
+test("設定でサイドパネルの文字の大きさを変えられる（標準・大・特大）", async ({ openPanel }) => {
+  const { panel } = await openPanel("basic.html");
+  const page = panel.page;
+  const zoom = () => page.evaluate(() => document.documentElement.style.zoom);
+  const totalHeight = async () => (await page.getByTestId("total").boundingBox())!.height;
+  await expect.poll(zoom).toBe("1.15");
+  const normal = await totalHeight();
+
+  await page.getByTestId("open-settings").click();
+  await page.getByLabel("特大（二回り大きい）").check();
+  await expect.poll(zoom).toBe("1.495"); // 標準（115%）の 130%
+  await page.getByLabel("大（一回り大きい）").check();
+  await expect.poll(zoom).toBe("1.3225"); // 標準の 115%
+  await page.getByRole("button", { name: "閉じる" }).click();
+  expect(await totalHeight()).toBeGreaterThan(normal * 1.1);
+
+  // 開き直しても保たれる
+  await page.reload();
+  await expect.poll(zoom).toBe("1.3225");
+  await page.getByTestId("open-settings").click();
+  await page.getByLabel("標準").check();
+  await expect.poll(zoom).toBe("1.15");
+});

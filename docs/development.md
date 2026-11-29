@@ -81,7 +81,7 @@ npm run data:build   # src\data\*.json を生成し、字数を検証
    cd C:\chrome-ext\jtp-mojilytics
    npm run test:e2e
    ```
-   テスト用のビルド（`.output\chrome-mv3-e2e`）を作ってから Playwright を実行する。`37 passed` のように、すべて passed と表示されれば成功（テストの件数は開発が進むと増える）。`3 skipped` は性能の計測（E 参照）で、通常は実行しない
+   テスト用のビルド（`.output\chrome-mv3-e2e`）を作ってから Playwright を実行する。`38 passed` のように、すべて passed と表示されれば成功（テストの件数は開発が進むと増える）。`3 skipped` は性能の計測（E 参照）で、通常は実行しない
 
 ### E. 性能を計測する（任意）
 大きなページ（10 万・100 万・300 万文字）で、分析・ハイライト・検索にかかる時間を表示する。先に D の準備（ブラウザーとテスト用のビルド）をしておく。

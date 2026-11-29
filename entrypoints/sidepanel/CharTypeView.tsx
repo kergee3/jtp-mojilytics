@@ -72,11 +72,12 @@ export function CharTypeView({ stats, spaceInTotal }: { stats: TextStats; spaceI
         {spaceInTotal && stats.space > 0 && <span style={{ width: `${(stats.space / total) * 100}%`, background: SPACE_COLOR }} />}
       </div>
 
+      <div class="table-scroll">
       <table class="stats-table">
         <thead>
           <tr>
             <th>文字種</th>
-            <th class="num" title="重複を含めて数えた文字の数">延べ文字数</th>
+            <th class="num" title="重複を含めて数えた文字の数">延べ<wbr />文字数</th>
             <th class="num" title="延べ文字数の、総文字数に対する割合">割合</th>
             <th class="num" title="重複を除いた文字の数。異体字セレクタ（IVS）付きの字や、肌の色が違う絵文字は別の種類として数えます">種類数</th>
           </tr>
@@ -148,6 +149,7 @@ export function CharTypeView({ stats, spaceInTotal }: { stats: TextStats; spaceI
           </tr>
         </tfoot>
       </table>
+      </div>
       {!spaceInTotal && (
         <p class="note">
           空白・改行・制御文字 <span data-field="space">{fmt(stats.space)}</span> 文字は合計に含めていません（設定で変更できます）。

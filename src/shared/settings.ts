@@ -16,6 +16,20 @@ export interface Settings {
   glyphStyle: "auto" | GlyphStyle;
   /** 検索で「異体字を同一視」のとき、日本の異体字（新字体・旧字体、人名・地名の異体字など）も同一視する（spec 7.1・5.6） */
   searchJpVariants: boolean;
+  /** サイドパネルの文字の大きさ（spec 9 章）。標準・一回り大きい・二回り大きい */
+  panelSize: PanelSize;
+}
+
+export type PanelSize = "normal" | "large" | "xlarge";
+
+/** 「標準」の拡大率。スタイルシート（px 指定）の大きさを 115% にしたものを標準とする（style.css の :root の zoom と同じ値） */
+export const PANEL_BASE_ZOOM = 1.15;
+/** 標準に対する倍率。大は一回り（115%）、特大は二回り（130%）大きい */
+export const PANEL_SCALE: Record<PanelSize, number> = { normal: 1, large: 1.15, xlarge: 1.3 };
+
+/** サイドパネル全体に CSS の zoom で掛ける拡大率（余白や棒グラフも同じ比率で大きくなる） */
+export function panelZoom(size: PanelSize): number {
+  return Math.round(PANEL_BASE_ZOOM * PANEL_SCALE[size] * 10000) / 10000;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -25,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   colors: { ...DEFAULT_HIGHLIGHT_COLORS },
   glyphStyle: "auto",
   searchJpVariants: false,
+  panelSize: "normal",
 };
 
 /** 設定と対象ページの body の font-family から、字形表示の書体を決める */

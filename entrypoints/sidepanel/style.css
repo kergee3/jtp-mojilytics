@@ -1,4 +1,6 @@
 :root {
+  /* 文字の大きさの「標準」（settings.ts の PANEL_BASE_ZOOM と同じ値）。設定を読み込む前から標準の大きさで表示する */
+  zoom: 1.15;
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
   font-size: 14px;
@@ -99,6 +101,10 @@ h1 {
   margin: 8px 0;
   background: var(--border);
 }
+/* 表が幅に収まらないとき（文字を大きくして、パネルが狭いときなど）は、表だけを横にスクロールする */
+.table-scroll {
+  overflow-x: auto;
+}
 .stats-table {
   width: 100%;
   border-collapse: collapse;
@@ -114,6 +120,25 @@ h1 {
 .stats-table thead th {
   color: var(--muted);
   font-size: 12px;
+}
+/* 見出しは、狭いとき（文字を大きくしたときなど）に「延べ / 文字数」のように語の切れ目で折り返す。行の名前の列を広く取るため */
+.stats-table thead th.num {
+  white-space: normal;
+  word-break: keep-all;
+}
+/* 大・特大では、表の余白と割合の棒の最小幅を詰めて、狭いパネルでも収まりやすくする */
+:root[data-panel-size="large"] .stats-table :is(th, td),
+:root[data-panel-size="xlarge"] .stats-table :is(th, td) {
+  padding-left: 3px;
+  padding-right: 3px;
+}
+:root[data-panel-size="large"] .pct,
+:root[data-panel-size="xlarge"] .pct {
+  min-width: 0;
+}
+/* 文字種の名前（ひらがな など）は短いので、途中で折り返さない */
+.char-types .stats-table tbody th {
+  white-space: nowrap;
 }
 .stats-table tfoot th,
 .stats-table tfoot td {
@@ -216,8 +241,9 @@ h1 {
 /* 検索中の字と解除ボタン。コピーする範囲に入らないよう選択できなくする */
 .char-list .pick-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   margin-bottom: 6px;
   font-size: 12px;
   user-select: none;
@@ -227,6 +253,7 @@ h1 {
 }
 .char-list .pick-bar button {
   min-width: 28px;
+  white-space: nowrap;
 }
 /* 今検索している文字 */
 .char-list .pick[aria-current="true"] {
@@ -283,8 +310,13 @@ button.link.small {
 }
 .highlight-controls li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+}
+/* 学年の選択がある項目（教育漢字）は、狭いときに名前を縦に折り返さず、選択を次の行に送る */
+.highlight-controls li:has(select) label {
+  flex-shrink: 0;
 }
 .highlight-controls label {
   display: inline-flex;

@@ -2,11 +2,17 @@
 
 import { useEffect, useState } from "preact/hooks";
 import { HIGHLIGHT_CLASS_IDS, HIGHLIGHT_CLASS_LABELS, DEFAULT_HIGHLIGHT_COLORS } from "@/src/core/highlight-classes";
-import type { Settings } from "@/src/shared/settings";
+import type { PanelSize, Settings } from "@/src/shared/settings";
 import { DATA_VERSION, dataSummary } from "@/src/core/kanji-db";
 import { fmt } from "./CharTypeView";
 
 const ALL_SITES = { origins: ["<all_urls>"] };
+
+const PANEL_SIZE_OPTIONS: [PanelSize, string][] = [
+  ["normal", "標準"],
+  ["large", "大（一回り大きい）"],
+  ["xlarge", "特大（二回り大きい）"],
+];
 
 const GLYPH_STYLE_OPTIONS: [Settings["glyphStyle"], string][] = [
   ["auto", "自動（ページの本文が明朝系なら明朝、それ以外はゴシック）"],
@@ -36,6 +42,23 @@ export function SettingsView({ settings, onChange, onClose }: { settings: Settin
         <h2>設定</h2>
         <button onClick={onClose}>閉じる</button>
       </header>
+
+      <h3>文字の大きさ</h3>
+      <div class="panel-size-settings" role="radiogroup" aria-label="サイドパネルの文字の大きさ">
+        {PANEL_SIZE_OPTIONS.map(([value, label]) => (
+          <label class="setting" key={value}>
+            <input
+              type="radio"
+              name="panelSize"
+              checked={settings.panelSize === value}
+              onChange={() => onChange({ ...settings, panelSize: value })}
+              data-testid={`panel-size-${value}`}
+            />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+      <p class="note">サイドパネルの文字・ボタン・表をまとめて大きくします（ページ上のハイライトやポップアップは変わりません）。</p>
 
       <h3>分析の対象</h3>
       {check("includeRuby", "ルビ（ふりがな）を含める")}
