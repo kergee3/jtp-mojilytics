@@ -55,6 +55,8 @@ Analyze the characters on a web page (count, highlight, and search by character 
 
 ### 権限が必要な理由
 
+ダッシュボードには、manifest の `permissions` の 6 つの欄が表示される。任意のホストの権限（`optional_host_permissions`）の欄は、2026年11月の時点では表示されなかった（テスト手順の 4 で説明している）。
+
 | 権限 | 理由 |
 |---|---|
 | sidePanel | 分析の結果と操作をサイドパネルに表示するため。 / To show the analysis results and controls in the side panel. |
@@ -66,6 +68,8 @@ Analyze the characters on a web page (count, highlight, and search by character 
 | ホストの権限（任意: `<all_urls>`） | 利用者が設定画面で許可したときだけ、アイコンをクリックしなくても、タブの切り替えやページの読み込みのたびに分析するため。既定では許可していない。 / Optional. Only when the user grants it in the settings, to analyze pages automatically on tab switches and page loads without clicking the icon. Not granted by default. |
 
 ### リモートコード
+
+2026年11月のダッシュボード（プライバシーのタブ）には、この欄が表示されなかった。Manifest V3 の拡張機能はリモートのコードを実行できないためと思われる。欄が表示されたときは、次のように答える（「いいえ、リモートコードを使用していません」を選ぶ）。
 
 ```
 いいえ。実行するコードはすべてパッケージに含めている。Google Fonts から読み込むのはフォント（CSS とフォントファイル）だけで、スクリプトは読み込まない。
@@ -80,6 +84,18 @@ No. All executed code is included in the package. Only fonts (CSS and font files
   - アイテムの単一用途と関係のない目的で、ユーザーデータを使用、転送しない
   - 信用力を判断する目的または融資目的で、ユーザーデータを使用、転送しない
 - プライバシー ポリシーの URL: https://github.com/kergee3/jtp-mojilytics/blob/main/PRIVACY.md
+
+## テスト手順
+
+「アクセス › テスト手順」に入れる、審査の担当者向けの手順（500 文字まで。この文面は改行を含めて 416 文字）。
+
+```
+No login needed.
+1. Open a Japanese page (e.g. https://ja.wikipedia.org/wiki/葛飾区) and click the toolbar icon. The side panel shows character type counts.
+2. 漢字分類 tab: check 常用外 to highlight those kanji on the page.
+3. 検索 tab: type 葛. Select a hit to see variant glyphs; click one to copy it.
+4. Optional all-sites permission: ⚙ > 自動分析 > grant. Used only to re-analyze on tab switch/page load. Not granted by default.
+```
 
 ## 配布
 
