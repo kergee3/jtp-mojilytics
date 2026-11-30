@@ -1,0 +1,15 @@
+name: 要望
+description: 機能の追加や変更を提案する（すべてを取り入れることは約束できません）
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提案ありがとうございます。拡張機能の目的（Web ページの文字の分析と、異体字の確認・コピー）に合うものから検討します。返事や対応は可能な範囲で行います。
+  - type: textarea
+    id: what
+    attributes:
+      label: 要望
+      description: ほしい機能と、それが役に立つ場面
+    validations:
+      required: true

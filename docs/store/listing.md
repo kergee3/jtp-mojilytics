@@ -18,8 +18,8 @@
 | アイコン | `public/icon/128.png`（パッケージに入っているもの） |
 | スクリーンショット（1280×800） | `screenshot-1-char-types.png` 〜 `screenshot-5-jp-variants.png` |
 | 小さいプロモーション タイル（440×280） | `promo-small-440x280.png` |
-| ホームページの URL | （公開する場所が決まったら記入） |
-| サポートの URL | （公開する場所が決まったら記入） |
+| ホームページの URL | https://github.com/kergee3/jtp-mojilytics |
+| サポートの URL | https://github.com/kergee3/jtp-mojilytics/issues |
 
 ### 説明
 
@@ -79,7 +79,7 @@ No. All executed code is included in the package. Only fonts (CSS and font files
   - 承認されている用途以外で、ユーザーデータを第三者に販売、転送しない
   - アイテムの単一用途と関係のない目的で、ユーザーデータを使用、転送しない
   - 信用力を判断する目的または融資目的で、ユーザーデータを使用、転送しない
-- プライバシー ポリシーの URL: `PRIVACY.md` を公開した URL（公開する場所が決まったら記入）
+- プライバシー ポリシーの URL: https://github.com/kergee3/jtp-mojilytics/blob/main/PRIVACY.md
 
 ## 配布
 

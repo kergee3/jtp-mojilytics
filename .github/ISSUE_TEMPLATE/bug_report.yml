@@ -1,0 +1,25 @@
+name: 不具合の報告
+description: 動きがおかしいときに報告する（返事や対応は可能な範囲で行います）
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        報告ありがとうございます。個人で開発しているため、返事や対応は可能な範囲で行います。
+  - type: textarea
+    id: what
+    attributes:
+      label: 起きたこと
+      description: 操作の手順と、期待した結果・実際の結果
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: ページの URL
+      description: 公開されているページの場合だけ。社内のページなど、公開できないものは書かないでください
+  - type: input
+    id: versions
+    attributes:
+      label: Chrome と mojilytics の版
+      description: 例 Chrome 142 / mojilytics 0.1.0（chrome://extensions で確かめられます）
