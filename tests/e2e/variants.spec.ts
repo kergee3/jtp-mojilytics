@@ -122,9 +122,12 @@ test("ページ内ポップアップ: 特別ハイライトの文字をクリッ
   await expect(cards).toHaveCount(2);
   await expect(cards.nth(0)).toHaveClass(/selected/);
 
-  // Esc で閉じる
-  await frame.locator("body").press("Escape");
+  // Esc で閉じる。keydown で iframe が消えるので、閉じたのを確かめてから keyup を送る
+  // （press だと、消えかけの iframe に keyup が送られて応答が返らず、待ち続けることがある）
+  await expect(cards.nth(0)).toBeFocused();
+  await target.keyboard.down("Escape");
   await expect(popup).toHaveCount(0);
+  await target.keyboard.up("Escape");
 
   // もう一度開いて、候補をクリックしてコピーする
   await clickChar(target, "#link", 0);

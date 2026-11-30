@@ -11,6 +11,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 公開リポジトリでも、ワークフローのトークンは読み取りだけにする
+permissions:
+  contents: read
+
 jobs:
   check:
     name: 型チェック・単体テスト・ビルド

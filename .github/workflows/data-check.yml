@@ -18,6 +18,10 @@ on:
       - ".github/workflows/data-check.yml"
   workflow_dispatch:
 
+# 公開リポジトリでも、ワークフローのトークンは読み取りだけにする
+permissions:
+  contents: read
+
 jobs:
   data:
     name: 原典データから作り直して比べる
