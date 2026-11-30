@@ -22,4 +22,4 @@ body:
     id: versions
     attributes:
       label: Chrome と mojilytics の版
-      description: 例 Chrome 142 / mojilytics 0.1.0（chrome://extensions で確かめられます）
+      description: 例 Chrome 142 / mojilytics 1.0.0（chrome://extensions で確かめられます）
