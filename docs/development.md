@@ -41,22 +41,16 @@ npm install
 - 毎回アイコンをクリックしたくない場合は、パネルの「すべてのサイトで自動分析を許可」を押して権限を許可すると、タブの切り替えやページの読み込みのたびに自動で分析する（任意）
 - コードを変更したら `npm run build` を実行し、`chrome://extensions` の mojilytics のカードにある再読み込みボタン（↻）を押す。そのあと対象のページも再読み込みする
 
-### B. 単体テストを実行する（ドライブ名に注意）
+### B. 単体テストを実行する
 
-VS Code のターミナルは `c:\chrome-ext\jtp-mojilytics` のように、ドライブ名が小文字の状態で開くことがある。この状態で `npm test` を実行すると、Vitest が二重に読み込まれて `Cannot read properties of undefined (reading 'config')` というエラーになる。
+```powershell
+npm test
+```
+`Tests  171 passed (171)` のように、すべて passed と表示されれば成功（テストの件数は開発が進むと増える）。特定のファイルだけ実行するときは `npm test -- tests/unit/search.test.ts` のように指定する。
 
-1. **大文字のドライブ名のパスに移動する**
-   ```powershell
-   cd C:\chrome-ext\jtp-mojilytics
-   ```
-   プロンプトが `PS C:\chrome-ext\jtp-mojilytics>` のように大文字の `C:` になっていればよい
-2. **テストを実行する**
-   ```powershell
-   npm test
-   ```
-   `Tests  21 passed (21)` のように、すべて passed と表示されれば成功（テストの件数は開発が進むと増える）
-
-型チェック（`npm run compile`）とビルド（`npm run build`）はドライブ名が小文字でも動くが、毎回最初に `cd C:\chrome-ext\jtp-mojilytics` を実行しておくと迷わない。
+補足（ドライブ名の大文字・小文字）
+- VS Code のターミナルは `c:\chrome-ext\jtp-mojilytics` のように、ドライブ名が小文字の状態で開くことがある。この状態で Vitest を直接起動する（`npx vitest run`）と、Vitest が `file:///c:/…` と `file:///C:/…` の 2 つのモジュールとして二重に読み込まれ、すべてのファイルが `Cannot read properties of undefined (reading 'config')` というエラーになる（Vitest 5.1.2 で確認）
+- `npm test` は `scripts/run-vitest.mjs` を通して、ドライブ名を大文字にそろえてから Vitest を起動するので、どちらの状態でも動く。Vitest を直接起動するときは、先に `cd C:\chrome-ext\jtp-mojilytics` で大文字のパスに移動する
 
 ### C. 文字データを作り直す（原典データを更新するときだけ）
 ```powershell
