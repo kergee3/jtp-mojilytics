@@ -89,11 +89,11 @@ describe("性能", () => {
 
 describe("くり返し記号など", () => {
   it("文字種は漢字、階層は「くり返し記号など」、JIS 水準は「非漢字」", () => {
-    const s = analyzeText("人々〆切〇仝𠮷");
-    expect(s.byType.kanji).toEqual({ count: 7, unique: 7 });
-    expect(s.kanji.tier.marks).toEqual({ count: 4, unique: 4 });
+    const s = analyzeText("人々〆切〇仝〻𠮷");
+    expect(s.byType.kanji).toEqual({ count: 8, unique: 8 });
+    expect(s.kanji.tier.marks).toEqual({ count: 5, unique: 5 });
     expect(s.kanji.tier.outside).toEqual({ count: 1, unique: 1 }); // 𠮷
-    expect(s.kanji.jis.nonKanji).toEqual({ count: 4, unique: 4 });
+    expect(s.kanji.jis.nonKanji).toEqual({ count: 5, unique: 5 });
     expect(s.kanji.jis[0]).toEqual({ count: 1, unique: 1 });
   });
 });

@@ -20,11 +20,12 @@ describe("kanjiInfo: 教育・常用・JIS", () => {
     ["鷗", 0, false, 3, "jis34"],
     ["﨑", 0, false, 3, "jis34"],
     ["𠮷", 0, false, 0, "outside"],
-    // くり返し記号など: JIS X 0208 / 0213 の 1 区（記号の領域）にある字
+    // くり返し記号など: JIS X 0213 の非漢字領域にある字
     ["々", 0, false, 0, "marks"],
     ["〆", 0, false, 0, "marks"],
     ["〇", 0, false, 0, "marks"],
     ["仝", 0, false, 0, "marks"],
+    ["〻", 0, false, 0, "marks"],
   ] as const)("%s", (c, grade, joyo, jis, tier) => {
     const info = kanjiInfo(c);
     expect({ grade: info.grade, joyo: info.joyo, jis: info.jis, tier: kanjiTierOf(info) }).toEqual({ grade, joyo, jis, tier });
@@ -78,10 +79,10 @@ describe("dataSummary", () => {
   });
 });
 
-describe("くり返し記号など（々〆〇仝）", () => {
+describe("くり返し記号など", () => {
   it("mark が真になり、JIS 水準別では「非漢字」の行に入る", async () => {
     const { jisRowOf } = await import("@/src/core/stats");
-    for (const c of ["々", "〆", "〇", "仝"]) {
+    for (const c of ["々", "〆", "〇", "仝", "〻"]) {
       expect(kanjiInfo(c).mark, c).toBe(true);
       expect(jisRowOf(kanjiInfo(c)), c).toBe("nonKanji");
     }
@@ -92,10 +93,12 @@ describe("くり返し記号など（々〆〇仝）", () => {
 
   it("常用外・JIS X 0213 外のハイライトには含めず、専用の分類で選べる", async () => {
     const { matchesClass } = await import("@/src/core/highlight-classes");
-    const info = kanjiInfo("々");
-    expect(matchesClass(info, { id: "nonJoyo" })).toBe(false);
-    expect(matchesClass(info, { id: "jisOutside" })).toBe(false);
-    expect(matchesClass(info, { id: "marks" })).toBe(true);
+    for (const c of ["々", "〻"]) {
+      const info = kanjiInfo(c);
+      expect(matchesClass(info, { id: "nonJoyo" }), c).toBe(false);
+      expect(matchesClass(info, { id: "jisOutside" }), c).toBe(false);
+      expect(matchesClass(info, { id: "marks" }), c).toBe(true);
+    }
     expect(matchesClass(kanjiInfo("鷗"), { id: "nonJoyo" })).toBe(true);
     expect(matchesClass(kanjiInfo("鷗"), { id: "marks" })).toBe(false);
   });

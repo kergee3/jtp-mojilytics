@@ -59,7 +59,7 @@ export function matchesClass(info: KanjiInfo, req: Pick<HighlightRequest, "id" |
     case "jis4":
       return info.jis === 4;
     case "jisOutside":
-      return info.jis === 0 && !info.mark; // くり返し記号などは JIS X 0213 の 1 面 1 区にある
+      return info.jis === 0 && !info.mark; // くり返し記号などは JIS X 0213 に収録されている
     case "aj1":
       return info.aj1 !== "none";
   }

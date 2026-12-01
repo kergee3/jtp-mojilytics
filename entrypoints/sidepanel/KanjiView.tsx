@@ -13,7 +13,7 @@ const JIS_LABELS: Record<JisRow, string> = {
   2: "第2水準",
   3: "第3水準",
   4: "第4水準",
-  nonKanji: "非漢字（1面1区。々〆〇仝）",
+  nonKanji: "非漢字（くり返し記号など）",
   0: "JIS X 0213 外",
 };
 /** 行の識別子（data-kanji-row）。E2E テストで使う */
