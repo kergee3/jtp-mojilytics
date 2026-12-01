@@ -37,6 +37,9 @@ mojilytics は、Web ページの文字を分析するサイドパネルの拡�
 
 検索でヒットした字に Adobe-Japan1 の異体字があれば、字形の候補を並べて表示します。候補をクリックすると、その字形をクリップボードにコピーします（異体字は IVS 付きでコピーします）。ページの上の字をクリックしても、候補を選べます。
 
+■ 選択部分の分析
+パネルの上の「すべて／選択部分」で、分析する範囲を切り替えられます。「選択部分」にすると、ページで選択した部分の文字だけを数えます。漢字の分類やハイライト、検索も、選択した部分だけが対象になります。
+
 ■ プライバシー
 ページの内容は、ブラウザーの中で分析するだけで、外部に送ることも保存することもありません。保存するのは設定だけです。異体字の字形を表示するときだけ、Google Fonts から候補の漢字（数文字）のフォントを読み込みます。
 
@@ -55,7 +58,7 @@ Analyze the characters on a web page (count, highlight, and search by character 
 
 ### 権限が必要な理由
 
-ダッシュボードには、manifest の `permissions` の 6 つの欄が表示される。任意のホストの権限（`optional_host_permissions`）の欄は、2026年11月の時点では表示されなかった（テスト手順の 4 で説明している）。
+ダッシュボードには、manifest の `permissions` の 6 つの欄が表示される。任意のホストの権限（`optional_host_permissions`）の欄は、2026年11月の時点では表示されなかった（テスト手順の 5 で説明している）。
 
 | 権限 | 理由 |
 |---|---|
@@ -87,14 +90,15 @@ No. All executed code is included in the package. Only fonts (CSS and font files
 
 ## テスト手順
 
-「アクセス › テスト手順」に入れる、審査の担当者向けの手順（500 文字まで。この文面は改行を含めて 416 文字）。
+「アクセス › テスト手順」に入れる、審査の担当者向けの手順（500 文字まで。この文面は改行を含めて 496 文字）。
 
 ```
 No login needed.
 1. Open a Japanese page (e.g. https://ja.wikipedia.org/wiki/葛飾区) and click the toolbar icon. The side panel shows character type counts.
 2. 漢字分類 tab: check 常用外 to highlight those kanji on the page.
 3. 検索 tab: type 葛. Select a hit to see variant glyphs; click one to copy it.
-4. Optional all-sites permission: ⚙ > 自動分析 > grant. Used only to re-analyze on tab switch/page load. Not granted by default.
+4. Select page text, then click 選択部分 at the top: only the selection is counted.
+5. Optional all-sites permission: ⚙ > 自動分析 > grant. Used only to re-analyze on tab switch/page load. Not granted by default.
 ```
 
 ## 配布
