@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect, waitUntilSettled } from "./fixtures";
 
 test("文字種ごとの文字数を数える", async ({ openPanel }) => {
   const { panel } = await openPanel("basic.html");
@@ -43,10 +43,52 @@ test("同一オリジンの iframe だけ数える", async ({ openPanel }) => {
 test("ページが変更されたら通知し、再分析で数え直す", async ({ openPanel }) => {
   const { target, panel } = await openPanel("basic.html");
   expect(await panel.total()).toBe(14);
+  await waitUntilSettled(target); // 読み込み直後の変化は通知せずに数え直すので、その時間が過ぎてから変える
   await target.evaluate(() => (document.getElementById("dynamic")!.textContent = "追加"));
   await expect(panel.page.getByTestId("changed")).toBeVisible({ timeout: 5000 });
   await panel.page.getByTestId("analyze").click();
   await expect(panel.page.getByTestId("changed")).toBeHidden();
   await expect.poll(() => panel.total()).toBe(16);
   expect(await panel.count("kanji")).toBe(4);
+});
+
+test("数える文字が変わらない DOM の変更では通知しない", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("basic.html");
+  expect(await panel.total()).toBe(14);
+  // 読み込み直後のページの JS がするような変更: 同じ文字の要素への置き換え・空の要素や非表示の要素の追加
+  await target.evaluate(() => {
+    const p = document.querySelector("p")!;
+    const div = document.createElement("div");
+    div.textContent = p.textContent;
+    p.replaceWith(div);
+    document.body.append(document.createElement("div"));
+    const hidden = document.createElement("div");
+    hidden.style.display = "none";
+    hidden.textContent = "非表示";
+    document.body.append(hidden);
+  });
+  // 通知を待つ時間（1 秒）より長く待っても出ない
+  await target.waitForTimeout(2000);
+  await expect(panel.page.getByTestId("changed")).toHaveCount(0);
+  // その後に文字が変わったら通知する（監視は続いている）
+  await waitUntilSettled(target);
+  await target.evaluate(() => (document.getElementById("dynamic")!.textContent = "追加"));
+  await expect(panel.page.getByTestId("changed")).toBeVisible({ timeout: 5000 });
+});
+
+test("読み込みの直後（3 秒以内）に入った文字は、通知せずに数え直す。ハイライトと検索も付け直す", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("late-content.html");
+  // 広告の代わりの文字が load の 1 秒後に入る。その前に検索しておく
+  await panel.page.getByTestId("tab-search").click();
+  await panel.page.getByTestId("search-input").fill("漢字");
+  await expect.poll(() => panel.total(), { timeout: 5000 }).toBe(6); // 漢字 + 広告漢字
+  await expect(panel.page.getByTestId("search-count")).toHaveText("1 / 2 件");
+  const highlighted = await target.evaluate(() => {
+    const h = CSS.highlights.get("mojilytics-search");
+    return h ? [...h].map((r) => (r as Range).toString()) : null;
+  });
+  expect(highlighted).toEqual(["漢字", "漢字"]);
+  // 通知を待つ時間（1 秒）より長く待っても出ない
+  await panel.page.waitForTimeout(1500);
+  await expect(panel.page.getByTestId("changed")).toHaveCount(0);
 });

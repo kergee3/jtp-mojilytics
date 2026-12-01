@@ -1,5 +1,5 @@
 import { PORT_NAME, type ContentToPanel, type PanelToContent } from "@/src/shared/messages";
-import { extractText, OWN_UI_ATTR, type Extracted } from "@/src/content/extract";
+import { extractText, OWN_UI_ATTR, type Extracted, type ExtractOptions } from "@/src/content/extract";
 import { Highlighter, type HighlightLayer } from "@/src/content/highlight";
 import { SearchSession } from "@/src/content/search-session";
 import { VariantPopup } from "@/src/content/variant-popup";
@@ -17,6 +17,11 @@ declare global {
 
 /** ページ変更の通知を待つ時間（ms）。連続する変更をまとめて 1 回だけ通知する */
 const CHANGE_DEBOUNCE_MS = 1000;
+/**
+ * ページの読み込み完了（load）からこの時間（ms）までに始まった文字の変化は、通知せずに自動で数え直す。
+ * 読み込み後に非同期で入る広告など（日経のトップページで load から約 1 秒後）で、開いた直後に通知しないため
+ */
+const SETTLE_AFTER_LOAD_MS = 3000;
 
 // manifest には登録せず、サイドパネルから chrome.scripting.executeScript で注入する（spec 2.1）
 export default defineContentScript({
@@ -52,29 +57,44 @@ export default defineContentScript({
       navigation?.addEventListener("navigatesuccess", onNavigate);
       window.addEventListener("popstate", onNavigate);
 
+      const sendError = (e: unknown) => send({ type: "error", message: e instanceof Error ? e.message : String(e) });
+
+      /** 分析して結果を送り、その後の変更を監視する。fresh は抽出し直したばかりのテキスト（自動で数え直すとき） */
+      const analyze = (options: ExtractOptions, fresh?: Extracted) => {
+        classHighlighter.clear(); // 抽出し直すので古い Range は使わない
+        const t0 = performance.now();
+        variantPopup.detach();
+        extracted = fresh ?? extractText(document, options);
+        const stats = analyzeText(extracted.text);
+        searchSession.reset(extracted, stats.frequency.kanji);
+        bodyFontFamily = document.body ? getComputedStyle(document.body).fontFamily : "";
+        analyzedUrl = urlKey();
+        urlChangeNotified = false;
+        send({
+          type: "analysis",
+          page: { url: location.href, title: document.title, bodyFontFamily },
+          stats,
+          textNodes: extracted.segments.length,
+          elapsedMs: Math.round(performance.now() - t0),
+        });
+        watchChanges(options, (changedAt, latest) => {
+          // 読み込み直後の変化（同じ画面のまま）は数え直す。サイドパネルはハイライトと検索を付け直す
+          if (!isUrlChanged() && isSettling(changedAt)) {
+            try {
+              analyze(options, latest);
+            } catch (e) {
+              sendError(e);
+            }
+          } else send({ type: "pageChanged", urlChanged: isUrlChanged() });
+        });
+      };
+
       port.onMessage.addListener((msg: PanelToContent) => {
         try {
           switch (msg.type) {
-            case "analyze": {
-              classHighlighter.clear(); // 抽出し直すので古い Range は使わない
-              const t0 = performance.now();
-              variantPopup.detach();
-              extracted = extractText(document, msg.options);
-              const stats = analyzeText(extracted.text);
-              searchSession.reset(extracted, stats.frequency.kanji);
-              bodyFontFamily = document.body ? getComputedStyle(document.body).fontFamily : "";
-              analyzedUrl = urlKey();
-              urlChangeNotified = false;
-              send({
-                type: "analysis",
-                page: { url: location.href, title: document.title, bodyFontFamily },
-                stats,
-                textNodes: extracted.segments.length,
-                elapsedMs: Math.round(performance.now() - t0),
-              });
-              watchChanges(() => send({ type: "pageChanged", urlChanged: isUrlChanged() }));
+            case "analyze":
+              analyze(msg.options);
               break;
-            }
             case "highlight": {
               if (!extracted || msg.requests.length === 0) {
                 classHighlighter.clear();
@@ -98,7 +118,7 @@ export default defineContentScript({
               break;
           }
         } catch (e) {
-          send({ type: "error", message: e instanceof Error ? e.message : String(e) });
+          sendError(e);
         }
       });
 
@@ -118,24 +138,45 @@ export default defineContentScript({
       return analyzedUrl !== "" && urlKey() !== analyzedUrl;
     }
 
-    /** 分析後のページ変更を検知して 1 回だけ通知する（自動では再分析しない。spec 10 章） */
-    function watchChanges(notify: () => void) {
+    /** time（performance.now()）が、ページの読み込み完了から SETTLE_AFTER_LOAD_MS 以内か。読み込み中なら真 */
+    function isSettling(time: number) {
+      if (document.readyState !== "complete") return true;
+      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      if (!nav || nav.loadEventEnd <= 0) return false; // load の処理中（まだ終わっていない）なら、時刻が分からないので通知する
+      return time - nav.loadEventEnd <= SETTLE_AFTER_LOAD_MS;
+    }
+
+    /**
+     * 分析後のページ変更を検知して 1 回だけ onChange を呼ぶ（自動では再分析しない。spec 10 章）。
+     * DOM が変わっても、数える文字が変わらなければ呼ばない。読み込み直後のページの JS による
+     * 要素の組み替え（Wikipedia の表示設定メニューなど）や、非表示の要素の追加で通知しないため。
+     * changedAt は一続きの変更の最初の時刻（performance.now()）、latest は抽出し直したテキスト
+     */
+    function watchChanges(options: ExtractOptions, onChange: (changedAt: number, latest: Extracted) => void) {
       observer?.disconnect();
       let timer: ReturnType<typeof setTimeout> | undefined;
-      observer = new MutationObserver((records) => {
+      let changedAt: number | null = null;
+      const current = new MutationObserver((records) => {
         const relevant = records.some((r) => {
           const target = r.target instanceof Element ? r.target : r.target.parentElement;
           return !target?.closest(`[${OWN_UI_ATTR}]`);
         });
         if (!relevant) return;
+        changedAt ??= performance.now();
         clearTimeout(timer);
         timer = setTimeout(() => {
-          observer?.disconnect();
+          if (observer !== current) return; // 再分析・切断の後に残ったタイマー
+          const at = changedAt!;
+          changedAt = null;
+          const latest = extractText(document, options);
+          if (extracted && latest.text === extracted.text) return; // 監視を続ける
+          current.disconnect();
           observer = null;
-          notify();
+          onChange(at, latest);
         }, CHANGE_DEBOUNCE_MS);
       });
-      observer.observe(document.body ?? document.documentElement, { subtree: true, childList: true, characterData: true });
+      observer = current;
+      current.observe(document.body ?? document.documentElement, { subtree: true, childList: true, characterData: true });
     }
   },
 });

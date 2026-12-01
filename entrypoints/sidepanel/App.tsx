@@ -14,7 +14,7 @@ import { SearchView, type SearchResult } from "./SearchView";
 
 type State =
   | { status: "analyzing" }
-  /** version は分析のたびに増える（ハイライトを付け直すきっかけにする） */
+  /** version は分析結果を受け取るたびに増える（ハイライトと検索を付け直すきっかけにする） */
   /** changed: 分析した後にページが変わった（content: 内容が変わった / url: 同じタブの中で別の画面に移った） */
   | { status: "ready"; result: AnalysisResult; changed: false | "content" | "url"; version: number }
   /** 分析していない（権限がない・ページが遷移した）。message で理由を、detail で元のエラーを示す */
@@ -69,6 +69,8 @@ export function App() {
   const searchSeq = useRef(0);
   /** 次の検索を待たずにすぐ送る（文字のボックスをクリックしたとき） */
   const searchNow = useRef(false);
+  /** 受け取った分析結果の数。Content Script が読み込み直後に自動で数え直したときも増える */
+  const analysisCount = useRef(0);
 
   const analyze = useCallback(async () => {
     const current = settingsRef.current;
@@ -95,7 +97,7 @@ export function App() {
         target.url ?? target.pendingUrl,
         (msg: ContentToPanel) => {
           if (gen !== generation.current) return;
-          if (msg.type === "analysis") setState({ status: "ready", result: msg, changed: false, version: gen });
+          if (msg.type === "analysis") setState({ status: "ready", result: msg, changed: false, version: ++analysisCount.current });
           else if (msg.type === "pageChanged")
             setState((s) => (s.status === "ready" ? { ...s, changed: msg.urlChanged || s.changed === "url" ? "url" : "content" } : s));
           else if (msg.type === "highlighted") {

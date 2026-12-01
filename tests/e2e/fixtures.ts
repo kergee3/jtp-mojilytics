@@ -106,4 +106,19 @@ export const test = base.extend<Fixtures, { serverInfo: { origin: string } }>({
   },
 });
 
+/**
+ * ページの読み込み完了から、文字の変化を自動で数え直す時間（content.ts の SETTLE_AFTER_LOAD_MS）が過ぎるまで待つ。
+ * この後の変化は「ページが変更されました」と通知される
+ */
+export async function waitUntilSettled(target: Page) {
+  await target.waitForFunction(
+    () => {
+      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      return !!nav && nav.loadEventEnd > 0 && performance.now() - nav.loadEventEnd > 3000;
+    },
+    undefined,
+    { polling: 100, timeout: 10_000 },
+  );
+}
+
 export { expect };
