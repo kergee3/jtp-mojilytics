@@ -116,8 +116,8 @@ function* rangesOf(extracted: Extracted, roots: StyleScope[], start: number, end
     const s = segments[first]!;
     const e = segments[i]!;
     const range = s.node.ownerDocument.createRange();
-    range.setStart(s.node, Math.max(start, s.start) - s.start);
-    range.setEnd(e.node, Math.min(end, e.end) - e.start);
+    range.setStart(s.node, s.nodeStart + Math.max(start, s.start) - s.start);
+    range.setEnd(e.node, e.nodeStart + Math.min(end, e.end) - e.start);
     yield { range, root };
     i++;
   }

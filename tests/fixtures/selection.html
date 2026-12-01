@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>選択部分の分析</title></head>
+<body>
+<p id="a">あいうえお漢字カナ</p>
+<p id="b">東京<b>都</b>港区</p>
+<p style="display:none">非表示</p>
+<p><ruby>漢<rt>かん</rt></ruby>字</p>
+<script>/* スクリプトの中身は数えない */</script>
+<div id="host"></div>
+<textarea>入力</textarea>
+<iframe id="frame" srcdoc="<p id='child'>子供の文字</p>"></iframe>
+<p id="d">最後の段落</p>
+<p id="outside">選択の外の漢字</p>
+<script>
+  document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<span id='shadow'>影の文字</span>";
+</script>
+</body>
+</html>

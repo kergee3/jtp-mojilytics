@@ -13,8 +13,12 @@ export const PORT_NAME = "mojilytics";
 /** Content Script のファイル（WXT が entrypoints/content.ts から生成する） */
 export const CONTENT_SCRIPT_FILE = "content-scripts/content.js";
 
+/** 分析する範囲。all: ページ全体 / selection: ページで選択した部分 */
+export type AnalysisScope = "all" | "selection";
+
 export type PanelToContent =
-  | { type: "analyze"; options: ExtractOptions }
+  /** scope が selection のときは、いま選択している範囲を数える。選択がなければ、前回分析した範囲がまだあればそれを数える */
+  | { type: "analyze"; options: ExtractOptions; scope: AnalysisScope }
   /** 漢字分類のハイライトを置き換える。requests が空ならハイライトを消す。seq は応答にそのまま返す（古い応答を捨てるため） */
   | { type: "highlight"; requests: HighlightRequest[]; seq: number }
   /** 検索してヒットをハイライトし、最初のヒットへスクロールする。query が空なら検索のハイライトを消す */
@@ -43,6 +47,7 @@ export interface PageInfo {
 
 export interface AnalysisResult {
   page: PageInfo;
+  scope: AnalysisScope;
   stats: TextStats;
   /** 抽出したテキストノードの数 */
   textNodes: number;
@@ -75,10 +80,17 @@ export type PopupToContent = { mojilytics: "popup"; type: "size"; height: number
 /** 異体字ポップアップのページ（web_accessible_resources に登録する） */
 export const POPUP_PAGE = "variant-popup.html";
 
+export type PageChangeReason = "content" | "url" | "selection";
+
 export type ContentToPanel =
   | ({ type: "analysis" } & AnalysisResult)
-  /** 分析した後にページが変わった。urlChanged は同じタブの中で別の画面に移った（SPA の画面の切り替え） */
-  | { type: "pageChanged"; urlChanged: boolean }
+  /**
+   * 分析した後にページが変わった。content: 数える文字が変わった / url: 同じタブの中で別の画面に移った（SPA の画面の切り替え）/
+   * selection: 選択部分を分析した後に、別の範囲を選んだ（選択を解除しただけでは送らない）
+   */
+  | { type: "pageChanged"; reason: PageChangeReason }
+  /** 選択部分を分析しようとしたが、数えられない。none: 選択がない / empty: 選択した部分に数える文字がない */
+  | { type: "noSelection"; reason: "none" | "empty" }
   /** ハイライトした Range の数。truncated は上限（MAX_RANGES）で打ち切ったか */
   | { type: "highlighted"; seq: number; ranges: number; truncated: boolean; elapsedMs: number }
   /**

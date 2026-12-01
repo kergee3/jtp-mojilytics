@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import type { AnalysisResult, BackgroundToPanel, ContentToPanel, PanelToContent } from "@/src/shared/messages";
+import type { AnalysisResult, AnalysisScope, BackgroundToPanel, ContentToPanel, PageChangeReason, PanelToContent } from "@/src/shared/messages";
 import { GLYPH_FONT_FAMILY } from "@/src/core/font-style";
 import { HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight-classes";
 import { DEFAULT_SEARCH_OPTIONS, EXACT_SEARCH_OPTIONS, type SearchOptions } from "@/src/core/search";
@@ -15,10 +15,16 @@ import { SearchView, type SearchResult } from "./SearchView";
 type State =
   | { status: "analyzing" }
   /** version は分析結果を受け取るたびに増える（ハイライトと検索を付け直すきっかけにする） */
-  /** changed: 分析した後にページが変わった（content: 内容が変わった / url: 同じタブの中で別の画面に移った） */
-  | { status: "ready"; result: AnalysisResult; changed: false | "content" | "url"; version: number }
-  /** 分析していない（権限がない・ページが遷移した）。message で理由を、detail で元のエラーを示す */
-  | { status: "idle"; message: string; noPermission?: boolean; detail?: string }
+  /**
+   * changed: 分析した後にページが変わった（content: 内容が変わった / url: 同じタブの中で別の画面に移った /
+   * selection: 選択部分を分析した後に別の範囲を選んだ）
+   */
+  | { status: "ready"; result: AnalysisResult; changed: false | PageChangeReason; version: number }
+  /**
+   * 分析していない（権限がない・ページが遷移した・選択がない）。message で理由を、detail で元のエラーを示す。
+   * noSelection は選択部分を分析しようとして選択がなかった（「すべてを分析」ボタンを出す）
+   */
+  | { status: "idle"; message: string; noPermission?: boolean; noSelection?: boolean; detail?: string }
   | { status: "error"; message: string; detail?: string };
 
 type Tab = "charTypes" | "kanji" | "search";
@@ -30,6 +36,20 @@ const TABS: [Tab, string][] = [
 
 /** 任意の権限（spec 2.1）。許可すると、アイコンをクリックしなくてもタブの切り替え時に分析できる */
 const ALL_SITES = { origins: ["<all_urls>"] };
+
+/** 分析する範囲の切り替え（spec 9 章） */
+const SCOPES: [AnalysisScope, string][] = [
+  ["all", "すべて"],
+  ["selection", "選択部分"],
+];
+
+const NO_SELECTION_MESSAGES = {
+  none: "ページで分析したい部分を選択してから「再分析」を押してください。",
+  empty: "選択した部分に数えられる文字がありません（入力欄の中の文字や、非表示の文字は数えません）。",
+};
+
+/** 変化の知らせが重なったときに、どれを表示するか。URL の変化 > 選択の変化 > 内容の変化 */
+const CHANGE_PRIORITY: Record<PageChangeReason, number> = { content: 0, selection: 1, url: 2 };
 
 /** 検索語の入力が止まってから検索するまでの時間（ms） */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -48,6 +68,9 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [state, setState] = useState<State>({ status: "analyzing" });
   const [tab, setTab] = useState<Tab>("charTypes");
+  /** 分析する範囲。保存しない（サイドパネルを開くたびに「すべて」に戻る） */
+  const [scope, setScope] = useState<AnalysisScope>("all");
+  const scopeRef = useRef<AnalysisScope>("all");
   const [selected, setSelected] = useState<HighlightClassId[]>([]);
   const [eduGrade, setEduGrade] = useState(0);
   const [highlightResult, setHighlightResult] = useState<HighlightState["result"]>(null);
@@ -99,7 +122,10 @@ export function App() {
           if (gen !== generation.current) return;
           if (msg.type === "analysis") setState({ status: "ready", result: msg, changed: false, version: ++analysisCount.current });
           else if (msg.type === "pageChanged")
-            setState((s) => (s.status === "ready" ? { ...s, changed: msg.urlChanged || s.changed === "url" ? "url" : "content" } : s));
+            setState((s) =>
+              s.status === "ready" && (!s.changed || CHANGE_PRIORITY[msg.reason] > CHANGE_PRIORITY[s.changed]) ? { ...s, changed: msg.reason } : s,
+            );
+          else if (msg.type === "noSelection") setState({ status: "idle", message: NO_SELECTION_MESSAGES[msg.reason], noSelection: true });
           else if (msg.type === "highlighted") {
             if (msg.seq === highlightSeq.current) setHighlightResult({ ranges: msg.ranges, truncated: msg.truncated, elapsedMs: msg.elapsedMs });
           } else if (msg.type === "searchResult") {
@@ -116,7 +142,7 @@ export function App() {
         return;
       }
       connection.current = conn;
-      conn.send({ type: "analyze", options: { includeRuby: current.includeRuby, includeHidden: current.includeHidden } });
+      conn.send({ type: "analyze", options: { includeRuby: current.includeRuby, includeHidden: current.includeHidden }, scope: scopeRef.current });
     } catch (e) {
       const kind = e instanceof InjectError ? e.kind : "unknown";
       const detail = e instanceof Error ? e.message : String(e);
@@ -271,6 +297,12 @@ export function App() {
   const toggleClass = (id: HighlightClassId) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : HIGHLIGHT_CLASS_IDS.filter((x) => x === id || s.includes(x))));
 
+  const changeScope = (next: AnalysisScope) => {
+    scopeRef.current = next;
+    setScope(next);
+    void analyze();
+  };
+
   const requestAllSites = async () => {
     if (await chrome.permissions.request(ALL_SITES)) void analyze();
   };
@@ -295,6 +327,14 @@ export function App() {
           <button onClick={analyze} disabled={state.status === "analyzing"} data-testid="analyze">
             {state.status === "ready" ? "再分析" : "このタブを分析"}
           </button>
+          <div class="scope-switch" role="radiogroup" aria-label="分析する範囲">
+            {SCOPES.map(([value, label]) => (
+              <label key={value}>
+                <input type="radio" name="scope" checked={scope === value} onChange={() => changeScope(value)} data-testid={`scope-${value}`} />
+                <span data-label={label}>{label}</span>
+              </label>
+            ))}
+          </div>
           <button onClick={() => setShowSettings(true)} title="設定" aria-label="設定" data-testid="open-settings">
             ⚙
           </button>
@@ -316,6 +356,11 @@ export function App() {
               </p>
               <button onClick={requestAllSites}>すべてのサイトで自動分析を許可</button>
             </>
+          )}
+          {state.noSelection && (
+            <button onClick={() => changeScope("all")} data-testid="analyze-all">
+              すべてを分析
+            </button>
           )}
           {state.detail && (
             <details class="detail">
@@ -345,16 +390,24 @@ export function App() {
               {displayUrl(result.page.url)}
             </p>
             <p class="summary">
-              総文字数 <strong data-testid="total">{grandTotal.toLocaleString("ja-JP")}</strong>
+              総文字数{result.scope === "selection" && <span data-testid="scope-label">（選択部分）</span>}{" "}
+              <strong data-testid="total">{grandTotal.toLocaleString("ja-JP")}</strong>
               <span class="sub">
                 （テキストノード {result.textNodes.toLocaleString("ja-JP")}・{result.elapsedMs} ms）
               </span>
             </p>
+            {result.scope === "selection" && (
+              <p class="note" data-testid="selection-note">
+                ページの選択を解除すると、ハイライトが見やすくなります（分析した範囲はそのままです）。
+              </p>
+            )}
             {state.status === "ready" && state.changed && (
               <p class="changed" role="status" data-testid="changed">
                 {state.changed === "url"
                   ? "このタブの中で別の画面に移りました（URL が変わりました）。新しい画面を分析するには「再分析」を押してください。"
-                  : "ページが変更されました。最新の内容を数えるには「再分析」を押してください。"}
+                  : state.changed === "selection"
+                    ? "選択範囲が変わりました。新しい選択部分を数えるには「再分析」を押してください。"
+                    : "ページが変更されました。最新の内容を数えるには「再分析」を押してください。"}
               </p>
             )}
           </section>

@@ -188,9 +188,71 @@ h1 {
 }
 
 /* ヘッダーのボタン */
+/* 幅が足りないときは、ボタンをまとめてタイトルの下の行に送る（それでも足りなければボタンの間で折り返す） */
+header {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
 .header-buttons {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+  margin-left: auto;
+}
+
+/* 分析する範囲の切り替え（すべて | 選択部分）。選んでいる側は背景を濃くし、太字にする。
+   ラジオボタンは見えなくして、キーボード操作と読み上げはそのまま使う */
+/* ヘッダーのボタンと切り替えは、同じフォント・大きさ・行の高さにして、文字のベースラインをそろえる
+   （ボタンの既定のフォントは Chrome のボタン用のもの（Windows では Arial 13.33px）で、パネルの system-ui と違う） */
+.header-buttons button,
+.scope-switch {
+  font-family: inherit;
+  font-size: 13px;
+  line-height: normal;
+}
+.scope-switch {
+  display: flex;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 2px;
+}
+.scope-switch label {
+  position: relative;
+  display: flex;
+}
+.scope-switch label + label {
+  border-left: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+}
+.scope-switch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.scope-switch span {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1px 8px;
+  color: var(--muted);
+}
+/* 太字にしたときの幅を先に確保して、切り替えたときに幅が変わらないようにする */
+.scope-switch span::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: bold;
+}
+.scope-switch input:checked + span {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: inherit;
+  font-weight: bold;
+}
+.scope-switch input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* クリックで開く行 */

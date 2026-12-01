@@ -138,7 +138,9 @@ export class SearchSession {
     const caret = caretAt(doc, x, y, this.shadowRoots(doc));
     const seg = caret && this.segmentOf(caret.node);
     if (!caret || !seg) return null;
-    const pos = seg.start + caret.offset;
+    // 選択部分を分析したとき、端のノードの範囲の外側は対象外
+    if (caret.offset < seg.nodeStart || caret.offset > seg.nodeStart + seg.end - seg.start) return null;
+    const pos = seg.start + caret.offset - seg.nodeStart;
     // 文字の右半分をクリックすると、caret は文字の後ろを指す。そのため pos で終わる文字と pos を含む文字の両方を調べる
     const i = lowerBound(this.aj1Chars, (c) => c.end >= pos);
     for (const c of this.aj1Chars.slice(i, i + 2)) {
@@ -234,8 +236,9 @@ function scrollToOffset(ex: Extracted, pos: number) {
   // スクロールできる親要素（とその外側）を動かしてから、文字の位置で細かく合わせる
   el.scrollIntoView({ block: "center", inline: "nearest" });
   const range = seg.node.ownerDocument.createRange();
-  range.setStart(seg.node, pos - seg.start);
-  range.setEnd(seg.node, Math.min(pos - seg.start + 1, seg.node.length));
+  const offset = seg.nodeStart + pos - seg.start;
+  range.setStart(seg.node, offset);
+  range.setEnd(seg.node, Math.min(offset + 1, seg.node.length));
   const rect = range.getBoundingClientRect();
   const win = seg.node.ownerDocument.defaultView;
   if (win && rect.height > 0) win.scrollBy({ top: rect.top - win.innerHeight / 2 });

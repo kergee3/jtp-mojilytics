@@ -14,6 +14,11 @@ export interface TextSegment {
   /** 連結文字列上の開始位置（UTF-16 単位） */
   start: number;
   end: number;
+  /**
+   * テキストノードの中で、このセグメントが始まる位置（UTF-16 単位）。ふつうは 0。
+   * 選択部分を分析するとき、選択の端のノードは途中から（途中まで）しか数えない
+   */
+  nodeStart: number;
 }
 
 export interface Extracted {
@@ -29,7 +34,12 @@ export const OWN_UI_ATTR = "data-mojilytics-ui";
 const EXCLUDED = new Set(["script", "style", "noscript", "template", "textarea", "select", "object"]);
 const RUBY_ANNOTATION = new Set(["rt", "rp"]);
 
-export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXTRACT_OPTIONS): Extracted {
+/**
+ * ページのテキストを抽出する。range を渡すと、その範囲（選択部分）の中の文字だけを抽出する。
+ * 範囲の中でも、除外する要素・非表示・ルビの規則は同じ。範囲の中の Shadow DOM は、ホストが範囲にすっかり入っていれば中身を数える。
+ * 範囲の中の iframe の中身は数えない（選択の色が付かず、コピーにも入らないため）
+ */
+export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXTRACT_OPTIONS, range?: Range | null): Extracted {
   const segments: TextSegment[] = [];
   const parts: string[] = [];
   let length = 0;
@@ -46,31 +56,26 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
     return v;
   };
 
-  const shadowRootOf = (el: Element): ShadowRoot | null => {
-    if (el.shadowRoot) return el.shadowRoot;
-    // closed の Shadow DOM は拡張機能の API でだけ取得できる。Shadow DOM を持てるのは HTML の要素だけで、
-    // SVG などの要素を渡すと例外になる（iframe 内の要素は instanceof HTMLElement が偽になるので名前空間で判定）
-    if (el.namespaceURI !== "http://www.w3.org/1999/xhtml") return null;
-    try {
-      return (globalThis.chrome?.dom?.openOrClosedShadowRoot?.(el as HTMLElement) as ShadowRoot | null) ?? null;
-    } catch {
-      return null;
-    }
+  /** 要素を子孫ごと除外するか */
+  const isExcluded = (el: Element): boolean => {
+    const name = el.localName;
+    if (EXCLUDED.has(name) || el.hasAttribute(OWN_UI_ATTR)) return true;
+    if (!options.includeRuby && RUBY_ANNOTATION.has(name)) return true;
+    // display:none（と content-visibility:hidden）の要素は子孫ごと除外する。
+    // visibility:hidden は子孫で visible に戻せるので、ここでは除外せずテキストノードごとに判定する
+    return !options.includeHidden && !el.checkVisibility();
   };
 
-  const walk = (root: Node) => {
+  /** clip を渡すと、その範囲に入る部分だけを抽出する */
+  const walk = (root: Node, clip: Range | null = null) => {
     const walker = (root.ownerDocument ?? (root as Document)).createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
+        if (clip && !clip.intersectsNode(node)) return NodeFilter.FILTER_REJECT;
         if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
         const el = node as Element;
         const name = el.localName;
         if (name === "iframe" || name === "frame") return NodeFilter.FILTER_ACCEPT; // 中身は下で別に走査する
-        if (EXCLUDED.has(name) || el.hasAttribute(OWN_UI_ATTR)) return NodeFilter.FILTER_REJECT;
-        if (!options.includeRuby && RUBY_ANNOTATION.has(name)) return NodeFilter.FILTER_REJECT;
-        // display:none（と content-visibility:hidden）の要素は子孫ごと除外する。
-        // visibility:hidden は子孫で visible に戻せるので、ここでは除外せずテキストノードごとに判定する
-        if (!options.includeHidden && !el.checkVisibility()) return NodeFilter.FILTER_REJECT;
-        return NodeFilter.FILTER_ACCEPT;
+        return isExcluded(el) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
       },
     });
 
@@ -82,13 +87,19 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
         if (!data || !/\S/.test(data)) continue;
         const parent = text.parentElement;
         if (parent && !isTextVisible(parent)) continue;
-        segments.push({ node: text, start: length, end: length + data.length });
-        parts.push(data);
-        length += data.length;
+        // 範囲の端のノードは、範囲に入る部分だけ
+        const from = clip && text === clip.startContainer ? clip.startOffset : 0;
+        const to = clip && text === clip.endContainer ? clip.endOffset : data.length;
+        if (from >= to) continue;
+        const piece = from === 0 && to === data.length ? data : data.slice(from, to);
+        segments.push({ node: text, start: length, end: length + piece.length, nodeStart: from });
+        parts.push(piece);
+        length += piece.length;
         continue;
       }
       const el = node as Element;
       if (el.localName === "iframe" || el.localName === "frame") {
+        if (clip) continue; // 選択部分の中の iframe は数えない
         // 同一オリジンの iframe だけ走査する。クロスオリジンは contentDocument が null になる
         try {
           const body = (el as HTMLIFrameElement).contentDocument?.body;
@@ -99,12 +110,46 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
         continue;
       }
       const shadow = shadowRootOf(el);
-      if (shadow) walk(shadow);
+      if (shadow && (!clip || containsNode(clip, el))) walk(shadow);
     }
   };
 
-  if (doc.body) walk(doc.body);
+  if (range) {
+    // 範囲の共通の祖先から走査する。祖先が除外する要素の中なら、何も数えない
+    const common = range.commonAncestorContainer;
+    const root = common.nodeType === Node.TEXT_NODE || common.nodeType === Node.CDATA_SECTION_NODE ? common.parentNode : common;
+    if (root && !isInsideExcluded(root, isExcluded)) walk(root, range);
+  } else if (doc.body) walk(doc.body);
   return { text: parts.join(""), segments };
+}
+
+/** 要素の Shadow DOM（open と closed）。なければ null */
+export function shadowRootOf(el: Element): ShadowRoot | null {
+  if (el.shadowRoot) return el.shadowRoot;
+  // closed の Shadow DOM は拡張機能の API でだけ取得できる。Shadow DOM を持てるのは HTML の要素だけで、
+  // SVG などの要素を渡すと例外になる（iframe 内の要素は instanceof HTMLElement が偽になるので名前空間で判定）
+  if (el.namespaceURI !== "http://www.w3.org/1999/xhtml") return null;
+  try {
+    return (globalThis.chrome?.dom?.openOrClosedShadowRoot?.(el as HTMLElement) as ShadowRoot | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** node（を含む要素）かその祖先（Shadow DOM のホストを含む）が、除外する要素か */
+function isInsideExcluded(node: Node, isExcluded: (el: Element) => boolean): boolean {
+  for (let n: Node | null = node; n; ) {
+    if (n.nodeType === Node.ELEMENT_NODE && isExcluded(n as Element)) return true;
+    n = n.parentNode ?? (n instanceof ShadowRoot || n.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? (n as ShadowRoot).host ?? null : null);
+  }
+  return false;
+}
+
+/** node が range にすっかり入っているか */
+function containsNode(range: Range, node: Node): boolean {
+  const r = node.ownerDocument!.createRange();
+  r.selectNode(node);
+  return range.compareBoundaryPoints(Range.START_TO_START, r) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, r) >= 0;
 }
 
 /** 連結文字列上の位置 [start, end) に対応する Range を作る */
@@ -113,8 +158,8 @@ export function rangeOf(extracted: Extracted, start: number, end: number): Range
   const e = findSegment(extracted.segments, end, true);
   if (!s || !e) return null;
   const range = s.node.ownerDocument.createRange();
-  range.setStart(s.node, start - s.start);
-  range.setEnd(e.node, end - e.start);
+  range.setStart(s.node, s.nodeStart + start - s.start);
+  range.setEnd(e.node, e.nodeStart + end - e.start);
   return range;
 }
 

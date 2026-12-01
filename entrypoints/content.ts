@@ -3,6 +3,7 @@ import { extractText, OWN_UI_ATTR, type Extracted, type ExtractOptions } from "@
 import { Highlighter, type HighlightLayer } from "@/src/content/highlight";
 import { SearchSession } from "@/src/content/search-session";
 import { VariantPopup } from "@/src/content/variant-popup";
+import { currentSelectionRange, isUsableRange, watchSelection } from "@/src/content/selection";
 import { analyzeText } from "@/src/core/stats";
 import { graphemes } from "@/src/core/segment";
 import { charTypeOf } from "@/src/core/char-type";
@@ -40,6 +41,9 @@ export default defineContentScript({
     /** 分析したときの URL（# 以降を除く）。同じタブの中での画面の切り替え（SPA）を検知する */
     let analyzedUrl = "";
     let urlChangeNotified = false;
+    /** 選択部分を分析したときの範囲。選択がないときの「再分析」で数え直す（DOM が変わっても位置は追従する） */
+    let scopeRange: Range | null = null;
+    let stopSelectionWatch: (() => void) | null = null;
     const variantPopup = new VariantPopup(searchSession, () => bodyFontFamily);
 
     chrome.runtime.onConnect.addListener((port) => {
@@ -51,7 +55,7 @@ export default defineContentScript({
       const onNavigate = () => {
         if (urlChangeNotified || !isUrlChanged()) return;
         urlChangeNotified = true;
-        send({ type: "pageChanged", urlChanged: true });
+        send({ type: "pageChanged", reason: "url" });
       };
       const navigation = (window as Window & { navigation?: EventTarget }).navigation;
       navigation?.addEventListener("navigatesuccess", onNavigate);
@@ -59,12 +63,20 @@ export default defineContentScript({
 
       const sendError = (e: unknown) => send({ type: "error", message: e instanceof Error ? e.message : String(e) });
 
-      /** 分析して結果を送り、その後の変更を監視する。fresh は抽出し直したばかりのテキスト（自動で数え直すとき） */
-      const analyze = (options: ExtractOptions, fresh?: Extracted) => {
+      /**
+       * 分析して結果を送り、その後の変更を監視する。range は選択部分を分析するときの範囲（ページ全体なら null）。
+       * fresh は抽出し直したばかりのテキスト（自動で数え直すとき）
+       */
+      const analyze = (options: ExtractOptions, range: Range | null, fresh?: Extracted) => {
         classHighlighter.clear(); // 抽出し直すので古い Range は使わない
         const t0 = performance.now();
         variantPopup.detach();
-        extracted = fresh ?? extractText(document, options);
+        extracted = fresh ?? extractText(document, options, range);
+        if (range && !extracted.text) {
+          stopAnalysis();
+          send({ type: "noSelection", reason: "empty" });
+          return;
+        }
         const stats = analyzeText(extracted.text);
         searchSession.reset(extracted, stats.frequency.kanji);
         bodyFontFamily = document.body ? getComputedStyle(document.body).fontFamily : "";
@@ -73,28 +85,54 @@ export default defineContentScript({
         send({
           type: "analysis",
           page: { url: location.href, title: document.title, bodyFontFamily },
+          scope: range ? "selection" : "all",
           stats,
           textNodes: extracted.segments.length,
           elapsedMs: Math.round(performance.now() - t0),
         });
-        watchChanges(options, (changedAt, latest) => {
+        watchChanges(options, range, (changedAt, latest) => {
           // 読み込み直後の変化（同じ画面のまま）は数え直す。サイドパネルはハイライトと検索を付け直す
           if (!isUrlChanged() && isSettling(changedAt)) {
             try {
-              analyze(options, latest);
+              analyze(options, range, latest);
             } catch (e) {
               sendError(e);
             }
-          } else send({ type: "pageChanged", urlChanged: isUrlChanged() });
+          } else send({ type: "pageChanged", reason: isUrlChanged() ? "url" : "content" });
         });
+        stopSelectionWatch?.();
+        stopSelectionWatch = range ? watchSelection(range, () => send({ type: "pageChanged", reason: "selection" })) : null;
+      };
+
+      /** 分析した結果を捨て、ハイライトと監視をやめる */
+      const stopAnalysis = () => {
+        extracted = null;
+        classHighlighter.clear();
+        searchSession.reset(null);
+        variantPopup.detach();
+        observer?.disconnect();
+        observer = null;
+        stopSelectionWatch?.();
+        stopSelectionWatch = null;
       };
 
       port.onMessage.addListener((msg: PanelToContent) => {
         try {
           switch (msg.type) {
-            case "analyze":
-              analyze(msg.options);
+            case "analyze": {
+              let range: Range | null = null;
+              if (msg.scope === "selection") {
+                range = currentSelectionRange() ?? (isUsableRange(scopeRange) ? scopeRange : null);
+                if (!range) {
+                  stopAnalysis();
+                  send({ type: "noSelection", reason: "none" });
+                  break;
+                }
+                scopeRange = range;
+              }
+              analyze(msg.options, range);
               break;
+            }
             case "highlight": {
               if (!extracted || msg.requests.length === 0) {
                 classHighlighter.clear();
@@ -131,6 +169,8 @@ export default defineContentScript({
         variantPopup.detach();
         observer?.disconnect();
         observer = null;
+        stopSelectionWatch?.();
+        stopSelectionWatch = null;
       });
     });
 
@@ -150,9 +190,10 @@ export default defineContentScript({
      * 分析後のページ変更を検知して 1 回だけ onChange を呼ぶ（自動では再分析しない。spec 10 章）。
      * DOM が変わっても、数える文字が変わらなければ呼ばない。読み込み直後のページの JS による
      * 要素の組み替え（Wikipedia の表示設定メニューなど）や、非表示の要素の追加で通知しないため。
+     * range は選択部分を分析したときの範囲で、その中の文字だけを比べる。
      * changedAt は一続きの変更の最初の時刻（performance.now()）、latest は抽出し直したテキスト
      */
-    function watchChanges(options: ExtractOptions, onChange: (changedAt: number, latest: Extracted) => void) {
+    function watchChanges(options: ExtractOptions, range: Range | null, onChange: (changedAt: number, latest: Extracted) => void) {
       observer?.disconnect();
       let timer: ReturnType<typeof setTimeout> | undefined;
       let changedAt: number | null = null;
@@ -168,7 +209,7 @@ export default defineContentScript({
           if (observer !== current) return; // 再分析・切断の後に残ったタイマー
           const at = changedAt!;
           changedAt = null;
-          const latest = extractText(document, options);
+          const latest = extractText(document, options, range);
           if (extracted && latest.text === extracted.text) return; // 監視を続ける
           current.disconnect();
           observer = null;
