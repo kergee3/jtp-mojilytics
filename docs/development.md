@@ -265,7 +265,9 @@ jtp-mojilytics/
 - 掲載情報: `docs/store/listing.md` に説明文・単一用途・権限が必要な理由・データの使用の答えをまとめた。スクリーンショット 5 枚とプロモーション タイルは E2E テストの仕組みで作る（G）。プライバシーポリシーは `PRIVACY.md`
 - GitHub Actions: `.github/workflows/ci.yml`（型チェック・単体テスト・zip の作成、E2E テスト）と `.github/workflows/data-check.yml`（原典データから作り直して `src/data` と比べる。データの生成に関わるファイルを変えたときと手動のときだけ）。lint は ESLint を入れず、TypeScript の型チェック（`npm run compile`）で代える
 - E2E テストは、環境変数で Chromium を指定しなければ Playwright の Chromium 本体（`channel: "chromium"`、新しいヘッドレスモード）を使う。ヘッドレス専用のシェルでは拡張機能を読み込めないため
-- 公開の前に残っていること: GitHub リポジトリの公開（プライバシーポリシー・サポートの URL と `PRIVACY.md` の連絡先は、このリポジトリの `PRIVACY.md` と Issues にした）、デベロッパー アカウントの登録
+- プライバシーポリシー・サポートの URL と `PRIVACY.md` の連絡先は、このリポジトリの `PRIVACY.md` と Issues にした。GitHub リポジトリを公開した
+- 2026年12月1日、版 1.0.0 を Chrome ウェブストアで一般公開した: https://chromewebstore.google.com/detail/mojilytics/epcmppfebmjfkbknhhleepkcfelpglmf
+- 更新するときは、`package.json` の `version` を上げて `npm run zip` で作った zip を、ダッシュボードの「パッケージ」にアップロードし、審査に送る
 
 ## 4. 開発のコツ
 

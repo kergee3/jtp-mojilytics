@@ -1,7 +1,11 @@
 # mojilytics
 Chrome Extension for Kanji analysis and variation characters
 
-Webページ内の文字種・漢字分類（教育漢字・常用漢字・JIS X 0213・Adobe-Japan1 異体字）を分析し、異体字を選んでコピーできる Chrome 拡張機能です（開発中）。
+Webページ内の文字種・漢字分類（教育漢字・常用漢字・JIS X 0213・Adobe-Japan1 異体字）を分析し、異体字を選んでコピーできる Chrome 拡張機能です。
+
+## インストール
+
+[Chrome ウェブストア](https://chromewebstore.google.com/detail/mojilytics/epcmppfebmjfkbknhhleepkcfelpglmf) からインストールできます。
 
 ## ドキュメント
 
