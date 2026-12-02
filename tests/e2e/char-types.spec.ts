@@ -25,6 +25,20 @@ test("除外する要素・非表示・ルビ・拡張機能の UI を数えな�
   expect(await panel.space()).toBe(1);
 });
 
+test("display:contents の要素の中身を数える。中身を描かない要素の中と、表示されない slot の代替は数えない", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("display-contents.html");
+  // 可視 / 直接 / 入子 / 見 / 表 / 題（閉じた details の summary）/ 割（slot に割り当てた light DOM）/ 代（割り当てのない slot の代替）/ 属
+  expect(await panel.count("kanji")).toBe(12);
+  expect(await panel.count("hiragana")).toBe(0);
+  expect(await panel.total()).toBe(12);
+
+  // details を開くと、直下の文字（え）・段落（お）・display:contents の中（か）も数える
+  await target.evaluate(() => ((document.getElementById("details") as HTMLDetailsElement).open = true));
+  await panel.page.getByTestId("analyze").click();
+  await expect.poll(() => panel.count("hiragana")).toBe(3);
+  expect(await panel.total()).toBe(15);
+});
+
 test("open / closed の Shadow DOM とスロットの中身を数える", async ({ openPanel }) => {
   const { panel } = await openPanel("shadow.html");
   // 開く / 閉じる / 影 / 光（スロットに入る light DOM）

@@ -52,6 +52,14 @@ test("選択部分の中でも、非表示・ルビ・script・入力欄は数�
   expect(await panel.count("hiragana")).toBe(7);
 });
 
+test("選択部分が display:contents の要素の中にあっても数える", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("display-contents.html");
+  await select(target, ["vis", 0, 0], ["vis", 0, 2]); // 可視
+  await useSelection(panel);
+  expect(await panel.total()).toBe(2);
+  expect(await panel.count("kanji")).toBe(2);
+});
+
 test("選択部分の検索とハイライトは、その範囲の中だけで、位置も合う", async ({ openPanel }) => {
   const { target, panel } = await openPanel("selection.html");
   await select(target, ["a", 0, 5], ["a", 0, 9]); // 漢字カナ

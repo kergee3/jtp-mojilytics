@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>display: contents</title></head>
+<body>
+<!-- 表示される字は漢字、表示されない字はひらがなにしてある（ひらがなを 1 字でも数えたら誤り） -->
+<div style="display:contents"><p id="vis">可視</p></div>
+<div style="display:contents">直接</div>
+<div style="display:contents"><span style="display:contents"><b>入子</b></span></div>
+<div style="display:none"><div style="display:contents">あ</div></div>
+<div style="display:contents"><p style="display:none">い</p><p>見</p></div>
+<div style="display:contents;visibility:hidden">う<span style="visibility:visible">表</span></div>
+<details id="details"><summary>題</summary>え<p>お</p><div style="display:contents">か</div></details>
+<div hidden="until-found">き<div style="display:contents">く</div></div>
+<div style="content-visibility:hidden">け<span style="display:contents">こ</span></div>
+<div id="assigned"><span>割</span></div>
+<div id="fallback"></div>
+<div hidden style="display:contents">属</div>
+<script>
+  // 割り当てのある slot の代替（さ）は表示されない。割り当てのない slot の代替（代）は表示される
+  document.getElementById("assigned").attachShadow({ mode: "open" }).innerHTML = "<slot>さ</slot>";
+  document.getElementById("fallback").attachShadow({ mode: "open" }).innerHTML = "<slot>代</slot>";
+</script>
+</body>
+</html>

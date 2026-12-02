@@ -45,12 +45,36 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
   let length = 0;
   const visibleCache = new Map<Element, boolean>();
 
-  /** テキストノードの親要素が visibility:hidden でないか */
+  const styleOf = (el: Element) => (el.ownerDocument.defaultView ?? window).getComputedStyle(el);
+
+  /** 要素が自分の中身を描かないか（content-visibility:hidden、hidden="until-found"、閉じた details） */
+  const skipsContents = (el: Element, style: CSSStyleDeclaration = styleOf(el)): boolean =>
+    style.contentVisibility === "hidden" || (el.localName === "details" && !(el as HTMLDetailsElement).open);
+
+  /** display:contents でない、いちばん近い祖先（Shadow DOM の中ならホストまでたどる） */
+  const boxAncestor = (el: Element): Element | null => {
+    let p: Node | null = el.parentNode;
+    while (p) {
+      if (p.nodeType === Node.ELEMENT_NODE) {
+        if (styleOf(p as Element).display !== "contents") return p as Element;
+        p = p.parentNode;
+      } else if (p.nodeType === Node.DOCUMENT_FRAGMENT_NODE && (p as ShadowRoot).host) {
+        // iframe の中の ShadowRoot は別の window のものなので、instanceof ではなく nodeType で判定する
+        p = (p as ShadowRoot).host;
+      } else return null;
+    }
+    return null;
+  };
+
+  /** テキストノードの親要素の下の文字が表示されるか（visibility と、中身を描かない祖先） */
   const isTextVisible = (parent: Element): boolean => {
     if (options.includeHidden) return true;
     let v = visibleCache.get(parent);
     if (v === undefined) {
-      v = (parent.ownerDocument.defaultView ?? window).getComputedStyle(parent).visibility === "visible";
+      const style = styleOf(parent);
+      const box = style.display === "contents" ? boxAncestor(parent) : parent;
+      // 親要素のスタイルは読んだものを使い回す（計算済みスタイルの取得を 1 回で済ませる）
+      v = style.visibility === "visible" && !(box && skipsContents(box, box === parent ? style : undefined));
       visibleCache.set(parent, v);
     }
     return v;
@@ -61,9 +85,15 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
     const name = el.localName;
     if (EXCLUDED.has(name) || el.hasAttribute(OWN_UI_ATTR)) return true;
     if (!options.includeRuby && RUBY_ANNOTATION.has(name)) return true;
-    // display:none（と content-visibility:hidden）の要素は子孫ごと除外する。
+    // display:none の要素と、中身を描かない祖先（content-visibility:hidden、閉じた details）の中の要素は、子孫ごと除外する。
     // visibility:hidden は子孫で visible に戻せるので、ここでは除外せずテキストノードごとに判定する
-    return !options.includeHidden && !el.checkVisibility();
+    if (options.includeHidden || el.checkVisibility()) return false;
+    // display:contents の要素は箱を持たないので checkVisibility() が偽になるが、中身は表示される。
+    // ただし、割り当てのある slot の代替の中身と、中身を描かない要素の直下は表示されない
+    if (styleOf(el).display !== "contents") return true;
+    if (el.localName === "slot" && (el as HTMLSlotElement).assignedNodes().length > 0) return true;
+    const box = boxAncestor(el);
+    return box !== null && skipsContents(box);
   };
 
   /** clip を渡すと、その範囲に入る部分だけを抽出する */
