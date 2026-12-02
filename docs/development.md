@@ -95,7 +95,7 @@ cd C:\chrome-ext\jtp-mojilytics
 python scripts/icons/make-icons.py
 npm run build
 ```
-WXT が `public\icon\<サイズ>.png` を見つけて manifest の `icons` に登録する。作り方（白い角丸の台、小さいサイズで線を太らせる、128px の余白）はスクリプトの先頭に書いてある
+WXT が `public\icon\<サイズ>.png` を見つけて manifest の `icons` に登録する。作り方（薄緑の角丸の台、小さいサイズで線を太らせる、128px の余白）はスクリプトの先頭に書いてある
 
 ### G. Chrome ウェブストアの画像を作り直す（画面を変えたとき）
 スクリーンショット（1280×800、5 枚）と小さいプロモーション タイル（440×280）を `docs\store\` に作り直す。デモ用のページ `tests/fixtures/store-demo.html`（架空の文章）を分析し、左にページ、右にサイドパネルを並べた画像にする。先に D の準備をしておく。字形の表示に Google Fonts を使うので、インターネットへの接続が必要

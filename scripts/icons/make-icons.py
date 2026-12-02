@@ -2,7 +2,7 @@
 # 使い方: python scripts/icons/make-icons.py   （Pillow が必要: pip install pillow）
 #
 # - 白を透明にして余白を切り、正方形にする（輪郭のなめらかさは明るさから不透明度を作って保つ）
-# - 暗いツールバーでも見えるように、白い角丸の台の上に置く
+# - 暗いツールバーでも見えるように、薄緑の角丸の台の上に置く
 # - 16・32・48px は線を太らせて、縮小してもつぶれにくくする
 # - 128px は外側 16px を透明にし、内側 96px に台と絵柄を置く（Chrome ウェブストアのガイドライン）
 
@@ -15,6 +15,8 @@ OUT = HERE.parent.parent / "public" / "icon"
 # サイズごとの (台の大きさ, 絵柄の大きさ, 角の丸み, 線を太らせる量（1024px の元絵での画素数。奇数）)
 SPECS = {16: (16, 14, 3, 41), 32: (32, 27, 6, 21), 48: (48, 40, 9, 11), 128: (96, 80, 18, 5)}
 SUPERSAMPLE = 8
+# 台の色（薄緑）
+PLATE_COLOR = (194, 241, 200, 255)
 
 
 def load_glyph() -> Image.Image:
@@ -38,10 +40,10 @@ def thicken(img: Image.Image, k: int) -> Image.Image:
 
 
 def plate(glyph: Image.Image, size: int, art: int, radius: int, k: int) -> Image.Image:
-    """白い角丸の台（size px）の中央に絵柄（art px）を置く。大きく描いてから縮小してなめらかにする"""
+    """薄緑の角丸の台（size px）の中央に絵柄（art px）を置く。大きく描いてから縮小してなめらかにする"""
     s = SUPERSAMPLE
     big = Image.new("RGBA", (size * s, size * s), (0, 0, 0, 0))
-    ImageDraw.Draw(big).rounded_rectangle([0, 0, size * s - 1, size * s - 1], radius=radius * s, fill=(255, 255, 255, 255))
+    ImageDraw.Draw(big).rounded_rectangle([0, 0, size * s - 1, size * s - 1], radius=radius * s, fill=PLATE_COLOR)
     a = art * s
     big.alpha_composite(thicken(glyph, k).resize((a, a), Image.LANCZOS), ((size * s - a) // 2, (size * s - a) // 2))
     return big.resize((size, size), Image.LANCZOS)
