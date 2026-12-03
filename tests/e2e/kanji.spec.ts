@@ -138,6 +138,30 @@ test("URL をデコードして表示する", async ({ openPanel }) => {
   await expect(panel.page.getByTestId("page-url")).toContainText("basic.html?q=日本");
 });
 
+test("長いページの説明と URL は 1 行に収め、右端を「…」にする。全体はツールチップで見られる", async ({ openPanel, origin }) => {
+  const query = "?q=" + "annotate".repeat(40);
+  const { target, panel } = await openPanel(`basic.html${query}`);
+  const title = "とても長いページの説明。".repeat(20);
+  await target.evaluate((t) => (document.title = t), title);
+  await panel.page.getByTestId("analyze").click();
+  await expect(panel.page.getByTestId("page-title")).toHaveText(title);
+  for (const [id, full] of [
+    ["page-title", title],
+    ["page-url", `${origin}/basic.html${query}`],
+  ] as const) {
+    const el = panel.page.getByTestId(id);
+    await expect(el).toHaveAttribute("title", full);
+    const box = await el.evaluate((e) => {
+      const s = getComputedStyle(e);
+      return { height: e.clientHeight, line: parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.6, clipped: e.scrollWidth > e.clientWidth, ellipsis: s.textOverflow };
+    });
+    // 1 行の高さに収まり、はみ出した部分は「…」で切る
+    expect(box.height).toBeLessThan(box.line * 1.5);
+    expect(box.clipped).toBe(true);
+    expect(box.ellipsis).toBe("ellipsis");
+  }
+});
+
 /** 要素がビューポートの中に見えているか */
 function inViewport(target: Page, id: string) {
   return target.evaluate((i) => {

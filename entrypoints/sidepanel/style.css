@@ -56,7 +56,14 @@ h1 {
 }
 .page-url {
   margin: 2px 0 0;
-  word-break: break-all;
+}
+/* ページの説明と URL は、どのページを分析しているかが分かればよいので 1 行に収め、長ければ右端を「…」にする。
+   全体はツールチップ（title 属性）で見られる */
+.page-title,
+.page-url {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .summary {
   margin: 8px 0 0;

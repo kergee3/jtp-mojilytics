@@ -385,8 +385,11 @@ export function App() {
       {result && settings && (
         <>
           <section class="page-info">
-            <p class="page-title">{result.page.title || "(無題)"}</p>
-            <p class="page-url" data-testid="page-url">
+            {/* 長いときは 1 行に収めて右端を「…」にする。全体はツールチップで見られる */}
+            <p class="page-title" title={result.page.title || undefined} data-testid="page-title">
+              {result.page.title || "(無題)"}
+            </p>
+            <p class="page-url" title={displayUrl(result.page.url)} data-testid="page-url">
               {displayUrl(result.page.url)}
             </p>
             <p class="summary">
