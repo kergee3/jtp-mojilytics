@@ -1,6 +1,6 @@
 {
   "name": "mojilytics",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Chrome extension for Japanese character analysis and Adobe-Japan1 variant selection",
   "private": true,
   "type": "module",
