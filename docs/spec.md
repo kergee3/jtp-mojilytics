@@ -84,6 +84,7 @@ flowchart LR
   - `visibility:hidden`: 子孫で `visible` に戻せるため、テキストノードごとに親要素の計算済みスタイルで判定する（親要素ごとにキャッシュする）
 - 画面外（スクロールしないと見えない部分）のテキストは含める
 - Shadow DOM: open は走査する。closed も `chrome.dom.openOrClosedShadowRoot()` で走査する
+  - ホストの直下のテキストのうち、どの slot にも割り当てられないものは描かれないので数えない（非表示の要素と同じく、「非表示テキストを含める」では数える）。Shadow DOM の中の slot の `assignedNodes()` から割り当てを集めるので、closed でも判定できる（`Text.assignedSlot` は closed では `null` になる）。例: GitHub の `<relative-time>` は、画面の「3 hours ago」を Shadow DOM に描き、子のテキスト「Dec 3, 2026」は描かない（2026-12-03 に修正。それまでは数えていた）
 - iframe: 同一オリジンのものだけ走査する。クロスオリジンの iframe は対象外
 - ルビ（`<rt>`, `<rp>`）: 既定では除外する（設定で含められる）。含めた場合も、`<rp>` の括弧はルビに対応したブラウザでは `display:none` なので数えない
 - `input` / `textarea` の値と `alt` / `title` 属性は対象外
@@ -97,9 +98,9 @@ flowchart LR
 - 例: claude.ai では、折りたたんだ考えの過程の中身が、この方法で隠れていて数えられる（2026-12-02 に確認。回答に書き写したのと同じ IVS の字が、考えの過程の中にもあった）。回答だけを数えるときは、回答を選んで「選択部分」で分析する
 - アイコン用のフォントで描くボタンの文字も、テキストとして書かれていれば数える（claude.ai のボタンでは、検索のヒット一覧の文脈に □ のような字として出た。どの文字コードかは確かめていない）
 - Shadow DOM のホストの light DOM のうち、表示されないもの（2026-12-02 に確認）。中身を描かない要素の判定は DOM 上の祖先をたどり、描画のときの親（割り当て先の slot）をたどらないため
-  - ホストの直下のテキストは、どの slot にも割り当てられず表示されなくても数える（1.1.0 以前から）
   - Shadow DOM の中で slot を `content-visibility:hidden` の要素の中に置いたとき、そこに割り当てた `display:contents` の子の中身を数える（1.1.1 から）。子が `display:contents` でなければ除外する。どの slot にも割り当てられない子は、計算済みスタイルの `display` が空になるので除外する
-  - `assignedSlot` をたどれば open の Shadow DOM では直せるが、closed では `null` になって直せない。どちらもまれなので、そのままにする
+  - `assignedSlot` をたどれば open の Shadow DOM では直せるが、closed では `null` になって直せない。まれなので、そのままにする
+  - ホストの直下のテキストで、どの slot にも割り当てられないものは、1.1.1 までは数えていた。2026-12-03 に、slot の `assignedNodes()` で判定して数えないようにした（3.1）
 
 ### 3.3 内部表現
 抽出結果は次の 2 つで持つ。

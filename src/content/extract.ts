@@ -80,6 +80,25 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
     return v;
   };
 
+  /** Shadow DOM のホストごとの、slot に割り当てられた子ノード */
+  const slottedCache = new Map<Element, ReadonlySet<Node> | null>();
+  /**
+   * テキストノードが描かれるか（Shadow DOM のホストの直下のとき）。Shadow DOM を持つ要素の子は、slot に割り当てられた
+   * ものだけが描かれる。GitHub の <relative-time> は、画面の「3 hours ago」を Shadow DOM の中に描き、子のテキスト
+   * 「Dec 3, 2026」は描かない。要素の子は checkVisibility() で除けるが、テキストノードはここで判定する。
+   * closed の Shadow DOM では Text.assignedSlot が null になるので、slot の assignedNodes() から集める
+   */
+  const isSlotted = (text: Text, parent: Element): boolean => {
+    if (options.includeHidden) return true;
+    let set = slottedCache.get(parent);
+    if (set === undefined) {
+      const shadow = shadowRootOf(parent);
+      set = shadow ? new Set([...shadow.querySelectorAll("slot")].flatMap((s) => s.assignedNodes())) : null;
+      slottedCache.set(parent, set);
+    }
+    return set === null || set.has(text);
+  };
+
   /** 要素を子孫ごと除外するか */
   const isExcluded = (el: Element): boolean => {
     const name = el.localName;
@@ -116,7 +135,7 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
         // 空白だけのテキストノード（HTML のインデントなど）は数えない
         if (!data || !/\S/.test(data)) continue;
         const parent = text.parentElement;
-        if (parent && !isTextVisible(parent)) continue;
+        if (parent && (!isTextVisible(parent) || !isSlotted(text, parent))) continue;
         // 範囲の端のノードは、範囲に入る部分だけ
         const from = clip && text === clip.startContainer ? clip.startOffset : 0;
         const to = clip && text === clip.endContainer ? clip.endOffset : data.length;

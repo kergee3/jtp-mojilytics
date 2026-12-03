@@ -41,10 +41,11 @@ test("display:contents の要素の中身を数える。中身を描かない要
 
 test("open / closed の Shadow DOM とスロットの中身を数える", async ({ openPanel }) => {
   const { panel } = await openPanel("shadow.html");
-  // 開く / 閉じる / 影 / 光（スロットに入る light DOM）
-  expect(await panel.count("kanji")).toBe(4);
+  // 開く / 閉じる / 影 / 光（スロットに入る light DOM）/ 前・後（slot のない Shadow DOM の中）。
+  // slot のないホストの子のテキスト（月・年）は描かれないので数えない（GitHub の <relative-time> の「Dec 3, 2026」）
+  expect(await panel.count("kanji")).toBe(6);
   expect(await panel.count("hiragana")).toBe(3);
-  expect(await panel.total()).toBe(7);
+  expect(await panel.total()).toBe(9);
 });
 
 test("同一オリジンの iframe だけ数える", async ({ openPanel }) => {

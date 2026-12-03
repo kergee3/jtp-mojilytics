@@ -5,9 +5,14 @@
 <div id="open"></div>
 <div id="closed"></div>
 <div id="slotted">光</div>
+<!-- GitHub の <relative-time> と同じ作り: 画面の文字は Shadow DOM の中にあり、slot のないホストの子のテキストは描かれない -->
+<span id="time">月</span>
+<span id="time-closed">年</span>
 <script>
   document.getElementById("open").attachShadow({ mode: "open" }).innerHTML = "<p>開く</p>";
   document.getElementById("closed").attachShadow({ mode: "closed" }).innerHTML = "<p>閉じる</p>";
+  document.getElementById("time").attachShadow({ mode: "open" }).textContent = "前";
+  document.getElementById("time-closed").attachShadow({ mode: "closed" }).textContent = "後";
   document.getElementById("slotted").attachShadow({ mode: "open" }).innerHTML = "<b>影</b><slot></slot>";
 </script>
 </body>
