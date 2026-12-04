@@ -98,7 +98,7 @@ No login needed.
 2. 漢字分類 tab: check 常用外 to highlight those kanji on the page.
 3. 検索 tab: type 葛. Select a hit to see variant glyphs; click one to copy it.
 4. Select page text, then click 選択部分 at the top: only the selection is counted.
-5. Optional all-sites permission: ⚙ > 自動分析 > grant. Used only to re-analyze on tab switch/page load. Not granted by default.
+5. Optional all-sites permission: 設定 > 自動分析 > grant. Used only to re-analyze on tab switch/page load. Not granted by default.
 ```
 
 ## 配布

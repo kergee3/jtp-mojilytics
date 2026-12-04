@@ -63,8 +63,10 @@ export function markdownToHtml(markdown: string, headingOffset = 0): string {
 }
 
 const STYLE = `
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.6; }
-body { margin: 0; }
+/* フォントは body に指定する（Chrome が拡張機能のページの body に差し込む font-family と font-size: 75% より優先させる。サイドパネルの style.css と同じ） */
+:root { color-scheme: light dark; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", "Hiragino Sans", Meiryo, sans-serif; font-size: 14px; line-height: 1.6; color: #1f2328; }
+@media (prefers-color-scheme: dark) { body { color: #e6edf3; } }
 main { max-width: 960px; margin: 0 auto; padding: 16px 24px 48px; }
 h1 { font-size: 20px; }
 h2 { font-size: 17px; margin-top: 32px; border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
