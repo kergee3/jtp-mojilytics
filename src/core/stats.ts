@@ -17,7 +17,7 @@ export type KanjiTier = (typeof KANJI_TIERS)[number];
 export const KANJI_TIER_LABELS: Record<KanjiTier, string> = {
   edu: "教育漢字",
   joyo: "常用漢字（教育漢字以外）",
-  marks: `くり返し記号など（${KANJI_MARKS}）`,
+  marks: `繰返し記号等（${KANJI_MARKS}）`,
   jis12: "JIS 第1・第2水準（常用漢字以外）",
   jis34: "JIS 第3・第4水準（常用漢字以外）",
   outside: "JIS X 0213 外",
@@ -33,7 +33,7 @@ export function kanjiTierOf(info: KanjiInfo): KanjiTier {
 }
 
 /**
- * JIS X 0213 水準別の行（spec 5.4 (b)）。nonKanji は JIS X 0213 に収録されたくり返し記号など、
+ * JIS X 0213 水準別の行（spec 5.4 (b)）。nonKanji は JIS X 0213 に収録された繰返し記号等、
  * 0 は JIS X 0213 にない字
  */
 export const JIS_ROWS = [1, 2, 3, 4, "nonKanji", 0] as const;

@@ -45,7 +45,7 @@ test("漢字分類の表（階層別・JIS 水準別・AJ1 異体字）", async 
   await panel.page.locator('tr[data-kanji-row="outside"]').click();
   await expect(panel.page.getByTestId("char-list")).toContainText("𠮷");
   await expect(panel.page.getByTestId("char-list")).not.toContainText(/[々〻]/);
-  await panel.page.getByRole("button", { name: "非漢字（くり返し記号など）" }).click();
+  await panel.page.getByRole("button", { name: "非漢字（繰返し記号等）" }).click();
   await expect(panel.page.getByTestId("char-list")).toContainText("々");
   await expect(panel.page.getByTestId("char-list")).toContainText("〻");
 });

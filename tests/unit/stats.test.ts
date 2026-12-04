@@ -87,8 +87,8 @@ describe("性能", () => {
   });
 });
 
-describe("くり返し記号など", () => {
-  it("文字種は漢字、階層は「くり返し記号など」、JIS 水準は「非漢字」", () => {
+describe("繰返し記号等", () => {
+  it("文字種は漢字、階層は「繰返し記号等」、JIS 水準は「非漢字」", () => {
     const s = analyzeText("人々〆切〇仝〻𠮷");
     expect(s.byType.kanji).toEqual({ count: 8, unique: 8 });
     expect(s.kanji.tier.marks).toEqual({ count: 5, unique: 5 });

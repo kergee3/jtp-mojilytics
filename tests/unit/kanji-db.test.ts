@@ -20,7 +20,7 @@ describe("kanjiInfo: 教育・常用・JIS", () => {
     ["鷗", 0, false, 3, "jis34"],
     ["﨑", 0, false, 3, "jis34"],
     ["𠮷", 0, false, 0, "outside"],
-    // くり返し記号など: JIS X 0213 の非漢字領域にある字
+    // 繰返し記号等: JIS X 0213 の非漢字領域にある字
     ["々", 0, false, 0, "marks"],
     ["〆", 0, false, 0, "marks"],
     ["〇", 0, false, 0, "marks"],
@@ -79,7 +79,7 @@ describe("dataSummary", () => {
   });
 });
 
-describe("くり返し記号など", () => {
+describe("繰返し記号等", () => {
   it("mark が真になり、JIS 水準別では「非漢字」の行に入る", async () => {
     const { jisRowOf } = await import("@/src/core/stats");
     for (const c of ["々", "〆", "〇", "仝", "〻"]) {

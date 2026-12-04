@@ -9,7 +9,7 @@ export const HIGHLIGHT_CLASS_LABELS: Record<HighlightClassId, string> = {
   edu: "教育漢字",
   joyo: "常用漢字",
   nonJoyo: "常用外",
-  marks: "くり返し記号など",
+  marks: "繰返し記号等",
   jis1: "JIS 第1水準",
   jis2: "JIS 第2水準",
   jis3: "JIS 第3水準",
@@ -47,7 +47,7 @@ export function matchesClass(info: KanjiInfo, req: Pick<HighlightRequest, "id" |
     case "joyo":
       return info.joyo;
     case "nonJoyo":
-      return !info.joyo && !info.mark; // くり返し記号など（々 など）は常用漢字の文章でも使うので含めない
+      return !info.joyo && !info.mark; // 繰返し記号等（々 など）は常用漢字の文章でも使うので含めない
     case "marks":
       return info.mark;
     case "jis1":
@@ -59,7 +59,7 @@ export function matchesClass(info: KanjiInfo, req: Pick<HighlightRequest, "id" |
     case "jis4":
       return info.jis === 4;
     case "jisOutside":
-      return info.jis === 0 && !info.mark; // くり返し記号などは JIS X 0213 に収録されている
+      return info.jis === 0 && !info.mark; // 繰返し記号等は JIS X 0213 に収録されている
     case "aj1":
       return info.aj1 !== "none";
   }
