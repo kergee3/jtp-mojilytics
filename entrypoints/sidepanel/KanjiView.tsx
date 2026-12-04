@@ -152,7 +152,7 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
               {t === "edu" &&
                 gradesOpen &&
                 ([1, 2, 3, 4, 5, 6] as const).map((g) =>
-                  row(`grade${g}`, `第${g}学年`, k.grade[g].count, k.grade[g].unique, groups.grade[g]!, "sub-row"),
+                  row(`grade${g}`, `${g}年`, k.grade[g].count, k.grade[g].unique, groups.grade[g]!, "sub-row"),
                 )}
             </Fragment>
           ))}
@@ -207,10 +207,10 @@ function HighlightControls({
             </label>
             {id === "edu" && (
               <select value={eduGrade} onChange={(e) => onEduGrade(Number(e.currentTarget.value))} aria-label="学年">
-                <option value={0}>全学年</option>
+                <option value={0}>全て</option>
                 {[1, 2, 3, 4, 5, 6].map((g) => (
                   <option key={g} value={g}>
-                    第{g}学年
+                    {g}年
                   </option>
                 ))}
               </select>
