@@ -2,8 +2,6 @@
   /* 文字の大きさの「標準」（settings.ts の PANEL_BASE_ZOOM と同じ値）。設定を読み込む前から標準の大きさで表示する */
   zoom: 1.15;
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  font-size: 14px;
   --border: color-mix(in srgb, currentColor 20%, transparent);
   --muted: color-mix(in srgb, currentColor 60%, transparent);
   --accent: #0072b2;
@@ -23,8 +21,21 @@
     color: #ff8a50;
   }
 }
+/* フォントは body に指定する。Chrome は拡張機能のページの body に
+   font-family: "Segoe UI", Arial, Meiryo, sans-serif; font-size: 75% を差し込むので、:root に書いても body から下に届かない。
+   英数字は OS の UI 用の書体、日本語は Noto Sans JP（なければメイリオ）。大きさ・行の高さ・文字色は GitHub に合わせる
+   （12px を :root の zoom で 115% にして、GitHub の本文と同じ約 14px にする） */
 body {
   margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", "Hiragino Sans", Meiryo, sans-serif;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #1f2328;
+}
+@media (prefers-color-scheme: dark) {
+  body {
+    color: #e6edf3;
+  }
 }
 main {
   padding: 12px;
@@ -211,7 +222,7 @@ header {
 /* 分析する範囲の切り替え（すべて | 選択部分）。選んでいる側は背景を濃くし、太字にする。
    ラジオボタンは見えなくして、キーボード操作と読み上げはそのまま使う */
 /* ヘッダーのボタンと切り替えは、同じフォント・大きさ・行の高さにして、文字のベースラインをそろえる
-   （ボタンの既定のフォントは Chrome のボタン用のもの（Windows では Arial 13.33px）で、パネルの system-ui と違う） */
+   （ボタンの既定のフォントは Chrome のボタン用のもの（Windows では Arial 13.33px）で、パネルの書体と違う） */
 .header-buttons button,
 .scope-switch {
   font-family: inherit;
