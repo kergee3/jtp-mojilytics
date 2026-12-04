@@ -321,24 +321,22 @@ export function App() {
 
   return (
     <main>
-      <header>
-        <h1>mojilytics</h1>
-        <div class="header-buttons">
-          <button onClick={analyze} disabled={state.status === "analyzing"} data-testid="analyze">
-            {state.status === "ready" ? "再分析" : "このタブを分析"}
-          </button>
-          <div class="scope-switch" role="radiogroup" aria-label="分析する範囲">
-            {SCOPES.map(([value, label]) => (
-              <label key={value}>
-                <input type="radio" name="scope" checked={scope === value} onChange={() => changeScope(value)} data-testid={`scope-${value}`} />
-                <span data-label={label}>{label}</span>
-              </label>
-            ))}
-          </div>
-          <button onClick={() => setShowSettings(true)} title="設定" aria-label="設定" data-testid="open-settings">
-            ⚙
-          </button>
+      {/* 拡張機能の名前は Chrome のサイドパネルの見出しに出るので、パネルの中には書かない */}
+      <header class="panel-header">
+        <button onClick={analyze} disabled={state.status === "analyzing"} data-testid="analyze">
+          {state.status === "ready" ? "再分析" : "このタブを分析"}
+        </button>
+        <div class="scope-switch" role="radiogroup" aria-label="分析する範囲">
+          {SCOPES.map(([value, label]) => (
+            <label key={value}>
+              <input type="radio" name="scope" checked={scope === value} onChange={() => changeScope(value)} data-testid={`scope-${value}`} />
+              <span data-label={label}>{label}</span>
+            </label>
+          ))}
         </div>
+        <button class="open-settings" onClick={() => setShowSettings(true)} data-testid="open-settings">
+          設定
+        </button>
       </header>
 
       {state.status === "analyzing" && (

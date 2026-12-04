@@ -45,10 +45,6 @@ header {
   align-items: center;
   justify-content: space-between;
 }
-h1 {
-  font-size: 16px;
-  margin: 0;
-}
 .status {
   white-space: pre-wrap;
 }
@@ -205,17 +201,16 @@ h1 {
   word-break: break-all;
 }
 
-/* ヘッダーのボタン */
-/* 幅が足りないときは、ボタンをまとめてタイトルの下の行に送る（それでも足りなければボタンの間で折り返す） */
+/* ヘッダーのボタン。左に「再分析」と分析する範囲の切り替え、右端に「設定」。
+   幅が足りないときはボタンの間で折り返し、「設定」は右端に置いたままにする */
 header {
   flex-wrap: wrap;
-  gap: 4px 8px;
-}
-.header-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
   gap: 4px;
+}
+.panel-header {
+  justify-content: flex-start;
+}
+.open-settings {
   margin-left: auto;
 }
 
@@ -223,7 +218,7 @@ header {
    ラジオボタンは見えなくして、キーボード操作と読み上げはそのまま使う */
 /* ヘッダーのボタンと切り替えは、同じフォント・大きさ・行の高さにして、文字のベースラインをそろえる
    （ボタンの既定のフォントは Chrome のボタン用のもの（Windows では Arial 13.33px）で、パネルの書体と違う） */
-.header-buttons button,
+.panel-header button,
 .scope-switch {
   font-family: inherit;
   font-size: 13px;
