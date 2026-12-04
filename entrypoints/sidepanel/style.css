@@ -369,7 +369,7 @@ button.link.small {
   border: 1px solid var(--border);
   border-radius: 6px;
   margin: 10px 0;
-  padding: 6px 10px 10px;
+  padding: 6px 6px 10px;
 }
 .highlight-controls legend {
   font-size: 12px;
@@ -382,13 +382,20 @@ button.link.small {
   padding: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2px 8px;
+  gap: 2px 4px;
 }
 .highlight-controls li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+}
+/* 2 列に収めるため、項目の中の余白を既定より詰める */
+.highlight-controls input[type="checkbox"] {
+  margin-left: 0;
+}
+.highlight-controls .swatch {
+  margin-right: 4px;
 }
 /* 学年の選択がある項目（教育漢字）は、狭いときに名前を縦に折り返さず、選択を次の行に送る */
 .highlight-controls li:has(select) label {
