@@ -4,7 +4,7 @@
 
 import type { ExtractOptions } from "@/src/content/extract";
 import type { TextStats } from "@/src/core/stats";
-import type { HighlightRequest } from "@/src/core/highlight-classes";
+import type { HighlightClassId, HighlightRequest } from "@/src/core/highlight-classes";
 import type { SearchOptions } from "@/src/core/search";
 import type { VariantSet } from "@/src/core/variants";
 
@@ -19,8 +19,11 @@ export type AnalysisScope = "all" | "selection";
 export type PanelToContent =
   /** scope が selection のときは、いま選択している範囲を数える。選択がなければ、前回分析した範囲がまだあればそれを数える */
   | { type: "analyze"; options: ExtractOptions; scope: AnalysisScope }
-  /** 漢字分類のハイライトを置き換える。requests が空ならハイライトを消す。seq は応答にそのまま返す（古い応答を捨てるため） */
-  | { type: "highlight"; requests: HighlightRequest[]; seq: number }
+  /**
+   * 漢字分類のハイライトを置き換える。requests が空ならハイライトを消す。seq は応答にそのまま返す（古い応答を捨てるため）。
+   * scrollTo を指定すると、その分類の最初の文字が画面に見えていなければ、そこへスクロールする
+   */
+  | { type: "highlight"; requests: HighlightRequest[]; seq: number; scrollTo?: HighlightClassId }
   /** 検索してヒットをハイライトし、最初のヒットへスクロールする。query が空なら検索のハイライトを消す */
   | { type: "search"; query: string; options: SearchOptions; seq: number }
   /** index 番目のヒットを選び、そこへスクロールする */

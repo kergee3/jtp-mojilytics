@@ -112,6 +112,36 @@ test("常用外の漢字をハイライトし、解除できる。DOM は変更�
   expect(await highlightedTexts(target, "mojilytics-cls-edu")).toBeNull();
 });
 
+test("分類にチェックを入れると、その分類の最初の文字が見えていなければスクロールする", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("highlight-scroll.html");
+  await panel.page.getByTestId("tab-kanji").click();
+  const scrollY = () => target.evaluate(() => window.scrollY);
+
+  // 常用外の最初の文字（3000px 下の 鷗）へスクロールする
+  await panel.page.locator('input[data-highlight-class="nonJoyo"]').check();
+  await expect.poll(scrollY).toBeGreaterThan(1000);
+  await expect(target.locator("#far")).toBeInViewport();
+
+  // チェックを外してもスクロールしない
+  await panel.page.locator('input[data-highlight-class="nonJoyo"]').uncheck();
+  await expect(panel.page.getByTestId("highlight-result")).toHaveCount(0);
+  expect(await scrollY()).toBeGreaterThan(1000);
+
+  // 学年を変えると、その学年の最初の文字へスクロールする
+  await panel.page.locator('input[data-highlight-class="edu"]').check();
+  await expect.poll(scrollY).toBeLessThan(1000);
+  await panel.page.getByLabel("学年").selectOption("2");
+  await expect.poll(scrollY).toBeGreaterThan(1000); // 遠
+  await panel.page.getByLabel("学年").selectOption("1");
+  await expect.poll(scrollY).toBeLessThan(1000); // 一
+
+  // 最初の文字がもう見えていればスクロールしない
+  await target.evaluate(() => window.scrollTo(0, 0));
+  await panel.page.locator('input[data-highlight-class="jis1"]').check();
+  await expect(panel.page.getByTestId("highlight-result")).toBeVisible();
+  expect(await scrollY()).toBe(0);
+});
+
 test("CSP でスタイルを禁止したページでも、通常の文字・Shadow DOM・iframe にハイライトの色が付く", async ({ openPanel }) => {
   const { target, panel } = await openPanel("csp-highlight.html");
   const plain = target.locator("#plain");

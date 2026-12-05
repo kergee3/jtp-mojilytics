@@ -1,5 +1,5 @@
 import { PORT_NAME, type ContentToPanel, type PanelToContent } from "@/src/shared/messages";
-import { extractText, OWN_UI_ATTR, type Extracted, type ExtractOptions } from "@/src/content/extract";
+import { extractText, OWN_UI_ATTR, scrollToOffset, type Extracted, type ExtractOptions } from "@/src/content/extract";
 import { Highlighter, type HighlightLayer } from "@/src/content/highlight";
 import { SearchSession } from "@/src/content/search-session";
 import { VariantPopup } from "@/src/content/variant-popup";
@@ -140,7 +140,10 @@ export default defineContentScript({
                 break;
               }
               const t0 = performance.now();
-              const result = classHighlighter.apply(extracted, classLayers(extracted.text, msg.requests));
+              const layers = classLayers(extracted.text, msg.requests);
+              const result = classHighlighter.apply(extracted, layers);
+              const first = layers[msg.requests.findIndex((r) => r.id === msg.scrollTo)]?.intervals[0];
+              if (first) scrollToOffset(extracted, first[0], { ifHidden: true });
               send({ type: "highlighted", seq: msg.seq, ...result, elapsedMs: Math.round(performance.now() - t0) });
               break;
             }

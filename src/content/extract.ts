@@ -212,6 +212,33 @@ export function rangeOf(extracted: Extracted, start: number, end: number): Range
   return range;
 }
 
+/**
+ * 連結文字列上の位置 pos の文字が画面の中央に来るようにスクロールする。
+ * ifHidden のときは、その文字がもう画面に見えていればスクロールしない
+ */
+export function scrollToOffset(ex: Extracted, pos: number, { ifHidden = false } = {}) {
+  const seg = findSegment(ex.segments, pos, false);
+  if (!seg) return;
+  const el = seg.node.parentElement;
+  if (!el) return;
+  const doc = seg.node.ownerDocument;
+  const win = doc.defaultView;
+  const range = doc.createRange();
+  const offset = seg.nodeStart + pos - seg.start;
+  range.setStart(seg.node, offset);
+  range.setEnd(seg.node, Math.min(offset + 1, seg.node.length));
+  // iframe の中の文字は、iframe 自体が画面外のこともあるので、見えているかを判定せずにスクロールする
+  if (ifHidden && win && !win.frameElement && isInViewport(range.getBoundingClientRect(), win)) return;
+  // スクロールできる親要素（とその外側）を動かしてから、文字の位置で細かく合わせる
+  el.scrollIntoView({ block: "center", inline: "nearest" });
+  const rect = range.getBoundingClientRect();
+  if (win && rect.height > 0) win.scrollBy({ top: rect.top - win.innerHeight / 2 });
+}
+
+function isInViewport(rect: DOMRect, win: Window): boolean {
+  return rect.height > 0 && rect.top >= 0 && rect.left >= 0 && rect.bottom <= win.innerHeight && rect.right <= win.innerWidth;
+}
+
 /** 位置 pos を含むセグメントを二分探索で探す。isEnd のときは pos === end のセグメントも対象にする */
 function findSegment(segments: TextSegment[], pos: number, isEnd: boolean): TextSegment | undefined {
   let lo = 0;

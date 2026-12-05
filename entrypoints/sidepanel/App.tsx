@@ -88,6 +88,8 @@ export function App() {
   const generation = useRef(0);
   /** ハイライトの要求番号。前の要求への応答が後から届いても表示しない */
   const highlightSeq = useRef(0);
+  /** 次のハイライトで、最初の文字へスクロールする分類（チェックを入れた分類・学年を変えた教育漢字） */
+  const highlightScrollTo = useRef<HighlightClassId | undefined>(undefined);
   /** 検索の要求番号。前の検索の結果が後から届いても表示しない */
   const searchSeq = useRef(0);
   /** 次の検索を待たずにすぐ送る（文字のボックスをクリックしたとき） */
@@ -198,10 +200,13 @@ export function App() {
   useEffect(() => {
     if (version === null || !settings || !connection.current) return;
     setHighlightResult(null); // 結果が届くまで、前の結果を表示しない
+    const scrollTo = highlightScrollTo.current;
+    highlightScrollTo.current = undefined;
     connection.current.send({
       type: "highlight",
       seq: ++highlightSeq.current,
       requests: selected.map((id) => ({ id, color: settings.colors[id], ...(id === "edu" ? { grade: eduGrade } : {}) })),
+      ...(scrollTo && selected.includes(scrollTo) ? { scrollTo } : {}),
     });
   }, [version, selected, eduGrade, settings?.colors]);
 
@@ -294,8 +299,14 @@ export function App() {
     document.getElementById(`tab-${id}`)?.focus();
   };
 
-  const toggleClass = (id: HighlightClassId) =>
+  const toggleClass = (id: HighlightClassId) => {
+    if (!selected.includes(id)) highlightScrollTo.current = id;
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : HIGHLIGHT_CLASS_IDS.filter((x) => x === id || s.includes(x))));
+  };
+  const changeEduGrade = (grade: number) => {
+    highlightScrollTo.current = "edu";
+    setEduGrade(grade);
+  };
 
   const changeScope = (next: AnalysisScope) => {
     scopeRef.current = next;
@@ -440,7 +451,7 @@ export function App() {
                 grandTotal={grandTotal}
                 highlight={{ selected, eduGrade, colors: settings.colors, result: highlightResult }}
                 onToggleClass={toggleClass}
-                onEduGrade={setEduGrade}
+                onEduGrade={changeEduGrade}
                 onClearHighlight={() => setSelected([])}
               />
             )}

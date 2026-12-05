@@ -7,7 +7,7 @@ import { charTypeOf } from "@/src/core/char-type";
 import { kanjiInfo, type Aj1Role } from "@/src/core/kanji-db";
 import { variantSetOf, type VariantSet } from "@/src/core/variants";
 import { MAX_LISTED_HITS, type ContentToPanel } from "@/src/shared/messages";
-import { rangeOf, type Extracted, type TextSegment } from "./extract";
+import { rangeOf, scrollToOffset, type Extracted, type TextSegment } from "./extract";
 import { Highlighter } from "./highlight";
 
 /** 検索のハイライトは分類のハイライト（priority 1〜9）より上に出す */
@@ -225,21 +225,4 @@ function containsPoint(range: Range, x: number, y: number): boolean {
     if (x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1) return true;
   }
   return false;
-}
-
-/** 連結文字列上の位置 pos の文字が画面の中央に来るようにスクロールする */
-function scrollToOffset(ex: Extracted, pos: number) {
-  const seg = ex.segments.find((s) => pos >= s.start && pos < s.end);
-  if (!seg) return;
-  const el = seg.node.parentElement;
-  if (!el) return;
-  // スクロールできる親要素（とその外側）を動かしてから、文字の位置で細かく合わせる
-  el.scrollIntoView({ block: "center", inline: "nearest" });
-  const range = seg.node.ownerDocument.createRange();
-  const offset = seg.nodeStart + pos - seg.start;
-  range.setStart(seg.node, offset);
-  range.setEnd(seg.node, Math.min(offset + 1, seg.node.length));
-  const rect = range.getBoundingClientRect();
-  const win = seg.node.ownerDocument.defaultView;
-  if (win && rect.height > 0) win.scrollBy({ top: rect.top - win.innerHeight / 2 });
 }
