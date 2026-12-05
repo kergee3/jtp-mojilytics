@@ -109,7 +109,7 @@ describe("ハイライトの分類: 教育外", () => {
     const { matchesClass } = await import("@/src/core/highlight-classes");
     expect(matchesClass(kanjiInfo("一"), { id: "nonEdu" })).toBe(false); // 1年
     expect(matchesClass(kanjiInfo("区"), { id: "nonEdu" })).toBe(false); // 3年
-    expect(matchesClass(kanjiInfo("飾"), { id: "nonEdu" })).toBe(true); // 常用漢字（教育漢字以外）
+    expect(matchesClass(kanjiInfo("飾"), { id: "nonEdu" })).toBe(true); // 常用漢字（教育外）
     expect(matchesClass(kanjiInfo("鷗"), { id: "nonEdu" })).toBe(true); // 常用外
     expect(matchesClass(kanjiInfo("𠮷"), { id: "nonEdu" })).toBe(true); // JIS X 0213 外
   });

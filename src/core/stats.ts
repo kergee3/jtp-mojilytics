@@ -16,10 +16,10 @@ export type KanjiTier = (typeof KANJI_TIERS)[number];
 
 export const KANJI_TIER_LABELS: Record<KanjiTier, string> = {
   edu: "教育漢字",
-  joyo: "常用漢字（教育漢字以外）",
+  joyo: "常用漢字（教育外）",
   marks: `繰返し記号等（${KANJI_MARKS}）`,
-  jis12: "JIS 第1・第2水準（常用漢字以外）",
-  jis34: "JIS 第3・第4水準（常用漢字以外）",
+  jis12: "JIS 第1・第2水準（常用外）",
+  jis34: "JIS 第3・第4水準（常用外）",
   outside: "JIS X 0213 外",
 };
 
