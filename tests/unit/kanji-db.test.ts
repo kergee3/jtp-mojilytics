@@ -91,15 +91,44 @@ describe("繰返し記号等", () => {
     expect(jisRowOf(kanjiInfo("鷗"))).toBe(3);
   });
 
-  it("常用外・JIS X 0213 外のハイライトには含めず、専用の分類で選べる", async () => {
+  it("教育外・常用外・JIS X 0213 外のハイライトには含めない", async () => {
     const { matchesClass } = await import("@/src/core/highlight-classes");
     for (const c of ["々", "〻"]) {
       const info = kanjiInfo(c);
+      expect(matchesClass(info, { id: "nonEdu" }), c).toBe(false);
+      expect(matchesClass(info, { id: "nonEdu", grade: 3 }), c).toBe(false);
       expect(matchesClass(info, { id: "nonJoyo" }), c).toBe(false);
       expect(matchesClass(info, { id: "jisOutside" }), c).toBe(false);
-      expect(matchesClass(info, { id: "marks" }), c).toBe(true);
     }
     expect(matchesClass(kanjiInfo("鷗"), { id: "nonJoyo" })).toBe(true);
-    expect(matchesClass(kanjiInfo("鷗"), { id: "marks" })).toBe(false);
+  });
+});
+
+describe("ハイライトの分類: 教育外", () => {
+  it("学年を指定しなければ、教育漢字でない漢字すべて（常用外の字も含む）", async () => {
+    const { matchesClass } = await import("@/src/core/highlight-classes");
+    expect(matchesClass(kanjiInfo("一"), { id: "nonEdu" })).toBe(false); // 1年
+    expect(matchesClass(kanjiInfo("区"), { id: "nonEdu" })).toBe(false); // 3年
+    expect(matchesClass(kanjiInfo("飾"), { id: "nonEdu" })).toBe(true); // 常用漢字（教育漢字以外）
+    expect(matchesClass(kanjiInfo("鷗"), { id: "nonEdu" })).toBe(true); // 常用外
+    expect(matchesClass(kanjiInfo("𠮷"), { id: "nonEdu" })).toBe(true); // JIS X 0213 外
+  });
+
+  it("学年を指定すると、その学年までに習わない漢字", async () => {
+    const { matchesClass } = await import("@/src/core/highlight-classes");
+    expect(matchesClass(kanjiInfo("一"), { id: "nonEdu", grade: 2 })).toBe(false); // 1年
+    expect(matchesClass(kanjiInfo("遠"), { id: "nonEdu", grade: 2 })).toBe(false); // 2年
+    expect(matchesClass(kanjiInfo("区"), { id: "nonEdu", grade: 2 })).toBe(true); // 3年
+    expect(matchesClass(kanjiInfo("飾"), { id: "nonEdu", grade: 2 })).toBe(true);
+    expect(matchesClass(kanjiInfo("区"), { id: "nonEdu", grade: 3 })).toBe(false);
+  });
+
+  it("重なったときは範囲の狭い分類を優先する（常用外は教育外より優先）", async () => {
+    const { highlightPriority, HIGHLIGHT_CLASS_IDS } = await import("@/src/core/highlight-classes");
+    expect(highlightPriority("edu")).toBeGreaterThan(highlightPriority("joyo"));
+    expect(highlightPriority("nonJoyo")).toBeGreaterThan(highlightPriority("nonEdu"));
+    const priorities = HIGHLIGHT_CLASS_IDS.map(highlightPriority);
+    expect(new Set(priorities).size).toBe(HIGHLIGHT_CLASS_IDS.length);
+    expect(Math.min(...priorities)).toBeGreaterThanOrEqual(1);
   });
 });

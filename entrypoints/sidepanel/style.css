@@ -417,7 +417,7 @@ button.link.small {
 .highlight-controls .swatch {
   margin-right: 4px;
 }
-/* 学年の選択がある項目（教育漢字）は、狭いときに名前を縦に折り返さず、選択を次の行に送る */
+/* 学年の選択がある項目（教育漢字・教育外）は、狭いときに名前を縦に折り返さず、選択を次の行に送る */
 .highlight-controls li:has(select) label {
   flex-shrink: 0;
 }

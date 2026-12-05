@@ -1,6 +1,6 @@
 // 設定（spec 9 章）。chrome.storage.sync に保存する。
 
-import { DEFAULT_HIGHLIGHT_COLORS, type HighlightClassId } from "@/src/core/highlight-classes";
+import { DEFAULT_HIGHLIGHT_COLORS, HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight-classes";
 import { detectGlyphStyle, type GlyphStyle } from "@/src/core/font-style";
 
 export interface Settings {
@@ -54,8 +54,18 @@ export async function loadSettings(): Promise<Settings> {
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
-    colors: { ...DEFAULT_SETTINGS.colors, ...stored?.colors },
+    colors: loadColors(stored?.colors),
   };
+}
+
+/** 保存した色のうち、今ある分類の色だけを使う（なくなった分類の色は捨てる） */
+function loadColors(stored: Partial<Record<string, string>> | undefined): Record<HighlightClassId, string> {
+  const colors = { ...DEFAULT_SETTINGS.colors };
+  for (const id of HIGHLIGHT_CLASS_IDS) {
+    const c = stored?.[id];
+    if (typeof c === "string") colors[id] = c;
+  }
+  return colors;
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {

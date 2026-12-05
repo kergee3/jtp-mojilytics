@@ -4,7 +4,7 @@ import { Fragment } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import { JIS_ROWS, jisRowOf, KANJI_TIERS, KANJI_TIER_LABELS, kanjiTierOf, percent, type JisRow, type KanjiTier, type TextStats } from "@/src/core/stats";
 import { kanjiInfo, type Aj1Role } from "@/src/core/kanji-db";
-import { HIGHLIGHT_CLASS_IDS, HIGHLIGHT_CLASS_LABELS, type HighlightClassId } from "@/src/core/highlight-classes";
+import { HIGHLIGHT_CLASS_IDS, HIGHLIGHT_CLASS_LABELS, type GradedClassId, type HighlightClassId } from "@/src/core/highlight-classes";
 import { CharList } from "./CharList";
 import { fmt, RowToggle } from "./CharTypeView";
 
@@ -40,7 +40,8 @@ function groupKanji(frequency: Items) {
 
 export interface HighlightState {
   selected: HighlightClassId[];
-  eduGrade: number;
+  /** 学年を選べる分類の学年（0 = 全て） */
+  grades: Record<GradedClassId, number>;
   colors: Record<HighlightClassId, string>;
   result: { ranges: number; truncated: boolean; elapsedMs: number } | null;
 }
@@ -51,11 +52,11 @@ interface Props {
   grandTotal: number;
   highlight: HighlightState;
   onToggleClass: (id: HighlightClassId) => void;
-  onEduGrade: (grade: number) => void;
+  onGrade: (id: GradedClassId, grade: number) => void;
   onClearHighlight: () => void;
 }
 
-export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGrade, onClearHighlight }: Props) {
+export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onGrade, onClearHighlight }: Props) {
   const groups = useMemo(() => groupKanji(stats.frequency.kanji), [stats]);
   const [open, setOpen] = useState<string | null>(null);
   const [gradesOpen, setGradesOpen] = useState(false);
@@ -120,7 +121,7 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
         <span class="sub">（種類数 {fmt(k.unique)}・全体の {percent(k.total, grandTotal).toFixed(1)}%）</span>
       </p>
 
-      <HighlightControls highlight={highlight} onToggleClass={onToggleClass} onEduGrade={onEduGrade} onClear={onClearHighlight} />
+      <HighlightControls highlight={highlight} onToggleClass={onToggleClass} onGrade={onGrade} onClear={onClearHighlight} />
 
       <Section title="階層別">
       <div class="table-scroll">
@@ -198,18 +199,35 @@ function Section({ title, children }: { title: string; children: preact.Componen
   );
 }
 
+/**
+ * 学年の選択肢。教育漢字は「その学年の字」、教育外は「その学年までに習わない字」。
+ * 教育外の「6年まで」は「全て」と同じなので出さない
+ */
+const GRADE_SELECTS: Record<GradedClassId, { label: string; title: string; options: [number, string][] }> = {
+  edu: {
+    label: "教育漢字の学年",
+    title: "その学年で習う教育漢字",
+    options: [[0, "全て"], ...[1, 2, 3, 4, 5, 6].map((g): [number, string] => [g, `${g}年`])],
+  },
+  nonEdu: {
+    label: "教育外の学年",
+    title: "その学年までに習わない漢字（「全て」は教育漢字でない漢字すべて）",
+    options: [[0, "全て"], ...[1, 2, 3, 4, 5].map((g): [number, string] => [g, `${g}年まで`])],
+  },
+};
+
 function HighlightControls({
   highlight,
   onToggleClass,
-  onEduGrade,
+  onGrade,
   onClear,
 }: {
   highlight: HighlightState;
   onToggleClass: (id: HighlightClassId) => void;
-  onEduGrade: (grade: number) => void;
+  onGrade: (id: GradedClassId, grade: number) => void;
   onClear: () => void;
 }) {
-  const { selected, eduGrade, colors, result } = highlight;
+  const { selected, grades, colors, result } = highlight;
   return (
     <fieldset class="highlight-controls">
       <legend>ページ上でハイライト</legend>
@@ -221,12 +239,16 @@ function HighlightControls({
               <span class="swatch" aria-hidden="true" style={{ background: colors[id] }} />
               {HIGHLIGHT_CLASS_LABELS[id]}
             </label>
-            {id === "edu" && (
-              <select value={eduGrade} onChange={(e) => onEduGrade(Number(e.currentTarget.value))} aria-label="学年">
-                <option value={0}>全て</option>
-                {[1, 2, 3, 4, 5, 6].map((g) => (
+            {(id === "edu" || id === "nonEdu") && (
+              <select
+                value={grades[id]}
+                onChange={(e) => onGrade(id, Number(e.currentTarget.value))}
+                aria-label={GRADE_SELECTS[id].label}
+                title={GRADE_SELECTS[id].title}
+              >
+                {GRADE_SELECTS[id].options.map(([g, text]) => (
                   <option key={g} value={g}>
-                    {g}年
+                    {text}
                   </option>
                 ))}
               </select>
@@ -245,7 +267,7 @@ function HighlightControls({
           </span>
         )}
       </div>
-      {selected.length > 1 && <p class="note">分類が重なる文字は、一覧の上にある分類の色で表示します。</p>}
+      {selected.length > 1 && <p class="note">分類が重なる文字は、範囲の狭い分類の色で表示します。</p>}
     </fieldset>
   );
 }

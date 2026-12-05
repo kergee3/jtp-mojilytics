@@ -8,7 +8,7 @@ import { analyzeText } from "@/src/core/stats";
 import { graphemes } from "@/src/core/segment";
 import { charTypeOf } from "@/src/core/char-type";
 import { kanjiInfo, type KanjiInfo } from "@/src/core/kanji-db";
-import { highlightName, matchesClass, type HighlightRequest } from "@/src/core/highlight-classes";
+import { highlightName, highlightPriority, matchesClass, type HighlightRequest } from "@/src/core/highlight-classes";
 
 declare global {
   interface Window {
@@ -232,10 +232,10 @@ function urlKey(): string {
 
 /** 漢字分類ごとに、当てはまる文字の範囲を集める。連続する文字は 1 つの範囲にまとめる */
 function classLayers(text: string, requests: HighlightRequest[]): HighlightLayer[] {
-  const layers: HighlightLayer[] = requests.map((r, i) => ({
+  const layers: HighlightLayer[] = requests.map((r) => ({
     name: highlightName(r.id),
     color: r.color,
-    priority: requests.length - i, // 一覧の上にある分類を優先する
+    priority: highlightPriority(r.id), // 範囲の狭い分類を優先する
     intervals: [],
   }));
   const infoCache = new Map<string, KanjiInfo | null>();

@@ -95,16 +95,19 @@ test("常用外の漢字をハイライトし、解除できる。DOM は変更�
   // 鷗𠮷 は連続しているので 1 つの範囲。々〻 は常用外に含めない
   await expect(panel.page.getByTestId("highlight-result")).toContainText("1 箇所");
   expect(await highlightedTexts(target, NON_JOYO)).toEqual(["鷗𠮷"]);
-  await panel.page.locator('input[data-highlight-class="marks"]').check();
-  await expect.poll(() => highlightedTexts(target, "mojilytics-cls-marks")).toEqual(["々〻"]);
-  await panel.page.locator('input[data-highlight-class="marks"]').uncheck();
+  // 教育外は常用外の字も含み、々〻 は含めない。学年を指定すると、その学年より後に習う字も含める
+  await panel.page.locator('input[data-highlight-class="nonEdu"]').check();
+  await expect.poll(() => highlightedTexts(target, "mojilytics-cls-nonEdu")).toEqual(["飾鷗𠮷葛\u{E0100}"]);
+  await panel.page.getByLabel("教育外の学年").selectOption("2");
+  await expect.poll(() => highlightedTexts(target, "mojilytics-cls-nonEdu")).toEqual(["区飾鷗𠮷葛\u{E0100}"]);
+  await panel.page.locator('input[data-highlight-class="nonEdu"]').uncheck();
   await panel.page.locator('input[data-highlight-class="jisOutside"]').check();
   await expect.poll(() => highlightedTexts(target, "mojilytics-cls-jisOutside")).toEqual(["𠮷"]);
   expect(await target.evaluate(() => document.body.innerHTML)).toBe(before);
 
   // 学年を指定した教育漢字
   await panel.page.locator('input[data-highlight-class="edu"]').check();
-  await panel.page.getByLabel("学年").selectOption("3");
+  await panel.page.getByLabel("教育漢字の学年").selectOption("3");
   await expect.poll(() => highlightedTexts(target, "mojilytics-cls-edu")).toEqual(["区"]);
 
   await panel.page.getByRole("button", { name: "ハイライト解除" }).click();
@@ -130,9 +133,9 @@ test("分類にチェックを入れると、その分類の最初の文字が�
   // 学年を変えると、その学年の最初の文字へスクロールする
   await panel.page.locator('input[data-highlight-class="edu"]').check();
   await expect.poll(scrollY).toBeLessThan(1000);
-  await panel.page.getByLabel("学年").selectOption("2");
+  await panel.page.getByLabel("教育漢字の学年").selectOption("2");
   await expect.poll(scrollY).toBeGreaterThan(1000); // 遠
-  await panel.page.getByLabel("学年").selectOption("1");
+  await panel.page.getByLabel("教育漢字の学年").selectOption("1");
   await expect.poll(scrollY).toBeLessThan(1000); // 一
 
   // 最初の文字がもう見えていればスクロールしない

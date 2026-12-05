@@ -10,7 +10,7 @@ import { MAX_LISTED_HITS, type ContentToPanel } from "@/src/shared/messages";
 import { rangeOf, scrollToOffset, type Extracted, type TextSegment } from "./extract";
 import { Highlighter } from "./highlight";
 
-/** 検索のハイライトは分類のハイライト（priority 1〜9）より上に出す */
+/** 検索のハイライトは分類のハイライト（priority 1〜10）より上に出す */
 const HIT_LAYER = { name: "mojilytics-search", priority: 100, color: "", css: "background-color: #ffe066; color: #000;" };
 const CURRENT_LAYER = { name: "mojilytics-search-current", priority: 101, color: "", css: "background-color: #ff9632; color: #000;" };
 /**

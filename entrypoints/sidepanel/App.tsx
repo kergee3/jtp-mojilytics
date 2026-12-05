@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { AnalysisResult, AnalysisScope, BackgroundToPanel, ContentToPanel, PageChangeReason, PanelToContent } from "@/src/shared/messages";
 import { GLYPH_FONT_FAMILY } from "@/src/core/font-style";
-import { HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight-classes";
+import { HIGHLIGHT_CLASS_IDS, type GradedClassId, type HighlightClassId } from "@/src/core/highlight-classes";
 import { DEFAULT_SEARCH_OPTIONS, EXACT_SEARCH_OPTIONS, type SearchOptions } from "@/src/core/search";
 import { loadSettings, panelZoom, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
 import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
@@ -72,7 +72,8 @@ export function App() {
   const [scope, setScope] = useState<AnalysisScope>("all");
   const scopeRef = useRef<AnalysisScope>("all");
   const [selected, setSelected] = useState<HighlightClassId[]>([]);
-  const [eduGrade, setEduGrade] = useState(0);
+  /** 学年を選べる分類の学年（0 = 全て） */
+  const [grades, setGrades] = useState<Record<GradedClassId, number>>({ edu: 0, nonEdu: 0 });
   const [highlightResult, setHighlightResult] = useState<HighlightState["result"]>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOptions, setSearchOptions] = useState<SearchOptions>(DEFAULT_SEARCH_OPTIONS);
@@ -205,10 +206,10 @@ export function App() {
     connection.current.send({
       type: "highlight",
       seq: ++highlightSeq.current,
-      requests: selected.map((id) => ({ id, color: settings.colors[id], ...(id === "edu" ? { grade: eduGrade } : {}) })),
+      requests: selected.map((id) => ({ id, color: settings.colors[id], ...(id in grades ? { grade: grades[id as GradedClassId] } : {}) })),
       ...(scrollTo && selected.includes(scrollTo) ? { scrollTo } : {}),
     });
-  }, [version, selected, eduGrade, settings?.colors]);
+  }, [version, selected, grades, settings?.colors]);
 
   // 分析が終わったとき・検索語やオプションが変わったときに検索する（入力中は待つ）。
   // 日本の異体字の同一視は、検索タブではなく設定で指定する
@@ -303,9 +304,9 @@ export function App() {
     if (!selected.includes(id)) highlightScrollTo.current = id;
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : HIGHLIGHT_CLASS_IDS.filter((x) => x === id || s.includes(x))));
   };
-  const changeEduGrade = (grade: number) => {
-    highlightScrollTo.current = "edu";
-    setEduGrade(grade);
+  const changeGrade = (id: GradedClassId, grade: number) => {
+    highlightScrollTo.current = id;
+    setGrades((g) => ({ ...g, [id]: grade }));
   };
 
   const changeScope = (next: AnalysisScope) => {
@@ -449,9 +450,9 @@ export function App() {
               <KanjiView
                 stats={result.stats}
                 grandTotal={grandTotal}
-                highlight={{ selected, eduGrade, colors: settings.colors, result: highlightResult }}
+                highlight={{ selected, grades, colors: settings.colors, result: highlightResult }}
                 onToggleClass={toggleClass}
-                onEduGrade={changeEduGrade}
+                onGrade={changeGrade}
                 onClearHighlight={() => setSelected([])}
               />
             )}
