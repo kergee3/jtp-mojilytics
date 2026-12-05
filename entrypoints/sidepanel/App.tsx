@@ -302,12 +302,16 @@ export function App() {
     document.getElementById(`tab-${id}`)?.focus();
   };
 
+  // 分類や学年を変えたら、前の結果をすぐ消す（ハイライトを付け直す effect は描画の後に動くので、
+  // そこで消すと、新しいチェックと前の結果（たとえば何も選んでいないときの「0 箇所」）が一瞬並んで表示される）
   const toggleClass = (id: HighlightClassId) => {
     if (!selected.includes(id)) highlightScrollTo.current = id;
+    setHighlightResult(null);
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : HIGHLIGHT_CLASS_IDS.filter((x) => x === id || s.includes(x))));
   };
   const changeGrade = (id: GradedClassId, grade: number) => {
     highlightScrollTo.current = id;
+    setHighlightResult(null);
     setGrades((g) => ({ ...g, [id]: grade }));
   };
 
@@ -471,7 +475,10 @@ export function App() {
                 highlight={{ selected, grades, colors: settings.colors, result: highlightResult }}
                 onToggleClass={toggleClass}
                 onGrade={changeGrade}
-                onClearHighlight={() => setSelected([])}
+                onClearHighlight={() => {
+                  setHighlightResult(null);
+                  setSelected([]);
+                }}
               />
             )}
             </CharPickContext.Provider>
