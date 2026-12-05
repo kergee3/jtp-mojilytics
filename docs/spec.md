@@ -100,7 +100,7 @@ flowchart LR
 - Shadow DOM のホストの light DOM のうち、表示されないもの（2026-12-02 に確認）。中身を描かない要素の判定は DOM 上の祖先をたどり、描画のときの親（割り当て先の slot）をたどらないため
   - Shadow DOM の中で slot を `content-visibility:hidden` の要素の中に置いたとき、そこに割り当てた `display:contents` の子の中身を数える（1.1.1 から）。子が `display:contents` でなければ除外する。どの slot にも割り当てられない子は、計算済みスタイルの `display` が空になるので除外する
   - `assignedSlot` をたどれば open の Shadow DOM では直せるが、closed では `null` になって直せない。まれなので、そのままにする
-  - ホストの直下のテキストで、どの slot にも割り当てられないものは、1.1.1 までは数えていた。1.1.2 から、slot の `assignedNodes()` で判定して数えない（3.1）
+  - ホストの直下のテキストで、どの slot にも割り当てられないものは、1.1.1 までは数えていた。1.2.0 から、slot の `assignedNodes()` で判定して数えない（3.1）
 
 ### 3.3 内部表現
 抽出結果は次の 2 つで持つ。

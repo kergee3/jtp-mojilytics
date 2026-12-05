@@ -69,12 +69,14 @@ test("ストアの画像", async ({ openPanel, context }) => {
     await p.close();
   }
 
-  // 2. 漢字の分類を、ページ上で色分け
+  // 2. 漢字の分類を、ページ上で色分け。常用外（朱）と、教育外のうち常用漢字の字（青緑）。
+  //    常用外は教育外に含まれ、範囲の狭い常用外の色が優先されるので、2 色に分かれる
   {
     const { target, panel } = await openPanel("store-demo.html");
     const p = panel.page;
     await p.getByTestId("tab-kanji").click();
-    for (const id of ["nonJoyo", "jis3", "jisOutside"]) await p.locator(`input[data-highlight-class="${id}"]`).check();
+    for (const id of ["nonEdu", "nonJoyo"]) await p.locator(`input[data-highlight-class="${id}"]`).check();
+    await target.evaluate(() => scrollTo(0, 0)); // チェックで最初の文字へスクロールすることがあるので、ページの先頭に戻す
     await expect(p.getByTestId("highlight-result")).toContainText("箇所");
     await compose(target, p, "screenshot-2-kanji-classes.png");
     await target.close();
