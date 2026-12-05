@@ -362,8 +362,28 @@ button.link.small {
 }
 
 /* 漢字分類 */
-.kanji h2 {
+/* 折りたためる節。見出し全体をクリックで開閉する */
+.kanji-section > summary {
+  display: flex;
+  align-items: baseline;
+  list-style: none;
+  cursor: pointer;
   margin-top: 18px;
+}
+.kanji-section > summary::-webkit-details-marker {
+  display: none;
+}
+.kanji-section > summary h2 {
+  margin: 0;
+}
+.kanji-section > summary .caret::before {
+  content: "▸";
+}
+.kanji-section[open] > summary .caret::before {
+  content: "▾";
+}
+.kanji-section[open] > summary {
+  margin-bottom: 0.83em;
 }
 .highlight-controls {
   border: 1px solid var(--border);

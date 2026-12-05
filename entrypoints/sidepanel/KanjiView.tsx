@@ -122,7 +122,7 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
 
       <HighlightControls highlight={highlight} onToggleClass={onToggleClass} onEduGrade={onEduGrade} onClear={onClearHighlight} />
 
-      <h2>階層別</h2>
+      <Section title="階層別">
       <div class="table-scroll">
       <table class="stats-table">
         {head("分類")}
@@ -159,16 +159,18 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
         </tbody>
       </table>
       </div>
+      </Section>
 
-      <h2>JIS X 0213 水準別</h2>
+      <Section title="JIS X 0213 水準別">
       <div class="table-scroll">
       <table class="stats-table">
         {head("水準")}
         <tbody>{JIS_ROWS.map((l) => row(jisRowKey(l), JIS_LABELS[l], k.jis[l].count, k.jis[l].unique, groups.jis[l]))}</tbody>
       </table>
       </div>
+      </Section>
 
-      <h2>Adobe-Japan1 異体字</h2>
+      <Section title="Adobe-Japan1 異体字">
       <div class="table-scroll">
       <table class="stats-table">
         {head("出現のしかた")}
@@ -177,8 +179,22 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onEduGr
         </tbody>
       </table>
       </div>
+      </Section>
       <p class="note">行をクリックすると、その分類の漢字を出現回数の多い順に表示します。</p>
     </section>
+  );
+}
+
+/** 見出しをクリックすると折りたためる節。既定は開いた状態 */
+function Section({ title, children }: { title: string; children: preact.ComponentChildren }) {
+  return (
+    <details class="kanji-section" open>
+      <summary>
+        <span class="caret" aria-hidden="true" />
+        <h2>{title}</h2>
+      </summary>
+      {children}
+    </details>
   );
 }
 

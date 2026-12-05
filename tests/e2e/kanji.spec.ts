@@ -50,6 +50,19 @@ test("漢字分類の表（階層別・JIS 水準別・AJ1 異体字）", async 
   await expect(panel.page.getByTestId("char-list")).toContainText("〻");
 });
 
+test("漢字分類の表は見出しをクリックすると折りたためる。既定は開いた状態", async ({ openPanel }) => {
+  const { panel } = await openPanel("kanji.html");
+  await panel.page.getByTestId("tab-kanji").click();
+  const jis1 = panel.page.locator('tr[data-kanji-row="jis1"]');
+  const edu = panel.page.locator('tr[data-kanji-row="edu"]');
+  await expect(jis1).toBeVisible();
+  await panel.page.getByText("JIS X 0213 水準別").click();
+  await expect(jis1).toBeHidden();
+  await expect(edu).toBeVisible(); // ほかの節は開いたまま
+  await panel.page.getByText("JIS X 0213 水準別").click();
+  await expect(jis1).toBeVisible();
+});
+
 test("文字の一覧を選んでコピーすると、1 行に「文字 回数」が並ぶ", async ({ openPanel }) => {
   const { panel } = await openPanel("kanji.html");
   await panel.page.getByTestId("tab-kanji").click();
