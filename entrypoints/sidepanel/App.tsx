@@ -81,6 +81,8 @@ export function App() {
   const [currentHit, setCurrentHit] = useState(-1);
   /** 文字の一覧のボックスから検索した（その字だけに完全一致で検索する。検索語かオプションを変えると通常の検索に戻る） */
   const [exactSearch, setExactSearch] = useState(false);
+  /** 「再分析」ボタンで増やす。タブの中身を作り直し、行の開閉などの表示の状態も初めに戻す */
+  const [resetCount, setResetCount] = useState(0);
 
   const connection = useRef<{ send: (msg: PanelToContent) => void; close: () => void } | null>(null);
   const settingsRef = useRef<Settings | null>(null);
@@ -309,6 +311,22 @@ export function App() {
     setGrades((g) => ({ ...g, [id]: grade }));
   };
 
+  /**
+   * 「再分析」ボタン: 分類のハイライト・学年・検索（検索語・オプション・一覧から選んだ字）と、
+   * 表の行の開閉などの表示の状態を初めに戻してから分析し直す。表示中のタブと分析する範囲はそのまま
+   */
+  const reanalyze = () => {
+    setSelected([]);
+    setGrades({ edu: 0, nonEdu: 0 });
+    highlightScrollTo.current = undefined;
+    setExactSearch(false);
+    setSearchQuery("");
+    setSearchOptions(DEFAULT_SEARCH_OPTIONS);
+    searchNow.current = true; // 前の検索のハイライトを、分析が終わったらすぐ消す
+    setResetCount((n) => n + 1);
+    void analyze();
+  };
+
   const changeScope = (next: AnalysisScope) => {
     scopeRef.current = next;
     setScope(next);
@@ -335,7 +353,7 @@ export function App() {
     <main>
       {/* 拡張機能の名前は Chrome のサイドパネルの見出しに出るので、パネルの中には書かない */}
       <header class="panel-header">
-        <button onClick={analyze} disabled={state.status === "analyzing"} data-testid="analyze">
+        <button onClick={reanalyze} disabled={state.status === "analyzing"} data-testid="analyze">
           {state.status === "ready" ? "再分析" : "このタブを分析"}
         </button>
         <div class="scope-switch" role="radiogroup" aria-label="分析する範囲">
@@ -443,7 +461,7 @@ export function App() {
             ))}
           </div>
 
-          <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+          <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`} key={resetCount}>
             <CharPickContext.Provider value={charPick}>
             {tab === "charTypes" && <CharTypeView stats={result.stats} spaceInTotal={settings.spaceInTotal} />}
             {tab === "kanji" && (

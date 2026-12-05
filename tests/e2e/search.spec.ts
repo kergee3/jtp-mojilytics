@@ -88,6 +88,19 @@ test("ヒットの移動（Enter・↑・一覧のクリック）と、選んだ
   await expect.poll(() => target.evaluate(() => window.scrollY)).toBeLessThan(1000);
 });
 
+test("「再分析」ボタンで検索語とオプションを初めに戻し、検索のハイライトを消す。タブはそのまま", async ({ openPanel }) => {
+  const { target, panel, input, count } = await openSearch(openPanel);
+  await panel.page.getByLabel("ひらがな/カタカナ同一視").check();
+  await input.fill("かたかな");
+  await expect(count).toHaveText("1 / 2 件");
+
+  await panel.page.getByTestId("analyze").click();
+  await expect(panel.page.getByTestId("tab-search")).toHaveAttribute("aria-selected", "true");
+  await expect(input).toHaveValue("");
+  await expect(panel.page.getByLabel("ひらがな/カタカナ同一視")).not.toBeChecked();
+  await expect.poll(() => highlightedTexts(target, "mojilytics-search")).toBeNull();
+});
+
 test("検索語を消すと検索のハイライトも消える", async ({ openPanel }) => {
   const { target, input, count } = await openSearch(openPanel);
   await input.fill("長崎");

@@ -145,6 +145,32 @@ test("分類にチェックを入れると、その分類の最初の文字が�
   expect(await scrollY()).toBe(0);
 });
 
+test("「再分析」ボタンで、ハイライト・学年・一覧から選んだ字・表の開閉を初めに戻す。タブはそのまま", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("kanji.html");
+  const p = panel.page;
+  await p.getByTestId("tab-kanji").click();
+  await p.locator('input[data-highlight-class="nonJoyo"]').check();
+  await p.getByLabel("教育漢字の学年").selectOption("3");
+  await p.getByLabel("教育外の学年").selectOption("2");
+  await expect.poll(() => highlightedTexts(target, NON_JOYO)).toEqual(["鷗𠮷"]);
+  await p.getByText("JIS X 0213 水準別").click(); // 節を閉じる
+  await p.locator('tr[data-kanji-row="outside"]').click(); // 行を開く
+  await p.locator('.char-list [data-char="𠮷"]').click(); // 一覧から字を選んで検索
+  await expect(p.getByTestId("pick-bar")).toBeVisible();
+  await expect.poll(() => highlightedTexts(target, "mojilytics-search")).toEqual(["𠮷"]);
+
+  await p.getByTestId("analyze").click();
+  await expect(p.getByTestId("tab-kanji")).toHaveAttribute("aria-selected", "true");
+  await expect(p.locator('input[data-highlight-class="nonJoyo"]')).not.toBeChecked();
+  await expect(p.getByLabel("教育漢字の学年")).toHaveValue("0");
+  await expect(p.getByLabel("教育外の学年")).toHaveValue("0");
+  await expect(p.locator('tr[data-kanji-row="jis1"]')).toBeVisible(); // 閉じた節が開いている
+  await expect(p.getByTestId("char-list")).toHaveCount(0); // 開いた行が閉じている
+  await expect(p.getByTestId("pick-bar")).toHaveCount(0);
+  await expect.poll(() => highlightedTexts(target, NON_JOYO)).toBeNull();
+  await expect.poll(() => highlightedTexts(target, "mojilytics-search")).toBeNull();
+});
+
 test("CSP でスタイルを禁止したページでも、通常の文字・Shadow DOM・iframe にハイライトの色が付く", async ({ openPanel }) => {
   const { target, panel } = await openPanel("csp-highlight.html");
   const plain = target.locator("#plain");
