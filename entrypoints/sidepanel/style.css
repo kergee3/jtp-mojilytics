@@ -53,8 +53,7 @@ header {
   color: var(--error);
 }
 .note,
-.sub,
-.page-url {
+.sub {
   color: var(--muted);
   font-size: 12px;
 }
@@ -62,13 +61,9 @@ header {
   font-weight: bold;
   margin: 12px 0 0;
 }
-.page-url {
-  margin: 2px 0 0;
-}
-/* ページの説明と URL は、どのページを分析しているかが分かればよいので 1 行に収め、長ければ右端を「…」にする。
-   全体はツールチップ（title 属性）で見られる */
-.page-title,
-.page-url {
+/* ページの説明は、どのページを分析しているかが分かればよいので 1 行に収め、長ければ右端を「…」にする。
+   説明の全体と URL はツールチップ（title 属性）で見られる */
+.page-title {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -76,8 +71,26 @@ header {
 .summary {
   margin: 8px 0 0;
 }
+/* 総文字数と「範囲を表示」。ボタンは右端に置き、幅が足りなければ次の行に回す */
+.page-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 8px;
+}
 .summary strong {
   font-size: 18px;
+}
+/* 「範囲を表示」（spec 3.5）。押している間は、ページに付ける色（薄い青）に近い背景と太字にする */
+.show-main {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 0 6px;
+}
+.show-main[aria-pressed="true"] {
+  background: rgba(56, 132, 255, 0.25);
+  font-weight: bold;
 }
 .changed {
   margin: 8px 0 0;

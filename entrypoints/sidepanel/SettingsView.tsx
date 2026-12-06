@@ -75,7 +75,7 @@ export function SettingsView({ settings, onChange, onClose }: { settings: Settin
 
       <h3>分析の対象</h3>
       {check("includeRuby", "ルビ（ふりがな）を含める")}
-      {check("includeHidden", "visibility:hidden のテキストを含める", "display:none は常に除外")}
+      {check("includeHidden", "非表示のテキストを含める", "visibility:hidden と、画面に出ない読み上げ専用の文字。display:none は常に除外")}
       {check("spaceInTotal", "空白・改行・制御文字を総文字数に含める", "割合の分母が変わります")}
       <p class="note">分析の対象を変えると、開いているタブを分析し直します。</p>
 

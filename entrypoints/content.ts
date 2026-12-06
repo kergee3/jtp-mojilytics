@@ -1,5 +1,9 @@
-import { PORT_NAME, type ContentToPanel, type PanelToContent } from "@/src/shared/messages";
+// Content Script（spec 2 章）。テキストを抽出して分析し、サイドパネルへ送る。ページの変更を検知して知らせる（spec 10 章）。
+// 範囲「本文」では、ページ全体を抽出してから本文を見つけ、その部分だけを数える（spec 3.5）。
+
+import { PORT_NAME, type AnalysisScope, type ContentToPanel, type PanelToContent } from "@/src/shared/messages";
 import { extractText, OWN_UI_ATTR, scrollToOffset, type Extracted, type ExtractOptions } from "@/src/content/extract";
+import { detectMainContent } from "@/src/content/main-content";
 import { Highlighter, type HighlightLayer } from "@/src/content/highlight";
 import { SearchSession } from "@/src/content/search-session";
 import { VariantPopup } from "@/src/content/variant-popup";
@@ -24,6 +28,28 @@ const CHANGE_DEBOUNCE_MS = 1000;
  */
 const SETTLE_AFTER_LOAD_MS = 3000;
 
+/** 「範囲を表示」で、本文として数えた文字に付ける色（spec 3.5）。分類（priority 1〜10）と検索（100〜）のハイライトの下に描く */
+const MAIN_AREA_LAYER = { name: "mojilytics-main", priority: 0, color: "", css: "background-color: rgba(56, 132, 255, 0.18);" };
+
+/** 抽出する範囲。selection の range は選択部分を分析するときの範囲 */
+type Target = { scope: "all" } | { scope: "main" } | { scope: "selection"; range: Range };
+
+interface Extraction {
+  extracted: Extracted;
+  /** 数えた範囲。本文が見つからなかったときは all */
+  scope: AnalysisScope;
+  mainNotFound: boolean;
+}
+
+/** target の範囲を抽出する。本文はページ全体を抽出してから見つけ、見つからなければページ全体にする */
+function extractFor(options: ExtractOptions, target: Target): Extraction {
+  if (target.scope === "selection") return { extracted: extractText(document, options, target.range), scope: "selection", mainNotFound: false };
+  const all = extractText(document, options);
+  if (target.scope === "all") return { extracted: all, scope: "all", mainNotFound: false };
+  const main = detectMainContent(all);
+  return main ? { extracted: main.extracted, scope: "main", mainNotFound: false } : { extracted: all, scope: "all", mainNotFound: true };
+}
+
 // manifest には登録せず、サイドパネルから chrome.scripting.executeScript で注入する（spec 2.1）
 export default defineContentScript({
   matches: [],
@@ -34,6 +60,10 @@ export default defineContentScript({
 
     /** 最後に抽出した結果。ハイライト・検索に使う */
     let extracted: Extracted | null = null;
+    /** 最後に数えた範囲（本文が見つからなかったときは all） */
+    let extractedScope: AnalysisScope = "all";
+    /** 「範囲を表示」の色 */
+    const mainArea = new Highlighter();
     let observer: MutationObserver | null = null;
     const classHighlighter = new Highlighter();
     const searchSession = new SearchSession();
@@ -63,16 +93,16 @@ export default defineContentScript({
 
       const sendError = (e: unknown) => send({ type: "error", message: e instanceof Error ? e.message : String(e) });
 
-      /**
-       * 分析して結果を送り、その後の変更を監視する。range は選択部分を分析するときの範囲（ページ全体なら null）。
-       * fresh は抽出し直したばかりのテキスト（自動で数え直すとき）
-       */
-      const analyze = (options: ExtractOptions, range: Range | null, fresh?: Extracted) => {
+      /** 分析して結果を送り、その後の変更を監視する。fresh は抽出し直したばかりの結果（自動で数え直すとき） */
+      const analyze = (options: ExtractOptions, target: Target, fresh?: Extraction) => {
         classHighlighter.clear(); // 抽出し直すので古い Range は使わない
+        mainArea.clear();
         const t0 = performance.now();
         variantPopup.detach();
-        extracted = fresh ?? extractText(document, options, range);
-        if (range && !extracted.text) {
+        const result = fresh ?? extractFor(options, target);
+        extracted = result.extracted;
+        extractedScope = result.scope;
+        if (target.scope === "selection" && !extracted.text) {
           stopAnalysis();
           send({ type: "noSelection", reason: "empty" });
           return;
@@ -85,29 +115,31 @@ export default defineContentScript({
         send({
           type: "analysis",
           page: { url: location.href, title: document.title, bodyFontFamily },
-          scope: range ? "selection" : "all",
+          scope: result.scope,
+          mainNotFound: result.mainNotFound,
           stats,
           textNodes: extracted.segments.length,
           elapsedMs: Math.round(performance.now() - t0),
         });
-        watchChanges(options, range, (changedAt, latest) => {
+        watchChanges(options, target, (changedAt, latest) => {
           // 読み込み直後の変化（同じ画面のまま）は数え直す。サイドパネルはハイライトと検索を付け直す
           if (!isUrlChanged() && isSettling(changedAt)) {
             try {
-              analyze(options, range, latest);
+              analyze(options, target, latest);
             } catch (e) {
               sendError(e);
             }
           } else send({ type: "pageChanged", reason: isUrlChanged() ? "url" : "content" });
         });
         stopSelectionWatch?.();
-        stopSelectionWatch = range ? watchSelection(range, () => send({ type: "pageChanged", reason: "selection" })) : null;
+        stopSelectionWatch = target.scope === "selection" ? watchSelection(target.range, () => send({ type: "pageChanged", reason: "selection" })) : null;
       };
 
       /** 分析した結果を捨て、ハイライトと監視をやめる */
       const stopAnalysis = () => {
         extracted = null;
         classHighlighter.clear();
+        mainArea.clear();
         searchSession.reset(null);
         variantPopup.detach();
         observer?.disconnect();
@@ -120,17 +152,18 @@ export default defineContentScript({
         try {
           switch (msg.type) {
             case "analyze": {
-              let range: Range | null = null;
-              if (msg.scope === "selection") {
-                range = currentSelectionRange() ?? (isUsableRange(scopeRange) ? scopeRange : null);
-                if (!range) {
-                  stopAnalysis();
-                  send({ type: "noSelection", reason: "none" });
-                  break;
-                }
-                scopeRange = range;
+              if (msg.scope !== "selection") {
+                analyze(msg.options, { scope: msg.scope });
+                break;
               }
-              analyze(msg.options, range);
+              const range = currentSelectionRange() ?? (isUsableRange(scopeRange) ? scopeRange : null);
+              if (!range) {
+                stopAnalysis();
+                send({ type: "noSelection", reason: "none" });
+                break;
+              }
+              scopeRange = range;
+              analyze(msg.options, { scope: "selection", range });
               break;
             }
             case "highlight": {
@@ -157,6 +190,13 @@ export default defineContentScript({
             case "focusHit":
               searchSession.focus(msg.index);
               break;
+            case "showMainArea":
+              mainArea.clear();
+              if (msg.show && extracted && extractedScope === "main") {
+                mainArea.apply(extracted, [{ ...MAIN_AREA_LAYER, intervals: extracted.segments.map((seg) => [seg.start, seg.end]) }]);
+                scrollToOffset(extracted, 0);
+              }
+              break;
           }
         } catch (e) {
           sendError(e);
@@ -168,6 +208,7 @@ export default defineContentScript({
         navigation?.removeEventListener("navigatesuccess", onNavigate);
         window.removeEventListener("popstate", onNavigate);
         classHighlighter.clear();
+        mainArea.clear();
         searchSession.clear();
         variantPopup.detach();
         observer?.disconnect();
@@ -193,10 +234,10 @@ export default defineContentScript({
      * 分析後のページ変更を検知して 1 回だけ onChange を呼ぶ（自動では再分析しない。spec 10 章）。
      * DOM が変わっても、数える文字が変わらなければ呼ばない。読み込み直後のページの JS による
      * 要素の組み替え（Wikipedia の表示設定メニューなど）や、非表示の要素の追加で通知しないため。
-     * range は選択部分を分析したときの範囲で、その中の文字だけを比べる。
-     * changedAt は一続きの変更の最初の時刻（performance.now()）、latest は抽出し直したテキスト
+     * 選択部分はその中の文字だけを、本文は見つけ直した本文の文字を比べる。
+     * changedAt は一続きの変更の最初の時刻（performance.now()）、latest は抽出し直した結果
      */
-    function watchChanges(options: ExtractOptions, range: Range | null, onChange: (changedAt: number, latest: Extracted) => void) {
+    function watchChanges(options: ExtractOptions, target: Target, onChange: (changedAt: number, latest: Extraction) => void) {
       observer?.disconnect();
       let timer: ReturnType<typeof setTimeout> | undefined;
       let changedAt: number | null = null;
@@ -212,8 +253,8 @@ export default defineContentScript({
           if (observer !== current) return; // 再分析・切断の後に残ったタイマー
           const at = changedAt!;
           changedAt = null;
-          const latest = extractText(document, options, range);
-          if (extracted && latest.text === extracted.text) return; // 監視を続ける
+          const latest = extractFor(options, target);
+          if (extracted && latest.extracted.text === extracted.text) return; // 監視を続ける
           current.disconnect();
           observer = null;
           onChange(at, latest);

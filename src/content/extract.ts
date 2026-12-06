@@ -1,9 +1,12 @@
 // ページのテキストを抽出する（spec 3 章）。
+//
+// 読み上げ専用の文字: 1px の箱に切り抜く・字下げで画面の外に出す・文字の大きさを 0 にする、の形で隠した文字は、
+// 画面に表示されないので、非表示の文字と同じく数えない（spec 3.1）
 
 export interface ExtractOptions {
   /** ルビ（rt, rp）を含める */
   includeRuby: boolean;
-  /** visibility:hidden のテキストを含める（display:none は常に除外） */
+  /** visibility:hidden のテキストと読み上げ専用の文字（spec 3.1）を含める（display:none は常に除外） */
   includeHidden: boolean;
 }
 
@@ -19,6 +22,8 @@ export interface TextSegment {
    * 選択部分を分析するとき、選択の端のノードは途中から（途中まで）しか数えない
    */
   nodeStart: number;
+  /** ブロックの入れ物（インラインでない、いちばん近い祖先）。本文の検出（spec 3.5）で、ブロックごとに文字を数えるのに使う */
+  block: Element | null;
 }
 
 export interface Extracted {
@@ -33,6 +38,11 @@ export const OWN_UI_ATTR = "data-mojilytics-ui";
 /** 中身を抽出しない要素（localName。SVG の style も対象） */
 const EXCLUDED = new Set(["script", "style", "noscript", "template", "textarea", "select", "object"]);
 const RUBY_ANNOTATION = new Set(["rt", "rp"]);
+/** ブロックの入れ物とみなさない display（spec 3.5） */
+const INLINE_DISPLAYS = new Set(["inline", "contents", "ruby", "ruby-base", "ruby-base-container", "ruby-text-container"]);
+/** 字下げで文字を画面の外に出したとみなす値（px。spec 3.1） */
+const HIDING_TEXT_INDENT_PX = -999;
+const CLIPPING_OVERFLOWS = new Set(["hidden", "clip"]);
 
 /**
  * ページのテキストを抽出する。range を渡すと、その範囲（選択部分）の中の文字だけを抽出する。
@@ -44,8 +54,21 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
   const parts: string[] = [];
   let length = 0;
   const visibleCache = new Map<Element, boolean>();
+  const blockCache = new Map<Element, Element | null>();
 
-  const styleOf = (el: Element) => (el.ownerDocument.defaultView ?? window).getComputedStyle(el);
+  /**
+   * 計算済みスタイル（要素ごとにキャッシュする。値は生きているが、抽出の間はページを変えない）。
+   * 読み上げ専用の文字の判定で祖先のスタイルも読むので、同じ要素で何度も取得しないようにする
+   */
+  const styleCache = new Map<Element, CSSStyleDeclaration>();
+  const styleOf = (el: Element) => {
+    let s = styleCache.get(el);
+    if (!s) {
+      s = (el.ownerDocument.defaultView ?? window).getComputedStyle(el);
+      styleCache.set(el, s);
+    }
+    return s;
+  };
 
   /** 要素が自分の中身を描かないか（content-visibility:hidden、hidden="until-found"、閉じた details） */
   const skipsContents = (el: Element, style: CSSStyleDeclaration = styleOf(el)): boolean =>
@@ -66,7 +89,7 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
     return null;
   };
 
-  /** テキストノードの親要素の下の文字が表示されるか（visibility と、中身を描かない祖先） */
+  /** テキストノードの親要素の下の文字が表示されるか（visibility と、中身を描かない祖先と、読み上げ専用の文字の隠し方） */
   const isTextVisible = (parent: Element): boolean => {
     if (options.includeHidden) return true;
     let v = visibleCache.get(parent);
@@ -74,10 +97,84 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
       const style = styleOf(parent);
       const box = style.display === "contents" ? boxAncestor(parent) : parent;
       // 親要素のスタイルは読んだものを使い回す（計算済みスタイルの取得を 1 回で済ませる）
-      v = style.visibility === "visible" && !(box && skipsContents(box, box === parent ? style : undefined));
+      v =
+        style.visibility === "visible" &&
+        !(box && skipsContents(box, box === parent ? style : undefined)) &&
+        // 文字の大きさは継承するので、親要素の値で決まる。祖先が 0 でも、子で大きさを戻していれば表示される
+        // （inline-block の間の空白を消すために親を 0 にする書き方がある）ので、祖先はたどらない
+        style.fontSize !== "0px" &&
+        !indentsTextAway(blockOf(parent)) &&
+        !isClippedAway(parent);
       visibleCache.set(parent, v);
     }
     return v;
+  };
+
+  /**
+   * ブロックの入れ物が、字下げで文字を画面の左の外に出しているか（spec 3.1）。アイコンのボタンの中に名前を隠す書き方
+   * （`text-indent: -9999px`）。text-indent は継承するので、入れ物の計算済みの値で決まる
+   */
+  const indentCache = new Map<Element, boolean>();
+  const indentsTextAway = (block: Element | null): boolean => {
+    if (!block) return false;
+    let v = indentCache.get(block);
+    if (v === undefined) {
+      const indent = styleOf(block).textIndent;
+      v = indent.endsWith("px") && parseFloat(indent) <= HIDING_TEXT_INDENT_PX;
+      indentCache.set(block, v);
+    }
+    return v;
+  };
+
+  const clippedCache = new Map<Element, boolean>();
+  /**
+   * 要素か祖先（Shadow DOM のホストを含む）が、中身を切り抜いて見えなくしているか（spec 3.1）。
+   * 祖先は offsetParent（配置した祖先）の列ではなく、すべてたどる。offsetParent の取得は position を読むより遅く、
+   * MathML・SVG の要素は offsetParent を持たない（Wikipedia の数式の読み上げ用の MathML を数えてしまう）ため
+   */
+  const isClippedAway = (el: Element): boolean => {
+    let v = clippedCache.get(el);
+    if (v === undefined) {
+      const p = el.parentElement ?? ((el.parentNode as ShadowRoot | null)?.host ?? null);
+      v = clipsAway(el) || (p !== null && isClippedAway(p));
+      clippedCache.set(el, v);
+    }
+    return v;
+  };
+
+  /**
+   * 要素が中身を切り抜いて見えなくしているか。読み上げ専用の文字の隠し方（Bootstrap の visually-hidden、Tailwind の sr-only、
+   * WordPress の screen-reader-text）: 面積 0 の clip・半分以上の inset の clip-path・1px 以下の箱で overflow を切る
+   */
+  const clipsAway = (el: Element): boolean => {
+    const style = styleOf(el);
+    // clip は絶対配置の要素にだけ効く。読み上げ専用の文字の隠し方は、どれも絶対配置にするので、ほかの要素はここで除く
+    // （祖先すべてで読むので、ほとんどの要素では position の 1 つだけを読む）
+    if (style.position !== "absolute" && style.position !== "fixed") return false;
+    const inset = /^inset\(\s*([\d.]+)%/.exec(style.clipPath);
+    if (inset && parseFloat(inset[1]!) >= 50) return true;
+    if (isEmptyClip(style.clip)) return true;
+    if (!CLIPPING_OVERFLOWS.has(style.overflowX) || !CLIPPING_OVERFLOWS.has(style.overflowY) || style.display === "contents") return false;
+    // 幅と高さを読む（レイアウトを読む）のは、絶対配置で overflow を切る要素だけ
+    const rect = el.getBoundingClientRect();
+    return rect.width <= 1 && rect.height <= 1;
+  };
+
+  /**
+   * ブロックの入れ物（インラインでない、いちばん近い祖先。Shadow DOM の中ならホストまでたどる）。
+   * ルビ（rt）は、それ自身を入れ物とする（spec 3.5）
+   */
+  const blockOf = (el: Element): Element | null => {
+    const hit = blockCache.get(el);
+    if (hit !== undefined) return hit;
+    let r: Element | null;
+    if (el.localName === "rt" || !INLINE_DISPLAYS.has(styleOf(el).display)) r = el;
+    else {
+      const p = el.parentElement ?? ((el.parentNode as ShadowRoot | null)?.host ?? null);
+      r = p ? blockOf(p) : null;
+    }
+    blockCache.set(el, r);
+    return r;
   };
 
   /** Shadow DOM のホストごとの、slot に割り当てられた子ノード */
@@ -141,7 +238,7 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
         const to = clip && text === clip.endContainer ? clip.endOffset : data.length;
         if (from >= to) continue;
         const piece = from === 0 && to === data.length ? data : data.slice(from, to);
-        segments.push({ node: text, start: length, end: length + piece.length, nodeStart: from });
+        segments.push({ node: text, start: length, end: length + piece.length, nodeStart: from, block: parent ? blockOf(parent) : null });
         parts.push(piece);
         length += piece.length;
         continue;
@@ -170,6 +267,28 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
     if (root && !isInsideExcluded(root, isExcluded)) walk(root, range);
   } else if (doc.body) walk(doc.body);
   return { text: parts.join(""), segments };
+}
+
+/**
+ * 抽出結果のうち、first 番目から last 番目までのセグメントの部分を、1 つの抽出結果として切り出す（本文の検出。spec 3.5）。
+ * 位置は切り出した部分の先頭からに直す。ある要素の中のテキストノードは、文書の順に走査するので続いて並ぶ
+ */
+export function sliceExtracted(extracted: Extracted, first: number, last: number): Extracted {
+  const offset = extracted.segments[first]!.start;
+  const end = extracted.segments[last]!.end;
+  return {
+    text: extracted.text.slice(offset, end),
+    segments: extracted.segments.slice(first, last + 1).map((s) => ({ ...s, start: s.start - offset, end: s.end - offset })),
+  };
+}
+
+/** 計算済みの clip が、面積 0 の矩形か（rect(0px, 0px, 0px, 0px)、rect(1px, 1px, 1px, 1px) など）。auto を含むものは違うとする */
+function isEmptyClip(clip: string): boolean {
+  const m = /^rect\((.*)\)$/.exec(clip);
+  if (!m) return false;
+  const [top, right, bottom, left] = m[1]!.split(/[\s,]+/).map((v) => (v.endsWith("px") ? parseFloat(v) : NaN));
+  if ([top, right, bottom, left].some((v) => v === undefined || Number.isNaN(v))) return false;
+  return bottom! <= top! || right! <= left!;
 }
 
 /** 要素の Shadow DOM（open と closed）。なければ null */
@@ -227,16 +346,49 @@ export function scrollToOffset(ex: Extracted, pos: number, { ifHidden = false } 
   const offset = seg.nodeStart + pos - seg.start;
   range.setStart(seg.node, offset);
   range.setEnd(seg.node, Math.min(offset + 1, seg.node.length));
+  const boxes = scrollBoxesOf(el);
   // iframe の中の文字は、iframe 自体が画面外のこともあるので、見えているかを判定せずにスクロールする
-  if (ifHidden && win && !win.frameElement && isInViewport(range.getBoundingClientRect(), win)) return;
-  // スクロールできる親要素（とその外側）を動かしてから、文字の位置で細かく合わせる
-  el.scrollIntoView({ block: "center", inline: "nearest" });
+  if (ifHidden && win && !win.frameElement && isShown(range.getBoundingClientRect(), boxes, win)) return;
+  // スクロールできる親要素（とその外側。iframe の外も）を動かして、要素を画面に入れる。
+  // ページの scroll-behavior: smooth でアニメーションすると、下で文字の位置を測れないので、すぐに動かす
+  el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+  // 要素が高い（長い段落・<br> で区切った 1 つのテキスト）と、上では要素の中央が出るだけなので、文字の位置で合わせ直す。
+  // 内側のスクロールできる箱から順に、文字がその箱の中央に来るように動かし、最後に文書を動かす
+  // （国会会議録のページは、文書がスクロールせず内側の箱だけがスクロールし、発言全体が 1 つのテキストノードに入っている）
+  for (const box of boxes) {
+    const rect = range.getBoundingClientRect();
+    if (rect.height === 0) return;
+    const area = box.getBoundingClientRect();
+    box.scrollBy({ top: rect.top + rect.height / 2 - (area.top + box.clientTop + box.clientHeight / 2), behavior: "instant" });
+  }
   const rect = range.getBoundingClientRect();
-  if (win && rect.height > 0) win.scrollBy({ top: rect.top - win.innerHeight / 2 });
+  if (win && rect.height > 0) win.scrollBy({ top: rect.top + rect.height / 2 - win.innerHeight / 2, behavior: "instant" });
 }
 
-function isInViewport(rect: DOMRect, win: Window): boolean {
-  return rect.height > 0 && rect.top >= 0 && rect.left >= 0 && rect.bottom <= win.innerHeight && rect.right <= win.innerWidth;
+const SCROLLABLE_OVERFLOWS = new Set(["auto", "scroll", "overlay"]);
+
+/** el を囲む、縦にスクロールできる箱（内側から順。文書のスクロール（body・html）は含めない） */
+function scrollBoxesOf(el: Element): Element[] {
+  const boxes: Element[] = [];
+  for (let box = layoutParent(el); box; box = layoutParent(box)) {
+    if (box === box.ownerDocument.body || box === box.ownerDocument.documentElement) break;
+    if (box.scrollHeight > box.clientHeight && SCROLLABLE_OVERFLOWS.has(getComputedStyle(box).overflowY)) boxes.push(box);
+  }
+  return boxes;
+}
+
+/** 表示の上での親。スロットに入った要素はスロット、Shadow DOM の中の一番外の要素はホスト */
+function layoutParent(el: Element): Element | null {
+  return el.assignedSlot ?? el.parentElement ?? ((el.parentNode as ShadowRoot | null)?.host ?? null);
+}
+
+/** 文字が画面に見えているか。内側のスクロールできる箱の中では、その箱の見えている部分にあるかも見る */
+function isShown(rect: DOMRect, boxes: Element[], win: Window): boolean {
+  if (!(rect.height > 0 && rect.top >= 0 && rect.left >= 0 && rect.bottom <= win.innerHeight && rect.right <= win.innerWidth)) return false;
+  return boxes.every((box) => {
+    const top = box.getBoundingClientRect().top + box.clientTop;
+    return rect.top >= top && rect.bottom <= top + box.clientHeight;
+  });
 }
 
 /** 位置 pos を含むセグメントを二分探索で探す。isEnd のときは pos === end のセグメントも対象にする */

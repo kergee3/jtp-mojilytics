@@ -37,11 +37,15 @@ const TABS: [Tab, string][] = [
 /** 任意の権限（spec 2.1）。許可すると、アイコンをクリックしなくてもタブの切り替え時に分析できる */
 const ALL_SITES = { origins: ["<all_urls>"] };
 
-/** 分析する範囲の切り替え（spec 9 章） */
+/** 分析する範囲の切り替え（spec 3.4・3.5、9 章） */
 const SCOPES: [AnalysisScope, string][] = [
   ["all", "すべて"],
+  ["main", "本文"],
   ["selection", "選択部分"],
 ];
+
+/** 分析する範囲の既定（spec 3.5） */
+const DEFAULT_SCOPE: AnalysisScope = "main";
 
 const NO_SELECTION_MESSAGES = {
   none: "ページで分析したい部分を選択してから「再分析」を押してください。",
@@ -68,9 +72,11 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [state, setState] = useState<State>({ status: "analyzing" });
   const [tab, setTab] = useState<Tab>("charTypes");
-  /** 分析する範囲。保存しない（サイドパネルを開くたびに「すべて」に戻る） */
-  const [scope, setScope] = useState<AnalysisScope>("all");
-  const scopeRef = useRef<AnalysisScope>("all");
+  /** 分析する範囲。保存しない（サイドパネルを開くたびに「本文」に戻る。spec 3.5） */
+  const [scope, setScope] = useState<AnalysisScope>(DEFAULT_SCOPE);
+  const scopeRef = useRef<AnalysisScope>(DEFAULT_SCOPE);
+  /** 「範囲を表示」で、本文として数えた文字に色を付けているか。抽出し直したら消える */
+  const [mainShown, setMainShown] = useState(false);
   const [selected, setSelected] = useState<HighlightClassId[]>([]);
   /** 学年を選べる分類の学年（0 = 全て） */
   const [grades, setGrades] = useState<Record<GradedClassId, number>>({ edu: 0, nonEdu: 0 });
@@ -125,7 +131,10 @@ export function App() {
         target.url ?? target.pendingUrl,
         (msg: ContentToPanel) => {
           if (gen !== generation.current) return;
-          if (msg.type === "analysis") setState({ status: "ready", result: msg, changed: false, version: ++analysisCount.current });
+          if (msg.type === "analysis") {
+            setMainShown(false); // Content Script は抽出し直すと色を消す
+            setState({ status: "ready", result: msg, changed: false, version: ++analysisCount.current });
+          }
           else if (msg.type === "pageChanged")
             setState((s) =>
               s.status === "ready" && (!s.changed || CHANGE_PRIORITY[msg.reason] > CHANGE_PRIORITY[s.changed]) ? { ...s, changed: msg.reason } : s,
@@ -331,6 +340,13 @@ export function App() {
     void analyze();
   };
 
+  /** 「範囲を表示」: 本文として数えた文字に色を付ける・消す */
+  const toggleMainArea = () => {
+    const next = !mainShown;
+    setMainShown(next);
+    connection.current?.send({ type: "showMainArea", show: next });
+  };
+
   const changeScope = (next: AnalysisScope) => {
     scopeRef.current = next;
     setScope(next);
@@ -417,23 +433,49 @@ export function App() {
       {result && settings && (
         <>
           <section class="page-info">
-            {/* 長いときは 1 行に収めて右端を「…」にする。全体はツールチップで見られる */}
-            <p class="page-title" title={result.page.title || undefined} data-testid="page-title">
+            {/* ページの説明だけを 1 行で出し、長いときは右端を「…」にする。説明の全体と URL はツールチップで見られる */}
+            <p
+              class="page-title"
+              title={[result.page.title, displayUrl(result.page.url)].filter(Boolean).join("\n")}
+              data-url={displayUrl(result.page.url)}
+              data-testid="page-title"
+            >
               {result.page.title || "(無題)"}
             </p>
-            <p class="page-url" title={displayUrl(result.page.url)} data-testid="page-url">
-              {displayUrl(result.page.url)}
-            </p>
-            <p class="summary">
-              総文字数{result.scope === "selection" && <span data-testid="scope-label">（選択部分）</span>}{" "}
-              <strong data-testid="total">{grandTotal.toLocaleString("ja-JP")}</strong>
-              <span class="sub">
-                （テキストノード {result.textNodes.toLocaleString("ja-JP")}・{result.elapsedMs} ms）
+            {/* テキストノードの数と処理時間はツールチップで見られる（性能の計測では data 属性を読む） */}
+            <p
+              class="summary page-summary"
+              title={`テキストノード ${result.textNodes.toLocaleString("ja-JP")}・${result.elapsedMs.toLocaleString("ja-JP")} ms`}
+              data-testid="timing"
+              data-text-nodes={result.textNodes}
+              data-elapsed-ms={result.elapsedMs}
+            >
+              <span>
+                総文字数{result.scope === "selection" && <span data-testid="scope-label">（選択部分）</span>}
+                {result.scope === "main" && <span data-testid="main-label">（本文）</span>}{" "}
+                <strong data-testid="total">{grandTotal.toLocaleString("ja-JP")}</strong>
               </span>
+              {/* 「範囲を表示」（spec 3.5）。本文を数えたことは総文字数の「（本文）」で示し、説明はツールチップに出す */}
+              {result.scope === "main" && (
+                <button
+                  class="show-main"
+                  aria-pressed={mainShown}
+                  onClick={toggleMainArea}
+                  title="ページの本文と判断した部分だけを数えています。押すと、その部分に色を付けます"
+                  data-testid="show-main"
+                >
+                  範囲を表示
+                </button>
+              )}
             </p>
             {result.scope === "selection" && (
               <p class="note" data-testid="selection-note">
                 ページの選択を解除すると、ハイライトが見やすくなります（分析した範囲はそのままです）。
+              </p>
+            )}
+            {result.mainNotFound && (
+              <p class="note" data-testid="main-not-found">
+                本文らしい文章が見つからなかったため、ページ全体を数えました。
               </p>
             )}
             {state.status === "ready" && state.changed && (

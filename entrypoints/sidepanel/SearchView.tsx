@@ -114,7 +114,7 @@ export function SearchView({ query, options, result, current, onQuery, onOptions
 
       {query && result && !result.error && (
         <div class="search-nav">
-          <span data-testid="search-count" data-elapsed-ms={result.elapsedMs} role="status">
+          <span data-testid="search-count" data-query={result.query} data-elapsed-ms={result.elapsedMs} role="status">
             {total === 0 ? "見つかりません" : `${fmt(current + 1)} / ${fmt(total)} 件`}
             {result.truncated && "（上限に達したため、以降は検索していません）"}
           </span>

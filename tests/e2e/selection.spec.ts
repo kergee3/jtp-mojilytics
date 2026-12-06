@@ -159,11 +159,14 @@ test("Shadow DOM の中の選択を、その中の位置で数える", async ({ 
 test("分析する範囲を ← → で切り替えられる", async ({ openPanel }) => {
   const { target, panel } = await openPanel("selection.html");
   await select(target, ["a", 0, 0], ["a", 0, 5]);
-  const all = panel.page.getByRole("radio", { name: "すべて" });
+  // 既定は本文（spec 3.5）
+  const main = panel.page.getByRole("radio", { name: "本文" });
   await expect(panel.page.getByRole("radiogroup", { name: "分析する範囲" })).toBeVisible();
-  await expect(all).toBeChecked();
-  await all.focus();
-  await panel.page.keyboard.press("ArrowRight");
+  await expect(main).toBeChecked();
+  await main.focus();
+  await panel.page.keyboard.press("ArrowLeft");
+  await expect(panel.page.getByRole("radio", { name: "すべて" })).toBeChecked();
+  await panel.page.keyboard.press("ArrowLeft"); // すべての前はなく、選択部分に回る（ラジオボタンの既定の動作）
   await expect(panel.page.getByRole("radio", { name: "選択部分" })).toBeChecked();
   await expect(panel.page.getByTestId("scope-label")).toBeVisible();
   expect(await panel.total()).toBe(5);

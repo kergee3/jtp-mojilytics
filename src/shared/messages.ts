@@ -13,11 +13,14 @@ export const PORT_NAME = "mojilytics";
 /** Content Script のファイル（WXT が entrypoints/content.ts から生成する） */
 export const CONTENT_SCRIPT_FILE = "content-scripts/content.js";
 
-/** 分析する範囲。all: ページ全体 / selection: ページで選択した部分 */
-export type AnalysisScope = "all" | "selection";
+/** 分析する範囲。all: ページ全体 / main: 本文（自動で見つける。spec 3.5） / selection: ページで選択した部分 */
+export type AnalysisScope = "all" | "main" | "selection";
 
 export type PanelToContent =
-  /** scope が selection のときは、いま選択している範囲を数える。選択がなければ、前回分析した範囲がまだあればそれを数える */
+  /**
+   * scope が selection のときは、いま選択している範囲を数える。選択がなければ、前回分析した範囲がまだあればそれを数える。
+   * main のときは本文を見つけて数える。見つからなければページ全体を数える
+   */
   | { type: "analyze"; options: ExtractOptions; scope: AnalysisScope }
   /**
    * 漢字分類のハイライトを置き換える。requests が空ならハイライトを消す。seq は応答にそのまま返す（古い応答を捨てるため）。
@@ -27,7 +30,9 @@ export type PanelToContent =
   /** 検索してヒットをハイライトし、最初のヒットへスクロールする。query が空なら検索のハイライトを消す */
   | { type: "search"; query: string; options: SearchOptions; seq: number }
   /** index 番目のヒットを選び、そこへスクロールする */
-  | { type: "focusHit"; index: number };
+  | { type: "focusHit"; index: number }
+  /** 本文として数えた文字に色を付ける（show が偽なら消す）。色を付けるときは本文の先頭へスクロールする（spec 3.5） */
+  | { type: "showMainArea"; show: boolean };
 
 /** ヒット一覧に表示する 1 件（前後の文字付き） */
 export interface SearchHitView {
@@ -50,11 +55,13 @@ export interface PageInfo {
 
 export interface AnalysisResult {
   page: PageInfo;
+  /** 数えた範囲。本文を求めて見つからなかったときは all で、mainNotFound が真 */
   scope: AnalysisScope;
+  mainNotFound: boolean;
   stats: TextStats;
   /** 抽出したテキストノードの数 */
   textNodes: number;
-  /** 抽出と集計にかかった時間（ms） */
+  /** 抽出と集計にかかった時間（ms。本文を見つける時間を含む） */
   elapsedMs: number;
 }
 

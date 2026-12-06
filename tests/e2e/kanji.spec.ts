@@ -145,6 +145,64 @@ test("分類にチェックを入れると、その分類の最初の文字が�
   expect(await scrollY()).toBe(0);
 });
 
+/** 内側でスクロールする箱（inner-scroll.html の #box）の中で、ハイライト name の i 番目の文字の縦の中央と、箱の見えている部分の縦の中央の差（px） */
+function offCenterInBox(target: Page, name: string, i = 0) {
+  return target.evaluate(
+    ([n, index]) => {
+      const r = [...(CSS.highlights.get(n) ?? [])][index] as Range | undefined;
+      if (!r) return Infinity;
+      const box = document.getElementById("box")!;
+      const a = r.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      return Math.abs(a.top + a.height / 2 - (b.top + box.clientTop + box.clientHeight / 2));
+    },
+    [name, i] as const,
+  );
+}
+
+test("内側でスクロールする箱の中の、高い要素（1 つのテキストノード）の中の字も、その字が箱の中央に来るようにスクロールする（国会会議録の形）", async ({ openPanel }) => {
+  const { target, panel } = await openPanel("inner-scroll.html");
+  const boxTop = () => target.evaluate(() => document.getElementById("box")!.scrollTop);
+  await panel.page.locator('tr[data-char-type="kanji"]').click();
+  const chip = panel.page.locator('.char-list [data-char="策"]');
+
+  // 一覧の字: 先頭の出現は箱の一番上にあるので、スクロールしない（要素の中央へは動かない）
+  await chip.click();
+  await expect(panel.page.getByTestId("pick-bar")).toContainText("「策」を検索中（1 / 2 件）");
+  await expect.poll(() => highlightedTexts(target, "mojilytics-search")).toEqual(["策", "策"]);
+  await expect.poll(boxTop).toBe(0);
+  // 次の出現（発言の後半）は、箱の中央に出す。文書はスクロールしない
+  await chip.click();
+  await expect(panel.page.getByTestId("pick-bar")).toContainText("（2 / 2 件）");
+  await expect.poll(() => offCenterInBox(target, "mojilytics-search", 1)).toBeLessThan(15);
+  expect(await target.evaluate(() => scrollY)).toBe(0);
+  await chip.click(); // 最初に戻ると、箱の一番上へ戻る
+  await expect.poll(boxTop).toBe(0);
+
+  // 分類のハイライト: 箱の見えている部分の外にある最初の文字（鷺）へスクロールする
+  await panel.page.getByTestId("tab-kanji").click();
+  await panel.page.locator('input[data-highlight-class="nonJoyo"]').check();
+  await expect.poll(() => highlightedTexts(target, NON_JOYO)).toEqual(["鷺"]);
+  await expect.poll(() => offCenterInBox(target, NON_JOYO)).toBeLessThan(15);
+
+  // 箱の下に隠れた文字は、画面（ウィンドウ）の中にあっても見えていないので、スクロールする
+  await panel.page.locator('input[data-highlight-class="nonJoyo"]').uncheck();
+  await expect(panel.page.getByTestId("highlight-result")).toHaveCount(0);
+  const hidden = await target.evaluate(() => {
+    const box = document.getElementById("box")!;
+    box.scrollTop -= box.clientHeight / 2 + 40;
+    const text = document.getElementById("speech")!.firstChild as Text;
+    const r = document.createRange();
+    r.setStart(text, text.data.indexOf("鷺"));
+    r.setEnd(text, text.data.indexOf("鷺") + 1);
+    const bottom = r.getBoundingClientRect().bottom;
+    return { inWindow: bottom <= innerHeight, belowBox: bottom > box.getBoundingClientRect().bottom };
+  });
+  expect(hidden).toEqual({ inWindow: true, belowBox: true });
+  await panel.page.locator('input[data-highlight-class="nonJoyo"]').check();
+  await expect.poll(() => offCenterInBox(target, NON_JOYO)).toBeLessThan(15);
+});
+
 test("「再分析」ボタンで、ハイライト・学年・一覧から選んだ字・表の開閉を初めに戻す。タブはそのまま", async ({ openPanel }) => {
   const { target, panel } = await openPanel("kanji.html");
   const p = panel.page;
@@ -205,24 +263,31 @@ test("設定: 空白を総文字数に含める・ルビを含める", async ({ 
   expect(await panel.count("space")).toBe(1);
 });
 
-test("URL をデコードして表示する", async ({ openPanel }) => {
+test("URL をデコードしてツールチップに出す", async ({ openPanel }) => {
   const { panel } = await openPanel("basic.html?q=%E6%97%A5%E6%9C%AC");
-  await expect(panel.page.getByTestId("page-url")).toContainText("basic.html?q=日本");
+  await expect(panel.page.getByTestId("page-title")).toHaveAttribute("data-url", /basic\.html\?q=日本$/);
+  await expect(panel.page.getByTestId("page-title")).toHaveAttribute("title", /basic\.html\?q=日本$/);
 });
 
-test("長いページの説明と URL は 1 行に収め、右端を「…」にする。全体はツールチップで見られる", async ({ openPanel, origin }) => {
+test("テキストノードの数と処理時間は、総文字数の行のツールチップに出す", async ({ openPanel }) => {
+  const { panel } = await openPanel("basic.html");
+  const timing = panel.page.getByTestId("timing");
+  await expect(timing).toHaveAttribute("title", /^テキストノード [\d,]+・[\d,]+ ms$/);
+  await expect(timing).not.toContainText("テキストノード");
+  expect(Number(await timing.getAttribute("data-text-nodes"))).toBeGreaterThan(0);
+});
+
+test("ページの説明だけを 1 行に収め、長ければ右端を「…」にする。説明の全体と URL はツールチップで見られる", async ({ openPanel, origin }) => {
   const query = "?q=" + "annotate".repeat(40);
   const { target, panel } = await openPanel(`basic.html${query}`);
   const title = "とても長いページの説明。".repeat(20);
   await target.evaluate((t) => (document.title = t), title);
   await panel.page.getByTestId("analyze").click();
   await expect(panel.page.getByTestId("page-title")).toHaveText(title);
-  for (const [id, full] of [
-    ["page-title", title],
-    ["page-url", `${origin}/basic.html${query}`],
-  ] as const) {
-    const el = panel.page.getByTestId(id);
-    await expect(el).toHaveAttribute("title", full);
+  await expect(panel.page.getByTestId("page-url")).toHaveCount(0); // URL の行は出さない
+  {
+    const el = panel.page.getByTestId("page-title");
+    await expect(el).toHaveAttribute("title", `${title}\n${origin}/basic.html${query}`);
     const box = await el.evaluate((e) => {
       const s = getComputedStyle(e);
       return { height: e.clientHeight, line: parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.6, clipped: e.scrollWidth > e.clientWidth, ellipsis: s.textOverflow };

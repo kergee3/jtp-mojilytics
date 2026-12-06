@@ -27,7 +27,8 @@ async function measure(panel: Page, label: string) {
     await expect(panel.getByTestId("total")).toBeVisible();
   });
   report["文字数"] = await panel.getByTestId("total").innerText();
-  report["分析（Content Script 内）"] = await panel.locator(".summary .sub").innerText();
+  // テキストノードの数と処理時間は、総文字数の行のツールチップ（title）にある
+  report["分析（Content Script 内）"] = (await panel.getByTestId("timing").getAttribute("title")) ?? "";
 
   await panel.getByTestId("tab-kanji").click();
   await time("ハイライト（常用外）", async () => {
