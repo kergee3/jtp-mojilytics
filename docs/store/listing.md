@@ -11,7 +11,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 名前 | mojilytics（manifest の `name`） |
+| 名前 | mojilytics - 文字種・漢字分類の分析（manifest の `name`。1.3.0 で「mojilytics」から変更） |
 | 概要（132 文字まで） | ページ内の文字種・漢字分類を分析し、Adobe-Japan1 異体字を選んでコピーできます（manifest の `description`） |
 | カテゴリ | 仕事効率化 › ツール |
 | 言語 | 日本語 |

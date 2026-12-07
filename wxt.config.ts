@@ -16,7 +16,8 @@ export default defineConfig({
     plugins: [preact()],
   }),
   manifest: ({ mode }) => ({
-    name: "mojilytics",
+    // Chrome のサイドパネルの見出しとストアのアイテム名に出る（2026-12-07 に「mojilytics」から変更。spec 9 章）
+    name: "mojilytics - 文字種・漢字分類の分析",
     description: "ページ内の文字種・漢字分類を分析し、Adobe-Japan1 異体字を選んでコピーできます",
     minimum_chrome_version: "120",
     permissions: ["sidePanel", "activeTab", "scripting", "storage", "clipboardWrite", "offscreen"],
