@@ -468,7 +468,7 @@ jtp-wordlytics の Phase 17（2026-12-06）で入れた「本文」を、mojilyt
 - 掲載情報（`docs/store/listing.md`）: 名前、概要、説明文（「単語とフレーズ」の節を加えた）、2.0.0 の変更点、単一用途の説明、`storage` の理由（用語辞書を加えた）、リモートコードの答え（辞書は拡張機能に含めること）、審査のテスト手順（単語・フレーズのタブを加えた。472 文字）
 - ストアの画像: スクリーンショットを 5 枚（1 文字種、2 漢字分類、3 単語、4 フレーズ、5 検索と異体字）とプロモーション タイルを作り直した。単語とフレーズは `tests/fixtures/word/store-demo.html` を使う。1.3.0 の 3〜5 枚目（検索と異体字、ページのポップアップ、日本の異体字）は消し、ページのポップアップは 5 枚目に入れた
 - 版を 2.0.0 にした（`package.json`・`package-lock.json`）。zip は 16.69MB（1.3.0 は 0.15MB。辞書の 12 ファイルを含むため）。マニフェストの権限は変えていない（`host_permissions` はなく、`<all_urls>` は任意の権限）
-- CI: `ci.yml` を wordlytics のもの（actions を v7 にし、zip を `include-hidden-files: true` でアップロードする）にし、`data-check.yml` の actions も v7 にした。CI は main への push と pull request で動くので、このブランチではまだ動いていない（`gh workflow run ci.yml --ref integrate-wordlytics` で動かせる）
+- CI: `ci.yml` を wordlytics のもの（actions を v7 にし、zip を `include-hidden-files: true` でアップロードする）にし、`data-check.yml` の actions も v7 にした。CI は main への push と pull request で動くので、このブランチでは `gh workflow run ci.yml --ref integrate-wordlytics` で動かした。2026-12-09 に fdc4643 で通った（型チェック・単体テスト・ビルドが 29 秒、E2E テストが 4 分 52 秒。zip がアップロードされた）
 - 確かめたこと: 型チェックが通り、単体テストは 360、E2E テストは 140 が通った（6 は通常飛ばす）
 
 ### Phase 16: 公開
