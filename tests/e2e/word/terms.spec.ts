@@ -2,7 +2,7 @@
 // Phase 13・18: 単語のタブ（spec 8 章・8.1・8.3）。複合語、複合語・用語の中の出現、用語辞書の編集・保存、「用語に登録」、辞書が残ること。
 
 import type { Page } from "@playwright/test";
-import { test, expect, countOf, listedWords, showWords } from "./fixtures";
+import { test, expect, countOf, listedWords, showWords } from "../fixtures";
 
 async function highlighted(target: Page): Promise<string[]> {
   return target.evaluate(() => [...(CSS.highlights.get("mojilytics-search") ?? [])].map((r) => (r as Range).toString()));
@@ -32,8 +32,8 @@ async function saveDictionary(panel: Page, text: string): Promise<void> {
   await panel.getByTestId("close-settings").click();
 }
 
-test("単語のタブ: 2 回以上出る複合語を 1 語として数え、範囲全体をハイライトする。「複合語・用語だけ」で絞り込む", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("terms.html");
+test("単語のタブ: 2 回以上出る複合語を 1 語として数え、範囲全体をハイライトする。「複合語・用語だけ」で絞り込む", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/terms.html");
   await expect(panel.getByRole("tab", { name: "単語" })).toHaveAttribute("aria-selected", "true");
   await expect(panel.locator(".sub-summary")).toContainText("異なり語数");
   await expect(panel.locator(".words-table thead th")).toHaveText(["順位", "単語", "品詞", "言語", "回数", "割合"]);
@@ -54,8 +54,8 @@ test("単語のタブ: 2 回以上出る複合語を 1 語として数え、範�
   expect((await listedWords(panel)).length).toBeGreaterThan(2);
 });
 
-test("1 語の行を開くと、複合語・用語の中に出た回数と内訳を出す。内訳を押すと、その複合語をハイライトする", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("terms.html");
+test("1 語の行を開くと、複合語・用語の中に出た回数と内訳を出す。内訳を押すと、その複合語をハイライトする", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/terms.html");
   await row(panel, "教育").getByTestId("expand").click();
   const inside = panel.getByTestId("inside");
   await expect(inside).toContainText("複合語・用語の中に 2 回:");
@@ -70,8 +70,8 @@ test("1 語の行を開くと、複合語・用語の中に出た回数と内訳
   await expect(row(panel, "教育").getByTestId("expand")).toHaveCount(0);
 });
 
-test("用語辞書を編集して保存すると、解析し直さずに単語を数え直す。辞書はパネルを開き直しても残る", async ({ openPanel, context, extensionId }) => {
-  const { target, panel } = await openPanel("terms.html");
+test("用語辞書を編集して保存すると、解析し直さずに単語を数え直す。辞書はパネルを開き直しても残る", async ({ openWords, context, extensionId }) => {
+  const { target, panel } = await openWords("word/terms.html");
   await panel.getByTestId("tab-words").click();
   expect(await countOf(panel, "AI")).toBe(1);
   await watchReanalysis(panel);
@@ -110,8 +110,8 @@ test("用語辞書を編集して保存すると、解析し直さずに単語�
   await expect(again.getByTestId("term-dict-count")).toHaveText("1 用語");
 });
 
-test("「複合語を 1 語にする」の切り替えは保存し、パネルを開き直しても残る", async ({ openPanel, context, extensionId }) => {
-  const { target, panel } = await openPanel("terms.html");
+test("「複合語を 1 語にする」の切り替えは保存し、パネルを開き直しても残る", async ({ openWords, context, extensionId }) => {
+  const { target, panel } = await openWords("word/terms.html");
   await expect(panel.getByTestId("auto-compounds")).toBeChecked();
   await panel.getByTestId("auto-compounds").uncheck();
   expect(await countOf(panel, "教育政策")).toBe(0);
@@ -128,8 +128,8 @@ test("「複合語を 1 語にする」の切り替えは保存し、パネル�
   expect(await countOf(again, "教育")).toBe(3);
 });
 
-test("フレーズの行の「用語に登録」で辞書に足すと、単語のタブに用語として出る。複合語の行からも登録できる", async ({ openPanel }) => {
-  const { panel } = await openPanel("terms.html");
+test("フレーズの行の「用語に登録」で辞書に足すと、単語のタブに用語として出る。複合語の行からも登録できる", async ({ openWords }) => {
+  const { panel } = await openWords("word/terms.html");
   await panel.getByTestId("tab-phrases").click();
   await panel.getByTestId("phrase-2").check();
   await row(panel, "learning analytics").getByTestId("word").click();
@@ -157,8 +157,8 @@ test("フレーズの行の「用語に登録」で辞書に足すと、単語�
   await expect(panel.getByTestId("term-text")).toHaveValue("learning analytics\n教育政策\n");
 });
 
-test("「複合語を 1 語にする」をオフにすると、複合語をまとめない。単語のタブの共起語", async ({ openPanel }) => {
-  const { panel } = await openPanel("terms.html");
+test("「複合語を 1 語にする」をオフにすると、複合語をまとめない。単語のタブの共起語", async ({ openWords }) => {
+  const { panel } = await openWords("word/terms.html");
   await panel.getByTestId("tab-words").click();
   // 共起語は、複合語・用語を 1 語として数える
   await row(panel, "教育政策").getByTestId("word").click();

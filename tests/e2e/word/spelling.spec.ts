@@ -2,7 +2,7 @@
 // Phase 10: 表記の統合（spec 8.4）。設定で一覧が変わること、まとめた行のハイライト、「ゆれ」の印、絞り込み、コピーの列。
 
 import type { Page } from "@playwright/test";
-import { test, expect, countOf, listedWords } from "./fixtures";
+import { test, expect, countOf, listedWords } from "../fixtures";
 
 /** ページに登録したハイライトの、Range の文字列の一覧 */
 async function highlighted(target: Page): Promise<string[]> {
@@ -22,8 +22,8 @@ async function setSetting(panel: Page, key: string, on: boolean) {
 
 const row = (panel: Page, key: string) => panel.locator(`#tabpanel tr[data-key="${key}"]`);
 
-test("表記ゆれをまとめると、読み取り直さずに単語の行がまとまる。まとめた行をクリックすると、すべての表記の出現をハイライトする", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("spelling.html");
+test("表記ゆれをまとめると、読み取り直さずに単語の行がまとまる。まとめた行をクリックすると、すべての表記の出現をハイライトする", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/spelling.html");
   await panel.getByTestId("tab-words").click();
   expect(await countOf(panel, "子供")).toBe(2);
   expect(await countOf(panel, "子ども")).toBe(1);
@@ -55,8 +55,8 @@ test("表記ゆれをまとめると、読み取り直さずに単語の行が�
   await expect(panel.getByTestId("pick-status")).toHaveText("「サーバー」の出現（1 / 1 件）");
 });
 
-test("「ゆれのある行だけ」で絞り込み、コピーに「まとめた見出し語」の列が入る。一覧を選んでコピーしても「ゆれ」の印は入らない", async ({ openPanel }) => {
-  const { panel } = await openPanel("spelling.html");
+test("「ゆれのある行だけ」で絞り込み、コピーに「まとめた見出し語」の列が入る。一覧を選んでコピーしても「ゆれ」の印は入らない", async ({ openWords }) => {
+  const { panel } = await openWords("word/spelling.html");
   await panel.getByTestId("tab-words").click();
   await setSetting(panel, "mergeSpellingVariants", true);
   await panel.getByTestId("merged-only").check();
@@ -80,8 +80,8 @@ test("「ゆれのある行だけ」で絞り込み、コピーに「まとめ�
   expect(copied.split("\n").map((l) => l.split("\t")[1]?.trim())).toContain("子供");
 });
 
-test("異体字（IVS の有無）はいつもまとめ、表記の内訳を選ぶとその表記だけをハイライトする", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("spelling.html");
+test("異体字（IVS の有無）はいつもまとめ、表記の内訳を選ぶとその表記だけをハイライトする", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/spelling.html");
   // 葛飾区 は 2 回出るので複合語になる。1 語の 葛飾 で確かめるため、複合語をまとめない
   await panel.getByTestId("auto-compounds").uncheck();
   await expect.poll(() => countOf(panel, "葛飾")).toBe(2);

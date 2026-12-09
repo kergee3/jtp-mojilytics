@@ -1,8 +1,9 @@
-// 本文の自動検出と読み上げ専用の文字（spec 3.1・3.5）。
+// 本文の自動検出と読み上げ専用の文字（spec 3.1・3.5）。文字の集計（検索の件数）と、単語のタブの一覧の両方で確かめる
+// （抽出は 1 つなので、2.0.0 で wordlytics の main-content.spec.ts と 1 つにした）。
 // フィクスチャー main-content.html は、国会会議録検索システムの発言のページの形（左に発言目次、右に発言の本文）をまねたもの。
 
 import type { Page } from "@playwright/test";
-import { test, expect, waitUntilSettled, type Panel } from "./fixtures";
+import { test, expect, countOf, listedWords, showWords, waitUntilSettled, type Panel } from "./fixtures";
 
 /** ページに登録したハイライトの、Range の文字列の一覧 */
 async function highlighted(target: Page, name: string): Promise<string[]> {
@@ -30,6 +31,13 @@ test("既定の範囲は「本文」。発言の本文だけを数え、発言�
   expect(await hits(panel, "政策")).toBe(2); // 本文の外の段落（#last）の 1 回は数えない
   expect(await hits(panel, "投資")).toBe(2);
   for (const outside of ["目次", "印刷", "森英介", "PDF", "会議録", "Copyright", "要旨"]) expect(await hits(panel, outside), outside).toBe(0);
+
+  // 単語のタブも同じ範囲を数える
+  await showWords(panel.page);
+  expect(await countOf(panel.page, "政策")).toBe(2);
+  expect(await countOf(panel.page, "投資")).toBe(2);
+  const words = await listedWords(panel.page);
+  for (const outside of ["目次", "印刷", "森", "PDF", "会議", "Copyright", "要旨"]) expect(words).not.toContain(outside);
 });
 
 test("「すべて」では本文の外も数える。読み上げ専用の文字（切り抜き・1px の箱・字下げ・文字の大きさ 0）は数えない", async ({ openPanel }) => {
@@ -45,6 +53,14 @@ test("「すべて」では本文の外も数える。読み上げ専用の文�
   expect(await hits(panel, "印刷")).toBe(1);
   expect(await hits(panel, "PDF")).toBe(1); // 表の見出しの 1 回だけ
   for (const hidden of ["ダウンロード", "該当", "発言者情報", "スクリーン", "補助", "お気に入り"]) expect(await hits(panel, hidden), hidden).toBe(0);
+
+  await showWords(panel.page);
+  expect(await countOf(panel.page, "政策")).toBe(3);
+  expect(await countOf(panel.page, "目次")).toBe(2);
+  expect(await countOf(panel.page, "印刷")).toBe(1);
+  expect(await countOf(panel.page, "PDF")).toBe(1);
+  const words = await listedWords(panel.page);
+  for (const hidden of ["ダウンロード", "対象", "該当", "情報", "スクリーン", "リーダー", "補助", "テキスト", "気に入り"]) expect(words).not.toContain(hidden);
 });
 
 test("設定「非表示のテキストを含める」では、読み上げ専用の文字も数える", async ({ openPanel }) => {
@@ -59,11 +75,29 @@ test("設定「非表示のテキストを含める」では、読み上げ専�
   expect(await hits(panel, "発言者情報")).toBe(3);
   expect(await hits(panel, "補助")).toBe(1);
   expect(await hits(panel, "お気に入り")).toBe(1);
+
+  await showWords(panel.page);
+  expect(await countOf(panel.page, "ダウンロード")).toBe(3);
+  expect(await countOf(panel.page, "PDF")).toBe(4);
+  // 発言者情報 は 3 回出るので複合語になる
+  expect(await countOf(panel.page, "発言者情報")).toBe(3);
+  expect(await countOf(panel.page, "補助")).toBe(1);
 });
 
 test("本文で検索すると、本文の中のヒットだけをハイライトする", async ({ openPanel }) => {
   const { target, panel } = await openPanel("main-content.html");
   expect(await hits(panel, "政策")).toBe(2);
+  await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual(["政策", "政策"]);
+  const inSpeech = await target.evaluate(() =>
+    [...(CSS.highlights.get("mojilytics-search") ?? [])].every((r) => document.getElementById("speech")!.contains((r as Range).startContainer)),
+  );
+  expect(inSpeech).toBe(true);
+});
+
+test("本文の単語をクリックすると、本文の中の出現だけをハイライトする", async ({ openWords }) => {
+  const { target, panel } = await openWords("main-content.html");
+  await panel.locator('#tabpanel tr[data-key="政策"]').getByTestId("word").click();
+  await expect(panel.getByTestId("pick-status")).toHaveText("「政策」の出現（1 / 2 件）");
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual(["政策", "政策"]);
   const inSpeech = await target.evaluate(() =>
     [...(CSS.highlights.get("mojilytics-search") ?? [])].every((r) => document.getElementById("speech")!.contains((r as Range).startContainer)),

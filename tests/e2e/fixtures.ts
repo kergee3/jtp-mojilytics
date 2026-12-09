@@ -1,5 +1,7 @@
 /// <reference types="node" />
 // E2E テストの共通部品: 拡張機能を読み込んだ Chromium、テスト用 HTML のサーバー、サイドパネルの操作。
+// テスト用 HTML は tests/fixtures/ にある。単語・フレーズのタブのテスト用（wordlytics から移したもの）は tests/fixtures/word/ にあり、
+// "word/basic.html" のように指定する。openPanel は文字種のタブ、openWords は単語のタブを開いて結果を待つ。
 
 import { test as base, chromium, expect, type BrowserContext, type Page } from "@playwright/test";
 import { createServer, type Server } from "node:http";
@@ -51,9 +53,41 @@ type Fixtures = {
   context: BrowserContext;
   extensionId: string;
   origin: string;
-  /** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開く */
+  /** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開く（文字種のタブの結果が出るまで待つ） */
   openPanel: (fixture: string) => Promise<{ target: Page; panel: Panel }>;
+  /** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開いて、単語のタブの一覧が出るまで待つ */
+  openWords: (fixture: string) => Promise<{ target: Page; panel: Page }>;
 };
+
+/** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開く（結果は待たない） */
+async function openTarget(context: BrowserContext, extensionId: string, url: string): Promise<{ target: Page; panel: Page }> {
+  const target = await context.newPage();
+  await target.goto(url);
+  const [sw] = context.serviceWorkers();
+  const tabId = await sw!.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id, url);
+  expect(tabId, "テスト用ページのタブ").toBeDefined();
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`);
+  return { target, panel };
+}
+
+/** サイドパネルの単語のタブを開き（解析 Worker が起動する）、延べ語数が出るまで待つ */
+export async function showWords(panel: Page, timeout = 20_000) {
+  await expect(panel.getByTestId("tab-words")).toBeVisible({ timeout });
+  await panel.getByTestId("tab-words").click();
+  await expect(panel.getByTestId("total-words")).toBeVisible({ timeout });
+}
+
+/** 単語・フレーズの一覧の行の語（表示順） */
+export async function listedWords(panel: Page): Promise<string[]> {
+  return panel.locator("#tabpanel tbody tr[data-key]").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.key!));
+}
+
+/** 単語・フレーズの一覧の行の回数（行がなければ 0） */
+export async function countOf(panel: Page, key: string): Promise<number> {
+  const row = panel.locator(`#tabpanel tbody tr[data-key="${key}"]`);
+  return (await row.count()) ? Number(await row.getAttribute("data-count")) : 0;
+}
 
 export const test = base.extend<Fixtures, { serverInfo: { origin: string } }>({
   serverInfo: [
@@ -85,14 +119,7 @@ export const test = base.extend<Fixtures, { serverInfo: { origin: string } }>({
   },
   openPanel: async ({ context, extensionId, origin }, use) => {
     await use(async (fixture) => {
-      const target = await context.newPage();
-      const url = `${origin}/${fixture}`;
-      await target.goto(url);
-      const [sw] = context.serviceWorkers();
-      const tabId = await sw!.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id, url);
-      expect(tabId, "テスト用ページのタブ").toBeDefined();
-      const page = await context.newPage();
-      await page.goto(`chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`);
+      const { target, panel: page } = await openTarget(context, extensionId, `${origin}/${fixture}`);
       await expect(page.getByTestId("total")).toBeVisible();
       const num = async (selector: string) => Number((await page.locator(selector).innerText()).replace(/[^\d]/g, ""));
       const panel: Panel = {
@@ -102,6 +129,13 @@ export const test = base.extend<Fixtures, { serverInfo: { origin: string } }>({
         space: () => num(`[data-field="space"]`),
       };
       return { target, panel };
+    });
+  },
+  openWords: async ({ context, extensionId, origin }, use) => {
+    await use(async (fixture) => {
+      const opened = await openTarget(context, extensionId, `${origin}/${fixture}`);
+      await showWords(opened.panel);
+      return opened;
     });
   },
 });

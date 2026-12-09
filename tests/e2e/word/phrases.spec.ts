@@ -3,7 +3,7 @@
 // フィクスチャー ngram.html: 教育政策 は 3 回出るので複合語（1 つの要素）になる
 
 import type { Page } from "@playwright/test";
-import { test, expect, countOf, listedWords } from "./fixtures";
+import { test, expect, countOf, listedWords } from "../fixtures";
 
 async function highlighted(target: Page): Promise<string[]> {
   return target.evaluate(() => [...(CSS.highlights.get("mojilytics-search") ?? [])].map((r) => (r as Range).toString()));
@@ -15,8 +15,8 @@ async function clipboard(panel: Page): Promise<string> {
 
 const row = (panel: Page, key: string) => panel.locator(`#tabpanel tr[data-key="${key}"]`);
 
-test("フレーズのタブに、続けて出る 3 語の並びを回数の順に出す。複合語の途中から始まる並びは数えない", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("ngram.html");
+test("フレーズのタブに、続けて出る 3 語の並びを回数の順に出す。複合語の途中から始まる並びは数えない", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/ngram.html");
   const words = await panel.getByTestId("total-words").textContent();
   await panel.getByTestId("tab-phrases").click();
   await expect(panel.getByRole("tab", { name: "フレーズ" })).toHaveAttribute("aria-selected", "true");
@@ -41,8 +41,8 @@ test("フレーズのタブに、続けて出る 3 語の並びを回数の順�
   await expect.poll(() => highlighted(target)).toEqual(["教育政策を進める"]);
 });
 
-test("2 語に切り替える。表記の内訳を選ぶと、その表記の出現だけをハイライトする", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("ngram.html");
+test("2 語に切り替える。表記の内訳を選ぶと、その表記の出現だけをハイライトする", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/ngram.html");
   await panel.getByTestId("tab-phrases").click();
   await row(panel, "政策の推進").getByTestId("word").click();
   await panel.getByTestId("phrase-2").check();
@@ -61,8 +61,8 @@ test("2 語に切り替える。表記の内訳を選ぶと、その表記の出
   await expect.poll(() => highlighted(target)).toEqual(["Learning analytics"]);
 });
 
-test("「複合語を 1 語にする」をオフにしても、フレーズは変わらない", async ({ openPanel }) => {
-  const { panel } = await openPanel("ngram.html");
+test("「複合語を 1 語にする」をオフにしても、フレーズは変わらない", async ({ openWords }) => {
+  const { panel } = await openWords("word/ngram.html");
   await panel.getByTestId("auto-compounds").uncheck();
   expect(await countOf(panel, "教育政策")).toBe(0);
   await panel.getByTestId("tab-phrases").click();
@@ -70,8 +70,8 @@ test("「複合語を 1 語にする」をオフにしても、フレーズは�
   expect(await countOf(panel, "政策の推進")).toBe(2);
 });
 
-test("コピーの列と、選択部分のフレーズ", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("ngram.html");
+test("コピーの列と、選択部分のフレーズ", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/ngram.html");
   await panel.getByTestId("tab-phrases").click();
   await panel.getByTestId("copy").click();
   const lines = (await clipboard(panel)).split("\n").map((l) => l.split("\t"));
@@ -87,8 +87,8 @@ test("コピーの列と、選択部分のフレーズ", async ({ openPanel }) =
   await expect.poll(() => listedWords(panel)).toEqual(["教育政策を見直す", "教育政策の推進"]);
 });
 
-test("最後が動詞のフレーズは、見出しを見出し語にし（影響を受ける）、ハイライトは後ろの助動詞まで含める（影響を受けた）", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("phrases.html");
+test("最後が動詞のフレーズは、見出しを見出し語にし（影響を受ける）、ハイライトは後ろの助動詞まで含める（影響を受けた）", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/phrases.html");
   await panel.getByTestId("tab-phrases").click();
   await expect.poll(() => listedWords(panel)).toEqual(["影響を受ける"]);
   await row(panel, "影響を受ける").getByTestId("word").click();

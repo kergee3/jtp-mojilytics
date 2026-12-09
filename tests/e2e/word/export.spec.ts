@@ -3,15 +3,15 @@
 
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { test, expect, listedWords } from "./fixtures";
+import { test, expect, listedWords } from "../fixtures";
 
 /** クリップボードの文字列（Windows では改行が \r\n になるので \n にそろえる） */
 async function clipboard(panel: Page): Promise<string> {
   return (await panel.evaluate(() => navigator.clipboard.readText())).replaceAll("\r\n", "\n");
 }
 
-test("「コピー」で、表示中のタブの絞り込み後の行をタブ区切りでコピーする", async ({ openPanel }) => {
-  const { panel } = await openPanel("highlight.html");
+test("「コピー」で、表示中のタブの絞り込み後の行をタブ区切りでコピーする", async ({ openWords }) => {
+  const { panel } = await openWords("word/highlight.html");
   await panel.getByTestId("lang-en").check();
   await panel.getByTestId("filter").fill("dog");
   await panel.getByTestId("copy").click();
@@ -32,8 +32,8 @@ test("「コピー」で、表示中のタブの絞り込み後の行をタブ�
   expect(phrases[0]).toBe("順位\tフレーズ\t見出し語の並び\t言語\t回数\t割合\t表記の内訳");
 });
 
-test("「CSV を保存」で、BOM 付き UTF-8 の CSV を保存する。表示していない行（500 行より後）も含める", async ({ openPanel }) => {
-  const { panel } = await openPanel("many-words.html");
+test("「CSV を保存」で、BOM 付き UTF-8 の CSV を保存する。表示していない行（500 行より後）も含める", async ({ openWords }) => {
+  const { panel } = await openWords("word/many-words.html");
   const distinct = Number((await panel.getByTestId("distinct-words").textContent())!.replace(/,/g, ""));
   expect(distinct).toBeGreaterThan(500);
   expect(await listedWords(panel)).toHaveLength(500); // 一覧に出しているのは 500 行
@@ -51,15 +51,15 @@ test("「CSV を保存」で、BOM 付き UTF-8 の CSV を保存する。表示
   expect((await clipboard(panel)).split("\n")).toHaveLength(distinct + 1);
 });
 
-test("行がないときはコピー・CSV のボタンを押せない", async ({ openPanel }) => {
-  const { panel } = await openPanel("basic.html");
+test("行がないときはコピー・CSV のボタンを押せない", async ({ openWords }) => {
+  const { panel } = await openWords("word/basic.html");
   await panel.getByTestId("filter").fill("該当なし");
   await expect(panel.getByTestId("copy")).toBeDisabled();
   await expect(panel.getByTestId("save-csv")).toBeDisabled();
 });
 
-test("一覧を選んでコピーしても、言語は単語と別の列になる（表計算ソフトに貼り付けたとき）", async ({ openPanel }) => {
-  const { panel } = await openPanel("highlight.html");
+test("一覧を選んでコピーしても、言語は単語と別の列になる（表計算ソフトに貼り付けたとき）", async ({ openWords }) => {
+  const { panel } = await openWords("word/highlight.html");
   await panel.getByTestId("tab-words").click();
   await panel.locator('#tabpanel tr[data-key="dog"]').getByTestId("expand").click();
   // 一覧の表を選んで Ctrl+C でコピーする

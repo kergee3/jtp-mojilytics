@@ -2,7 +2,7 @@
 // 漢字分類のハイライトとの重ね表示、「再分析」で戻すもの。
 
 import type { Page } from "@playwright/test";
-import { test, expect, showWords } from "./fixtures";
+import { test, expect, showWords } from "../fixtures";
 
 /** ページに登録したハイライトの、Range の文字列の一覧 */
 async function highlighted(target: Page, name: string): Promise<string[]> {
@@ -17,9 +17,9 @@ test("既定は文字種のタブ。解析 Worker は単語かフレーズのタ
   origin,
 }) => {
   const target = await context.newPage();
-  await target.goto(`${origin}/basic.html`);
+  await target.goto(`${origin}/word/basic.html`);
   const [sw] = context.serviceWorkers();
-  const tabId = await sw!.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id, `${origin}/basic.html`);
+  const tabId = await sw!.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id, `${origin}/word/basic.html`);
   const panel = await context.newPage();
   await panel.goto(`chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`);
   await expect(panel.getByTestId("total")).toBeVisible();
@@ -51,8 +51,8 @@ test("既定は文字種のタブ。解析 Worker は単語かフレーズのタ
   await expect(panel.locator('#tabpanel tr[data-key="教育"]')).toHaveAttribute("data-count", "3");
 });
 
-test("単語の出現と検索の出現は入れ替わる。出現の行はその出現を始めたタブにだけ出し、漢字分類のハイライトとは重ねて表示する", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("basic.html");
+test("単語の出現と検索の出現は入れ替わる。出現の行はその出現を始めたタブにだけ出し、漢字分類のハイライトとは重ねて表示する", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/basic.html");
   await wordButton(panel, "教育").click();
   await expect(panel.getByTestId("pick-status")).toHaveText("「教育」の出現（1 / 2 件）");
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual(["教育", "教育"]);
@@ -94,8 +94,8 @@ test("単語の出現と検索の出現は入れ替わる。出現の行はそ�
   expect((await highlighted(target, "mojilytics-cls-edu")).length).toBeGreaterThan(0);
 });
 
-test("「再分析」は単語のハイライトと共起語の一覧を戻し、表示中のタブと一覧の絞り込みは戻さない", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("cooccur.html");
+test("「再分析」は単語のハイライトと共起語の一覧を戻し、表示中のタブと一覧の絞り込みは戻さない", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/cooccur.html");
   await panel.getByTestId("lang-ja").check();
   await panel.getByTestId("filter").fill("政");
   await wordButton(panel, "政策").click();
@@ -112,8 +112,8 @@ test("「再分析」は単語のハイライトと共起語の一覧を戻し�
   await expect(panel.getByTestId("filter")).toHaveValue("政");
 });
 
-test("5 つのタブは、パネルの最小の幅（320px）でも標準の大きさなら 1 行に収まり、「特大」では折り返して横にはみ出さない", async ({ openPanel }) => {
-  const { panel } = await openPanel("basic.html");
+test("5 つのタブは、パネルの最小の幅（320px）でも標準の大きさなら 1 行に収まり、「特大」では折り返して横にはみ出さない", async ({ openWords }) => {
+  const { panel } = await openWords("word/basic.html");
   await panel.setViewportSize({ width: 320, height: 700 });
   const tops = await panel.getByRole("tab").evaluateAll((tabs) => tabs.map((t) => Math.round(t.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(1);

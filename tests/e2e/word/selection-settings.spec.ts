@@ -2,7 +2,7 @@
 // Phase 5: 選択部分の分析（spec 3.4）、設定（spec 13 章）。
 
 import type { Page } from "@playwright/test";
-import { test, expect, listedWords, countOf, showWords } from "./fixtures";
+import { test, expect, listedWords, countOf, showWords } from "../fixtures";
 
 /** ページの選択を、要素 id の子ノード（index 番目）と位置で作る（mojilytics の tests/e2e/selection.spec.ts から流用） */
 async function select(target: Page, start: [string, number, number], end: [string, number, number]) {
@@ -23,8 +23,8 @@ async function useSelection(panel: Page) {
   await expect(panel.getByTestId("scope-label")).toBeVisible();
 }
 
-test("選択部分だけを単語に分ける。選択の端が単語の途中なら、選んだ文字だけで分ける", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("selection.html");
+test("選択部分だけを単語に分ける。選択の端が単語の途中なら、選んだ文字だけで分ける", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/selection.html");
   // 「教育政策を…」の 2 文字目（育）から、「東京と大阪の政策。」の「大阪」の 1 文字目（大）まで
   await select(target, ["a", 0, 1], ["b", 0, 4]);
   await useSelection(panel);
@@ -41,16 +41,16 @@ test("選択部分だけを単語に分ける。選択の端が単語の途中�
   await expect.poll(() => countOf(panel, "政策")).toBe(3);
 });
 
-test("選択部分の単語をクリックすると、選択部分の中の出現だけをハイライトする", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("selection.html");
+test("選択部分の単語をクリックすると、選択部分の中の出現だけをハイライトする", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/selection.html");
   await select(target, ["b", 0, 0], ["d", 0, 6]);
   await useSelection(panel);
   await panel.locator('#tabpanel tr[data-key="政策"]').getByTestId("word").click();
   await expect(panel.getByTestId("pick-status")).toHaveText("「政策」の出現（1 / 2 件）");
 });
 
-test("選択がないときは案内し、「すべてを分析」でページ全体を分析する", async ({ openPanel }) => {
-  const { panel } = await openPanel("selection.html");
+test("選択がないときは案内し、「すべてを分析」でページ全体を分析する", async ({ openWords }) => {
+  const { panel } = await openWords("word/selection.html");
   await panel.getByTestId("scope-selection").check();
   await expect(panel.getByTestId("idle")).toContainText("ページで分析したい部分を選択してから");
   await panel.getByTestId("analyze-all").click();
@@ -58,15 +58,15 @@ test("選択がないときは案内し、「すべてを分析」でページ�
   await expect(panel.getByTestId("scope-all")).toBeChecked();
 });
 
-test("選択した部分に数える文字がないときは、そう表示する", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("selection.html");
+test("選択した部分に数える文字がないときは、そう表示する", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/selection.html");
   await select(target, ["hidden", 0, 0], ["hidden", 0, 3]);
   await panel.getByTestId("scope-selection").check();
   await expect(panel.getByTestId("idle")).toContainText("選択した部分に数えられる文字がありません");
 });
 
-test("分析した後に別の範囲を選ぶと知らせる。選択を解除しただけでは知らせない", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("selection.html");
+test("分析した後に別の範囲を選ぶと知らせる。選択を解除しただけでは知らせない", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/selection.html");
   await select(target, ["a", 0, 0], ["a", 0, 4]);
   await useSelection(panel);
   await target.evaluate(() => getSelection()!.removeAllRanges());
@@ -76,8 +76,8 @@ test("分析した後に別の範囲を選ぶと知らせる。選択を解除�
   await expect(panel.getByTestId("changed")).toContainText("選択範囲が変わりました");
 });
 
-test("設定: 機能語・数字を含めると、読み取り直さずに一覧が変わる。設定は保存される", async ({ openPanel, context, extensionId }) => {
-  const { panel } = await openPanel("basic.html");
+test("設定: 機能語・数字を含めると、読み取り直さずに一覧が変わる。設定は保存される", async ({ openWords, context, extensionId }) => {
+  const { panel } = await openWords("word/basic.html");
   expect(await countOf(panel, "を")).toBe(0);
   const timing = await panel.getByTestId("word-timing").getAttribute("title");
   await panel.getByTestId("open-settings").click();
@@ -96,8 +96,8 @@ test("設定: 機能語・数字を含めると、読み取り直さずに一覧
   expect(await countOf(again, "を")).toBe(1);
 });
 
-test("設定: ルビを含めると読み取り直し、ルビは親の語とつながらない", async ({ openPanel }) => {
-  const { panel } = await openPanel("ruby.html");
+test("設定: ルビを含めると読み取り直し、ルビは親の語とつながらない", async ({ openWords }) => {
+  const { panel } = await openWords("word/ruby.html");
   await panel.getByTestId("open-settings").click();
   await panel.getByTestId("setting-includeRuby").check();
   await panel.getByTestId("close-settings").click();
@@ -107,8 +107,8 @@ test("設定: ルビを含めると読み取り直し、ルビは親の語とつ
   expect(words).not.toContain("漢字かんじ");
 });
 
-test("設定: 文字の大きさ。このデータについてに解析器の版を表示する", async ({ openPanel }) => {
-  const { panel } = await openPanel("basic.html");
+test("設定: 文字の大きさ。このデータについてに解析器の版を表示する", async ({ openWords }) => {
+  const { panel } = await openWords("word/basic.html");
   await panel.getByTestId("open-settings").click();
   await expect(panel.getByTestId("about")).toContainText("@patdx/kuromoji 1.0.4");
   await expect(panel.getByTestId("about")).toContainText("wink-eng-lite-web-model");

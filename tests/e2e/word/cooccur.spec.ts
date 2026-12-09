@@ -3,7 +3,7 @@
 // フィクスチャー cooccur.html: 「政策」を含む文 4（#c は 1 つのブロック）、「推進」を含む文 4、両方を含む文 2（#c と #d は別のブロック）
 
 import type { Page } from "@playwright/test";
-import { test, expect, countOf, listedWords } from "./fixtures";
+import { test, expect, countOf, listedWords } from "../fixtures";
 
 async function highlighted(target: Page): Promise<string[]> {
   return target.evaluate(() => [...(CSS.highlights.get("mojilytics-search") ?? [])].map((r) => (r as Range).toString()));
@@ -16,9 +16,9 @@ async function clipboard(panel: Page): Promise<string> {
 const row = (panel: Page, key: string) => panel.locator(`#tabpanel tr[data-key="${key}"]`);
 
 test("ハイライトしている語の「共起語」で一覧を出し、行をクリックすると両方の語の出現をハイライトする。「一覧に戻る」で対象の語のハイライトに戻る", async ({
-  openPanel,
+  openWords,
 }) => {
-  const { target, panel } = await openPanel("cooccur.html");
+  const { target, panel } = await openWords("word/cooccur.html");
   // ハイライトしていないときは「共起語」ボタンはない
   await expect(panel.getByTestId("open-cooccur")).toHaveCount(0);
   await row(panel, "政策").getByTestId("word").click();
@@ -47,8 +47,8 @@ test("ハイライトしている語の「共起語」で一覧を出し、行�
   await expect(row(panel, "政策").getByTestId("word")).toBeFocused();
 });
 
-test("関連度順では共起回数が 1 の語を出さない。コピーの列。タブを切り替えると元の一覧に戻る", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("cooccur.html");
+test("関連度順では共起回数が 1 の語を出さない。コピーの列。タブを切り替えると元の一覧に戻る", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/cooccur.html");
   await row(panel, "政策").getByTestId("word").click();
   await panel.getByTestId("open-cooccur").click();
   await expect.poll(() => listedWords(panel)).toEqual(["推進", "予算"]);
@@ -81,8 +81,8 @@ test("関連度順では共起回数が 1 の語を出さない。コピーの�
   await expect(panel.getByTestId("open-cooccur")).toBeVisible();
 });
 
-test("言語の絞り込みで対象の語が一覧から消えたら、共起語の一覧を閉じる", async ({ openPanel }) => {
-  const { panel } = await openPanel("cooccur.html");
+test("言語の絞り込みで対象の語が一覧から消えたら、共起語の一覧を閉じる", async ({ openWords }) => {
+  const { panel } = await openWords("word/cooccur.html");
   await row(panel, "政策").getByTestId("word").click();
   await panel.getByTestId("open-cooccur").click();
   await expect(panel.getByTestId("cooccur")).toBeVisible();

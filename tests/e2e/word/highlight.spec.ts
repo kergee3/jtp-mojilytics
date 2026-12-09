@@ -2,7 +2,7 @@
 // Phase 4: 一覧の単語のクリックで出現をハイライトし、前後の出現へ移る（spec 6 章）。
 
 import type { Page } from "@playwright/test";
-import { test, expect } from "./fixtures";
+import { test, expect } from "../fixtures";
 
 /** ページに登録したハイライトの、Range の文字列の一覧 */
 async function highlighted(target: Page, name: string): Promise<string[]> {
@@ -19,8 +19,8 @@ async function currentIn(target: Page, id: string): Promise<boolean> {
 
 const wordButton = (panel: Page, key: string) => panel.locator(`#tabpanel tr[data-key="${key}"]`).getByTestId("word");
 
-test("単語をクリックすると全出現をハイライトし、最初の出現を選ぶ。もう一度クリックすると次の出現へ移る", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("highlight.html");
+test("単語をクリックすると全出現をハイライトし、最初の出現を選ぶ。もう一度クリックすると次の出現へ移る", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/highlight.html");
   await wordButton(panel, "政策").click();
   await expect(panel.getByTestId("pick-status")).toHaveText("「政策」の出現（1 / 3 件）");
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual(["政策", "政策", "政策"]);
@@ -41,14 +41,14 @@ test("単語をクリックすると全出現をハイライトし、最初の�
   await expect(panel.getByTestId("pick-status")).toHaveText("「政策」の出現（3 / 3 件）");
 });
 
-test("タグをまたぐ単語（長<b>崎</b>）も 1 つの出現としてハイライトする", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("highlight.html");
+test("タグをまたぐ単語（長<b>崎</b>）も 1 つの出現としてハイライトする", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/highlight.html");
   await wordButton(panel, "長崎").click();
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual(["長崎", "長崎"]);
 });
 
-test("単語: 見出し語のすべての表記の出現をハイライトし、表記の内訳を選ぶとその表記だけにする", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("highlight.html");
+test("単語: 見出し語のすべての表記の出現をハイライトし、表記の内訳を選ぶとその表記だけにする", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/highlight.html");
   await wordButton(panel, "dog").click();
   await expect(panel.getByTestId("pick-status")).toHaveText("「dog」の出現（1 / 3 件）");
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual(["dogs", "dog", "dogs"]);
@@ -61,8 +61,8 @@ test("単語: 見出し語のすべての表記の出現をハイライトし、
   await expect(wordButton(panel, "dog")).not.toHaveAttribute("aria-current", "true");
 });
 
-test("← → で前後の出現へ移り、Esc で解除する。解除するとハイライトを消し、ページの DOM は元のまま", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("highlight.html");
+test("← → で前後の出現へ移り、Esc で解除する。解除するとハイライトを消し、ページの DOM は元のまま", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/highlight.html");
   const before = await target.evaluate(() => document.body.innerHTML);
   await wordButton(panel, "政策").click();
   await expect(panel.getByTestId("pick-status")).toHaveText("「政策」の出現（1 / 3 件）");
@@ -78,8 +78,8 @@ test("← → で前後の出現へ移り、Esc で解除する。解除する�
   expect(await target.evaluate(() => document.body.innerHTML)).toBe(before);
 });
 
-test("「解除」ボタンでハイライトを消す。別の単語をクリックするとハイライトを替える", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("highlight.html");
+test("「解除」ボタンでハイライトを消す。別の単語をクリックするとハイライトを替える", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/highlight.html");
   await wordButton(panel, "政策").click();
   await expect.poll(() => highlighted(target, "mojilytics-search")).toHaveLength(3);
   await wordButton(panel, "教育").click();
@@ -89,8 +89,8 @@ test("「解除」ボタンでハイライトを消す。別の単語をクリ�
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual([]);
 });
 
-test("再分析すると解除する。言語の絞り込みでは同じ単語が残っていれば付け直し、行がなくなれば解除する", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("highlight.html");
+test("再分析すると解除する。言語の絞り込みでは同じ単語が残っていれば付け直し、行がなくなれば解除する", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/highlight.html");
   await wordButton(panel, "dog").click();
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual(["dogs", "dog", "dogs"]);
   await panel.getByTestId("analyze").click();
@@ -109,16 +109,16 @@ test("再分析すると解除する。言語の絞り込みでは同じ単語�
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual([]);
 });
 
-test("サイドパネルを閉じるとハイライトを消す", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("highlight.html");
+test("サイドパネルを閉じるとハイライトを消す", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/highlight.html");
   await wordButton(panel, "政策").click();
   await expect.poll(() => highlighted(target, "mojilytics-search")).toHaveLength(3);
   await panel.close();
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual([]);
 });
 
-test("Shadow DOM（open・closed）と同一オリジンの iframe の中の出現もハイライトする", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("shadow-iframe.html");
+test("Shadow DOM（open・closed）と同一オリジンの iframe の中の出現もハイライトする", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/shadow-iframe.html");
   await wordButton(panel, "政策").click();
   await expect(panel.getByTestId("pick-status")).toHaveText("「政策」の出現（1 / 5 件）");
   // 本文・open・closed の Shadow DOM・slot に割り当てた子の 4 つは最上位の文書に、iframe の 1 つはその iframe の文書に登録する
@@ -127,8 +127,8 @@ test("Shadow DOM（open・closed）と同一オリジンの iframe の中の出�
   expect(await frame.evaluate(() => [...(CSS.highlights.get("mojilytics-search") ?? [])].map((r) => (r as Range).toString()))).toEqual(["政策"]);
 });
 
-test("段落の途中のソースの改行は空白として扱い、ハイライトの位置は変わらない。pre の改行は改行のまま（spec 3.3）", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("source-breaks.html");
+test("段落の途中のソースの改行は空白として扱い、ハイライトの位置は変わらない。pre の改行は改行のまま（spec 3.3）", async ({ openWords }) => {
+  const { target, panel } = await openWords("word/source-breaks.html");
   // 改行の後の「Schools」は文の途中の語になり、文頭の固有名詞の見直し（spec 4.4.1）の手順 2 の対象にならない（spec 3.3）。
   // pre の改行の後の「Teachers」は、ブロックの最初の語なので今までどおり見直す
   const lemmas = await panel.locator("#tabpanel tbody tr[data-key]").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.key));
@@ -142,8 +142,8 @@ test("段落の途中のソースの改行は空白として扱い、ハイラ�
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual(["Kyoto"]);
 });
 
-test("内側でスクロールする箱の中の、高い要素（1 つのテキストノード）の中の出現も、その文字が箱の中央に来るようにスクロールする", async ({ openPanel }) => {
-  const { target, panel } = await openPanel("inner-scroll.html");
+test("内側でスクロールする箱の中の、高い要素（1 つのテキストノード）の中の出現も、その文字が箱の中央に来るようにスクロールする", async ({ openWords }) => {
+  const { target, panel } = await openWords("inner-scroll.html");
   /** 選んでいる出現の文字の縦の中央と、箱の見えている部分の縦の中央の差（px） */
   const offCenter = () =>
     target.evaluate(() => {

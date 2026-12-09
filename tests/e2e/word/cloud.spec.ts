@@ -5,7 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
 import type { Page } from "@playwright/test";
-import { test, expect, listedWords, showWords } from "./fixtures";
+import { test, expect, listedWords, showWords } from "../fixtures";
 
 async function highlighted(target: Page): Promise<string[]> {
   return target.evaluate(() => [...(CSS.highlights.get("mojilytics-search") ?? [])].map((r) => (r as Range).toString()));
@@ -19,9 +19,9 @@ async function cloudWords(panel: Page): Promise<string[]> {
 const word = (panel: Page, key: string) => panel.locator(`[data-testid="cloud-word"][data-key="${key}"]`);
 
 test("「クラウド」で一覧の語をワードクラウドに描き、クリックすると一覧と同じようにハイライトする。タブを切り替えてもクラウドのまま", async ({
-  openPanel,
+  openWords,
 }) => {
-  const { target, panel } = await openPanel("cloud.html");
+  const { target, panel } = await openWords("word/cloud.html");
   const listed = await listedWords(panel);
   await expect(panel.getByTestId("view-list")).toBeChecked();
   await panel.getByTestId("view-cloud").check();
@@ -69,8 +69,8 @@ test("「クラウド」で一覧の語をワードクラウドに描き、ク�
   expect(await listedWords(panel)).toContain("教育政策を進める");
 });
 
-test("Tab キーで順位の順に語を移り、Enter・Space でハイライトする", async ({ openPanel }) => {
-  const { panel } = await openPanel("cloud.html");
+test("Tab キーで順位の順に語を移り、Enter・Space でハイライトする", async ({ openWords }) => {
+  const { panel } = await openWords("word/cloud.html");
   const listed = await listedWords(panel);
   await panel.getByTestId("view-cloud").check();
   await panel.getByTestId("save-png").focus();
@@ -114,9 +114,9 @@ async function cloudContrast(panel: Page) {
 }
 
 test("配色（既定はカラフル）を切り替えられ、どの配色でも語の色は背景とのコントラスト比 4.5:1 以上。品詞の配色だけ凡例を出す。配色は保存する", async ({
-  openPanel,
+  openWords,
 }) => {
-  const { panel } = await openPanel("cloud.html");
+  const { panel } = await openWords("word/cloud.html");
   await panel.getByTestId("view-cloud").check();
   await expect(panel.getByTestId("cloud-palette")).toHaveValue("colorful");
   // 24 語に 8 色をくり返す。凡例はない
@@ -161,8 +161,8 @@ function firstPixel(png: Buffer): string {
   return `#${[...raw.subarray(1, 4)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
-test("「画像を保存」で、表示中のクラウドを 2 倍の解像度の PNG で保存する", async ({ openPanel }) => {
-  const { panel } = await openPanel("cloud.html");
+test("「画像を保存」で、表示中のクラウドを 2 倍の解像度の PNG で保存する", async ({ openWords }) => {
+  const { panel } = await openWords("word/cloud.html");
   await panel.getByTestId("view-cloud").check();
   const [w, h] = (await panel.getByTestId("cloud-svg").getAttribute("viewBox"))!.split(" ").slice(2).map(Number);
   const [download] = await Promise.all([panel.waitForEvent("download"), panel.getByTestId("save-png").click()]);
@@ -180,8 +180,8 @@ test("「画像を保存」で、表示中のクラウドを 2 倍の解像度�
   expect(firstPixel(await readFile((await night.path())!))).toBe("#1a1d2e");
 });
 
-test("パネルの幅が変わったら配置し直す", async ({ openPanel }) => {
-  const { panel } = await openPanel("cloud.html");
+test("パネルの幅が変わったら配置し直す", async ({ openWords }) => {
+  const { panel } = await openWords("word/cloud.html");
   await panel.setViewportSize({ width: 480, height: 800 });
   await panel.getByTestId("view-cloud").check();
   const viewBox = () => panel.getByTestId("cloud-svg").getAttribute("viewBox");
@@ -198,8 +198,8 @@ test("パネルの幅が変わったら配置し直す", async ({ openPanel }) =
   expect(inside).toBe(true);
 });
 
-test("101 行以上あれば上位 100 行を描く。コピーは一覧と同じ（クラウドに出していない行も含む）", async ({ openPanel }) => {
-  const { panel } = await openPanel("many-words.html");
+test("101 行以上あれば上位 100 行を描く。コピーは一覧と同じ（クラウドに出していない行も含む）", async ({ openWords }) => {
+  const { panel } = await openWords("word/many-words.html");
   const distinct = Number((await panel.getByTestId("distinct-words").textContent())!.replace(/,/g, ""));
   await panel.getByTestId("view-cloud").check();
   await expect(panel.getByTestId("cloud-note")).toHaveText(/^上位 100 語(のうち \d+ 語)?を表示$/);

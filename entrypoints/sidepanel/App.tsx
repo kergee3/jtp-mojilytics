@@ -198,6 +198,9 @@ export function App() {
   const analyzeSeq = useRef(0);
   /** 最後に受け取った分析の結果（Worker を起動したとき・辞書を読み込み直したときに解析する） */
   const lastResult = useRef<AnalysisResult | null>(null);
+  /** パネルが分析を頼んだ時刻（performance.now()）と、頼んでから結果が届くまでの時間（ms。性能の計測用。自動で数え直した結果では null） */
+  const requestedAt = useRef<number | null>(null);
+  const roundtripMs = useRef<number | null>(null);
 
   /** 抽出したテキストを解析 Worker に渡す */
   const tokenize = useCallback((res: AnalysisResult) => {
@@ -252,6 +255,8 @@ export function App() {
         (msg: ContentToPanel) => {
           if (gen !== generation.current) return;
           if (msg.type === "analysis") {
+            roundtripMs.current = requestedAt.current === null ? null : Math.round(performance.now() - requestedAt.current);
+            requestedAt.current = null;
             setMainShown(false); // Content Script は抽出し直すと色を消す
             setState({ status: "ready", result: msg, changed: false, version: ++analysisCount.current });
             lastResult.current = msg;
@@ -280,6 +285,7 @@ export function App() {
         return;
       }
       connection.current = conn;
+      requestedAt.current = performance.now();
       conn.send({ type: "analyze", options: { includeRuby: current.includeRuby, includeHidden: current.includeHidden }, scope: scopeRef.current });
     } catch (e) {
       const kind = e instanceof InjectError ? e.kind : "unknown";
@@ -957,13 +963,15 @@ export function App() {
             >
               {result.page.title || "(無題)"}
             </p>
-            {/* テキストノードの数と処理時間はツールチップで見られる（性能の計測では data 属性を読む） */}
+            {/* テキストノードの数と処理時間はツールチップで見られる（性能の計測では data 属性を読む。
+                data-roundtrip-ms は、分析を頼んでから結果（抽出したテキストを含む）が届くまで） */}
             <p
               class="summary page-summary"
               title={`テキストノード ${result.textNodes.toLocaleString("ja-JP")}・${result.elapsedMs.toLocaleString("ja-JP")} ms`}
               data-testid="timing"
               data-text-nodes={result.textNodes}
               data-elapsed-ms={result.elapsedMs}
+              data-roundtrip-ms={roundtripMs.current ?? undefined}
             >
               <span>
                 総文字数{result.scope === "selection" && <span data-testid="scope-label">（選択部分）</span>}
