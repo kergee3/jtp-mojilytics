@@ -1,16 +1,38 @@
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import type { AnalysisResult, AnalysisScope, BackgroundToPanel, ContentToPanel, PageChangeReason, PanelToContent } from "@/src/shared/messages";
+// サイドパネルの UI。タブは「文字種｜漢字分類｜単語｜フレーズ｜検索」（spec 12.2）。
+//
+// 流れ: Content Script がテキストを抽出して文字を数え、結果と抽出したテキストを送る（analysis）→ 文字のタブに表示する。
+// 解析 Worker を起動した後は（単語かフレーズのタブを初めて開いたとき。spec 12.5）、そのテキストを Worker で単語に分け、
+// 単語・フレーズのタブに集計して表示する（wordlytics の entrypoints/sidepanel/App.tsx から流用）。
+//
+// ページのハイライトは 2 系統（spec 12.4）: 漢字分類（highlight）と出現（検索の search・単語の highlightWord）。
+// 出現は 1 つだけで、検索と単語の行のどちらかを付けると、もう一方を消す。出現の要求には 1 つの続き番号を付ける（spec 12.8）。
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { AnalysisResult, AnalysisScope, BackgroundToPanel, ContentToPanel, PageChangeReason, PanelToContent, WorkerToPanel } from "@/src/shared/messages";
 import { GLYPH_FONT_FAMILY } from "@/src/core/font-style";
 import { HIGHLIGHT_CLASS_IDS, type GradedClassId, type HighlightClassId } from "@/src/core/highlight-classes";
 import { DEFAULT_SEARCH_OPTIONS, EXACT_SEARCH_OPTIONS, type SearchOptions } from "@/src/core/search";
+import type { CountOptions, LangFilter, ListMode } from "@/src/core/word/aggregate";
+import { cooccurOccurrences, cooccurrences, sentenceIds, unitItems, type CooccurOrder } from "@/src/core/word/cooccur";
+import { buildPhrases, DEFAULT_PHRASE_SIZE, ELEMENT_COUNT_OPTIONS, type PhraseSize } from "@/src/core/word/phrases";
+import { appendTerm, buildTerms, hasForm, matchTerms, parseDictionary } from "@/src/core/word/terms";
+import { aggregateUnits, unitOccurrences, type UnitList } from "@/src/core/word/units";
+import { spellingMerge } from "@/src/core/word/spelling";
+import { DEFAULT_CLOUD_PALETTE } from "@/src/core/word/cloud-style";
+import type { TokenTable } from "@/src/core/word/token-table";
 import { loadSettings, panelZoom, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
+import { loadTermText, saveTermText, watchTermText } from "@/src/shared/term-store";
 import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
 import { INJECT_FAILURE_MESSAGES } from "@/src/shared/inject-error";
+import { AnalyzerClient, type AnalyzerStatus } from "./analyzer-client";
 import { CharPickContext, type CharPick } from "./CharList";
 import { CharTypeView } from "./CharTypeView";
 import { KanjiView, type HighlightState } from "./KanjiView";
 import { SettingsView } from "./SettingsView";
 import { SearchView, type SearchResult } from "./SearchView";
+import { WordList, type ListView, type PickState, type PickTarget } from "./WordList";
+import { CooccurList } from "./CooccurList";
+import { TermEditor } from "./TermEditor";
 
 type State =
   | { status: "analyzing" }
@@ -27,12 +49,30 @@ type State =
   | { status: "idle"; message: string; noPermission?: boolean; noSelection?: boolean; detail?: string }
   | { status: "error"; message: string; detail?: string };
 
-type Tab = "charTypes" | "kanji" | "search";
-const TABS: [Tab, string][] = [
+/** 単語の解析（解析 Worker）の状態。off は Worker をまだ起動していない */
+type WordState =
+  | { status: "off" }
+  /** 単語に分けている。progress は進捗（0〜1）。辞書の読み込みを待っているときは null */
+  | { status: "tokenizing"; progress: number | null }
+  | { status: "ready"; table: TokenTable; tokenizeMs: number }
+  | { status: "error"; message: string };
+
+type Tab = "charTypes" | "kanji" | ListMode | "search";
+
+/** タブの名前と、ホバーで出す説明（単語・フレーズは wordlytics の spec 5.1） */
+const TABS: [Tab, string, string?][] = [
   ["charTypes", "文字種"],
   ["kanji", "漢字分類"],
+  [
+    "words",
+    "単語",
+    "ページに出てくる単語を、辞書の見出しの形（進めた → 進める、dogs → dog）にまとめて数えます。続けて出る名詞の並び（地球温暖化、climate change）と用語辞書の用語は、1 語として数えます",
+  ],
+  ["phrases", "フレーズ", "続けて出る 2〜3 語の言い回し（気温の上昇、影響を受ける、effects of climate）を数えます。複合語（地球温暖化）は 1 語として扱います"],
   ["search", "検索"],
 ];
+
+const isListTab = (tab: Tab): tab is ListMode => tab === "words" || tab === "phrases";
 
 /** 任意の権限（spec 2.1）。許可すると、アイコンをクリックしなくてもタブの切り替え時に分析できる */
 const ALL_SITES = { origins: ["<all_urls>"] };
@@ -67,6 +107,11 @@ function displayUrl(url: string): string {
   }
 }
 
+const fmt = (n: number) => n.toLocaleString("ja-JP");
+
+/** 解析 Worker。単語かフレーズのタブを初めて開いたときに起動し、パネルを閉じるまで止めない（spec 12.5） */
+const analyzer = new AnalyzerClient();
+
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -90,21 +135,88 @@ export function App() {
   /** 「再分析」ボタンで増やす。タブの中身を作り直し、行の開閉などの表示の状態も初めに戻す */
   const [resetCount, setResetCount] = useState(0);
 
+  // --- 単語・フレーズ（wordlytics から） ---
+  const [wordState, setWordState] = useState<WordState>({ status: "off" });
+  const [analyzerStatus, setAnalyzerStatus] = useState<AnalyzerStatus>(analyzer.status);
+  /** 最後に開いた単語かフレーズのタブ。文字のタブに移っても、一覧・共起語・ハイライトはこのタブのものを保つ */
+  const [listMode, setListMode] = useState<ListMode>("words");
+  /** 言語の絞り込み。保存しない */
+  const [lang, setLang] = useState<LangFilter>("all");
+  const countOptions = useMemo<CountOptions>(
+    () => ({ includeFunction: settings?.includeFunction ?? false, includeNumbers: settings?.includeNumbers ?? false, lang }),
+    [settings?.includeFunction, settings?.includeNumbers, lang],
+  );
+  /** 一覧の文字列の絞り込み */
+  const [wordQuery, setWordQuery] = useState("");
+  /** 「ゆれのある行だけ」。保存しない */
+  const [mergedOnly, setMergedOnly] = useState(false);
+  /** フレーズの語数と「1 回のものも表示」。保存しない */
+  const [phraseSize, setPhraseSize] = useState<PhraseSize>(DEFAULT_PHRASE_SIZE);
+  const [phraseAll, setPhraseAll] = useState(false);
+  /** 単語のタブの「複合語・用語だけ」。保存しない */
+  const [termsOnly, setTermsOnly] = useState(false);
+  /** 「一覧｜クラウド」。単語・フレーズのタブで共有する。保存しない */
+  const [view, setView] = useState<ListView>("list");
+  /** 用語辞書のテキストと、編集画面を開いているか */
+  const [termText, setTermText] = useState("");
+  const [showTermEditor, setShowTermEditor] = useState(false);
+  /** 共起語の一覧を出している対象の語（行を見分ける文字列と、行の見出し）と並び順。保存しない */
+  const [cooccur, setCooccur] = useState<{ mode: "words"; key: string; label?: string } | null>(null);
+  const [cooccurOrder, setCooccurOrder] = useState<CooccurOrder>("count");
+  /** 「一覧に戻る」の後に、対象の語の行に移る */
+  const focusPickedRow = useRef(false);
+  /** 設定・用語辞書の画面を開閉した後に、キーボードの位置を移す要素（CSS セレクター） */
+  const focusAfterSwitch = useRef<string | null>(null);
+  /** ハイライトしている単語・フレーズの行 */
+  const [pick, setPick] = useState<PickState | null>(null);
+  const pickRef = useRef<PickState | null>(null);
+  pickRef.current = pick;
+  /** 単語の出現を付けた要求の番号（前後への移動の要求に付ける） */
+  const pickSeq = useRef(-1);
+
   const connection = useRef<{ send: (msg: PanelToContent) => void; close: () => void } | null>(null);
   const settingsRef = useRef<Settings | null>(null);
   const targetTabId = useRef<number | null>(null);
   /** 分析の要求番号。タブを素早く切り替えたとき、古い要求の結果を捨てる */
   const generation = useRef(0);
-  /** ハイライトの要求番号。前の要求への応答が後から届いても表示しない */
+  /** 漢字分類のハイライトの要求番号。前の要求への応答が後から届いても表示しない */
   const highlightSeq = useRef(0);
   /** 次のハイライトで、最初の文字へスクロールする分類（チェックを入れた分類・学年を変えた教育漢字） */
   const highlightScrollTo = useRef<HighlightClassId | undefined>(undefined);
-  /** 検索の要求番号。前の検索の結果が後から届いても表示しない */
-  const searchSeq = useRef(0);
+  /**
+   * 出現（検索・単語の出現）の要求番号（spec 12.8）。前の要求への応答が後から届いても表示しない。
+   * 出現を消す（clearOccurrences）ときも進める
+   */
+  const occurrenceSeq = useRef(0);
+  /** いまページに付けている出現。search: 検索 / word: 単語・フレーズの行 */
+  const occurrenceOwner = useRef<"search" | "word" | null>(null);
   /** 次の検索を待たずにすぐ送る（文字のボックスをクリックしたとき） */
   const searchNow = useRef(false);
   /** 受け取った分析結果の数。Content Script が読み込み直後に自動で数え直したときも増える */
   const analysisCount = useRef(0);
+  /** 単語の解析の要求番号。最新の要求への結果だけを表示する */
+  const analyzeSeq = useRef(0);
+  /** 最後に受け取った分析の結果（Worker を起動したとき・辞書を読み込み直したときに解析する） */
+  const lastResult = useRef<AnalysisResult | null>(null);
+
+  /** 抽出したテキストを解析 Worker に渡す */
+  const tokenize = useCallback((res: AnalysisResult) => {
+    setWordState({ status: "tokenizing", progress: null });
+    analyzer.send({ type: "analyze", seq: ++analyzeSeq.current, extractionId: res.extractionId, text: res.text });
+  }, []);
+
+  useEffect(
+    () =>
+      analyzer.subscribe((msg: WorkerToPanel) => {
+        setAnalyzerStatus(analyzer.status);
+        if (!("seq" in msg) || msg.seq !== analyzeSeq.current) return;
+        if (msg.type === "progress")
+          setWordState((s) => (s.status === "tokenizing" ? { ...s, progress: msg.total > 0 ? msg.done / msg.total : null } : s));
+        else if (msg.type === "result") setWordState((s) => (s.status === "tokenizing" ? { status: "ready", table: msg.table, tokenizeMs: msg.elapsedMs } : s));
+        else if (msg.type === "error") setWordState({ status: "error", message: msg.message });
+      }),
+    [],
+  );
 
   const analyze = useCallback(async () => {
     const current = settingsRef.current;
@@ -113,12 +225,20 @@ export function App() {
     const update = (s: State | ((prev: State) => State)) => {
       if (gen === generation.current) setState(s);
     };
-    connection.current?.close();
+    connection.current?.close(); // Content Script はハイライトを消す
     connection.current = null;
     setState({ status: "analyzing" });
     setHighlightResult(null);
     setSearchResult(null);
     setCurrentHit(-1);
+    // パネルから分析し直したら、単語・フレーズのハイライトと共起語の一覧を解除する（spec 12.4）。検索は分析の後に検索し直す
+    ++occurrenceSeq.current;
+    occurrenceOwner.current = null;
+    setPick(null);
+    setCooccur(null);
+    ++analyzeSeq.current; // 解析中の結果を捨てる
+    lastResult.current = null;
+    setWordState(analyzer.started ? { status: "tokenizing", progress: null } : { status: "off" });
     const target = await resolveTargetTab();
     if (target?.id === undefined) {
       update({ status: "error", message: "対象のタブが見つかりません" });
@@ -134,20 +254,24 @@ export function App() {
           if (msg.type === "analysis") {
             setMainShown(false); // Content Script は抽出し直すと色を消す
             setState({ status: "ready", result: msg, changed: false, version: ++analysisCount.current });
-          }
-          else if (msg.type === "pageChanged")
+            lastResult.current = msg;
+            if (analyzer.started) tokenize(msg);
+          } else if (msg.type === "pageChanged")
             setState((s) =>
               s.status === "ready" && (!s.changed || CHANGE_PRIORITY[msg.reason] > CHANGE_PRIORITY[s.changed]) ? { ...s, changed: msg.reason } : s,
             );
-          else if (msg.type === "noSelection") setState({ status: "idle", message: NO_SELECTION_MESSAGES[msg.reason], noSelection: true });
-          else if (msg.type === "highlighted") {
+          else if (msg.type === "noSelection") {
+            ++analyzeSeq.current;
+            setState({ status: "idle", message: NO_SELECTION_MESSAGES[msg.reason], noSelection: true });
+          } else if (msg.type === "highlighted") {
             if (msg.seq === highlightSeq.current) setHighlightResult({ ranges: msg.ranges, truncated: msg.truncated, elapsedMs: msg.elapsedMs });
           } else if (msg.type === "searchResult") {
-            if (msg.seq !== searchSeq.current) return; // 検索語・オプションを変えた後に届いた、前の検索の結果
+            if (msg.seq !== occurrenceSeq.current) return; // 後から別の出現を要求した後に届いた、前の検索の結果
             setSearchResult(msg);
             setCurrentHit(msg.total > 0 ? 0 : -1);
-          }
-          else if (msg.type === "error") setState({ status: "error", message: msg.message });
+          } else if (msg.type === "wordHighlighted") {
+            if (msg.seq === occurrenceSeq.current) setPick((p) => (p ? { ...p, truncated: msg.truncated } : p));
+          } else if (msg.type === "error") setState({ status: "error", message: msg.message });
         },
         () => update({ status: "idle", message: "ページが移動または再読み込みされました。" }),
       );
@@ -163,7 +287,7 @@ export function App() {
       if (kind === "noPermission") update({ status: "idle", message: INJECT_FAILURE_MESSAGES.noPermission, noPermission: true, detail });
       else update({ status: "error", message: INJECT_FAILURE_MESSAGES[kind], detail });
     }
-  }, []);
+  }, [tokenize]);
 
   // 設定を読み込んでから最初の分析をする
   useEffect(() => {
@@ -173,6 +297,13 @@ export function App() {
       void analyze();
     });
   }, [analyze]);
+
+  // 用語辞書を読み込み、変わったら（編集画面・「用語に登録」・別のサイドパネルでの保存）数え直す
+  useEffect(() => {
+    void loadTermText().then(setTermText);
+    return watchTermText(setTermText);
+  }, []);
+  const termDict = useMemo(() => parseDictionary(termText), [termText]);
 
   // 文字の大きさ: サイドパネル全体を拡大する
   const panelSize = settings?.panelSize ?? "normal";
@@ -230,8 +361,13 @@ export function App() {
     const delay = searchNow.current ? 0 : SEARCH_DEBOUNCE_MS;
     searchNow.current = false;
     const timer = setTimeout(() => {
+      // 検索語が空でも、検索の出現を消すために送る。単語の出現を付けているときは送らない（単語の出現が消えるため）
+      if (!searchQuery && occurrenceOwner.current !== "search") return;
       const options = exactSearch ? EXACT_SEARCH_OPTIONS : { ...searchOptions, jpVariants };
-      connection.current?.send({ type: "search", query: searchQuery, options, seq: ++searchSeq.current });
+      occurrenceOwner.current = searchQuery ? "search" : null;
+      // 検索で出現を付けたら、単語・フレーズの行の印と出現の行を消す（spec 12.4。ページの出現は Content Script が置き換える）
+      if (searchQuery) setPick(null);
+      connection.current?.send({ type: "search", query: searchQuery, options, seq: ++occurrenceSeq.current });
     }, delay);
     return () => clearTimeout(timer);
   }, [version, searchQuery, searchOptions, jpVariants, exactSearch]);
@@ -273,12 +409,13 @@ export function App() {
     },
   };
 
-  // 一覧から検索しているときは ← → で前後の出現へ移り、Esc で解除する。
+  // 一覧から検索しているときは ← → で前後の出現へ移り、Esc で解除する（出現の行を出す文字種・漢字分類のタブだけ。spec 12.4）。
   // 入力欄・タブ・ヒット一覧では、それぞれのキー操作を優先する
   const charPickRef = useRef(charPick);
   charPickRef.current = charPick;
+  const charPickKeys = exactSearch && (tab === "charTypes" || tab === "kanji");
   useEffect(() => {
-    if (!exactSearch) return;
+    if (!charPickKeys) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [role="tablist"], [role="listbox"]')) return;
@@ -291,26 +428,15 @@ export function App() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [exactSearch]);
+  }, [charPickKeys]);
 
   const changeSettings = (next: Settings) => {
     const prev = settingsRef.current;
     settingsRef.current = next;
     setSettings(next);
     void saveSettings(next);
+    // 分析の対象（ルビ・非表示）を変えたら読み取り直す。数える単語（機能語・数字）は集計だけやり直す
     if (prev && (prev.includeRuby !== next.includeRuby || prev.includeHidden !== next.includeHidden)) void analyze();
-  };
-
-  /** タブの切り替え（← → Home End。WAI-ARIA のタブのパターン） */
-  const onTabKeyDown = (e: KeyboardEvent) => {
-    const i = TABS.findIndex(([id]) => id === tab);
-    const next =
-      e.key === "ArrowRight" ? (i + 1) % TABS.length : e.key === "ArrowLeft" ? (i - 1 + TABS.length) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    const id = TABS[next]![0];
-    setTab(id);
-    document.getElementById(`tab-${id}`)?.focus();
   };
 
   // 分類や学年を変えたら、前の結果をすぐ消す（ハイライトを付け直す effect は描画の後に動くので、
@@ -327,8 +453,9 @@ export function App() {
   };
 
   /**
-   * 「再分析」ボタン: 分類のハイライト・学年・検索（検索語・オプション・一覧から選んだ字）と、
-   * 表の行の開閉などの表示の状態を初めに戻してから分析し直す。表示中のタブと分析する範囲はそのまま
+   * 「再分析」ボタン（spec 12.10）: 分類のハイライト・学年・検索（検索語・オプション・一覧から選んだ字）と、
+   * 表や一覧の行の開閉などの表示の状態を初めに戻してから分析し直す（単語のハイライトと共起語の一覧は analyze で解除する）。
+   * 表示中のタブ・分析する範囲・単語の一覧の絞り込みはそのまま
    */
   const reanalyze = () => {
     setSelected([]);
@@ -359,17 +486,403 @@ export function App() {
     if (await chrome.permissions.request(ALL_SITES)) void analyze();
   };
 
+  // --- 単語・フレーズの集計（wordlytics から） ---
+  const table = wordState.status === "ready" ? wordState.table : null;
   const result = state.status === "ready" ? state.result : null;
+
+  // 表記ゆれの対応表。設定がオンのときだけ作る。解析し直さずに、集計だけやり直す
+  const lemmaMerge = useMemo(() => (table && settings?.mergeSpellingVariants ? spellingMerge(table) : null), [table, settings?.mergeSpellingVariants]);
+
+  // 用語辞書との照合。辞書と本文が変わったときだけやり直す（数え方・まとめ方を変えたときは区切り直すだけ）。
+  // 単語の表は、いつも最新の分析の結果のテキストを解析したもの（古い要求の結果は捨てている）
+  const tableText = table && result ? result.text : null;
+  const termMatches = useMemo(() => (table && tableText !== null ? matchTerms(table, tableText, termDict) : null), [table, tableText, termDict]);
+
+  // 単語のタブの単位。単語の一覧を出すときと、単語の行をハイライトしているときだけ作る
+  const needWords = listMode === "words" || pick?.mode === "words";
+  const autoCompounds = settings?.autoCompounds ?? true;
+  const words = useMemo(
+    () => (table && termMatches && needWords ? buildTerms(table, termDict, termMatches, countOptions, { autoCompounds, lemmaMerge }) : null),
+    [table, termDict, termMatches, needWords, countOptions, autoCompounds, lemmaMerge],
+  );
+
+  // フレーズ。要素は、すべての語を単位にし、複合語をいつもまとめた単位。
+  // フレーズの一覧を出すときと、フレーズの行をハイライトしているときだけ作る
+  const needPhrases = listMode === "phrases" || pick?.mode === "phrases";
+  const phraseElements = useMemo(
+    () => (table && termMatches && needPhrases ? buildTerms(table, termDict, termMatches, ELEMENT_COUNT_OPTIONS, { autoCompounds: true, lemmaMerge }) : null),
+    [table, termDict, termMatches, needPhrases, lemmaMerge],
+  );
+  const phrases = useMemo(
+    () => (table && tableText !== null && phraseElements ? buildPhrases(table, tableText, phraseSize, countOptions, phraseElements) : null),
+    [table, tableText, phraseElements, phraseSize, countOptions],
+  );
+  const unitsOf = (m: ListMode): UnitList | null => (m === "phrases" ? phrases : words);
+
+  /** 行を見分ける文字列（Row.keyText）から、集計の行の番号を探す。なければ -1 */
+  const findKeyId = (m: ListMode, key: string): number => unitsOf(m)?.keyNames.indexOf(key) ?? -1;
+
+  /**
+   * target の出現をハイライトし、focus 番目を選ぶ。出現がなければ解除する。
+   * 検索の出現は Content Script が置き換えるので、パネルでは検索語を空にしてヒット一覧を消す（spec 12.4）
+   */
+  const showOccurrences = (target: PickTarget, tbl: TokenTable, focus: number, scroll: boolean) => {
+    let intervals: number[];
+    const units = unitsOf(target.mode);
+    if (target.partner && target.mode === "words") {
+      // 共起語: 両方の語を含む文の中の、両方の出現。単語のタブの単位で数える
+      const co = units ? cooccurOccurrences(unitItems(tbl, sentenceIds(tbl), units), target.keyId, target.partner.keyId) : { intervals: [], sentences: 0 };
+      intervals = co.intervals;
+      target = { ...target, partner: { ...target.partner, sentences: co.sentences } };
+    } else intervals = units ? unitOccurrences(tbl, units, target.keyId, target.surfaceId) : [];
+    const total = intervals.length / 2;
+    if (total === 0) {
+      clearPick();
+      return;
+    }
+    const seq = ++occurrenceSeq.current;
+    pickSeq.current = seq;
+    occurrenceOwner.current = "word";
+    connection.current?.send({ type: "highlightWord", extractionId: tbl.extractionId, intervals, focus, scroll, seq });
+    setPick({ ...target, current: Math.min(focus, total - 1), total, truncated: false });
+    setExactSearch(false);
+    setSearchQuery("");
+    setSearchResult(null);
+    setCurrentHit(-1);
+  };
+
+  /** 単語・フレーズの行のハイライトを解除する。検索の出現を付けているときは、ページの出現は消さない */
+  const clearPick = () => {
+    setPick(null);
+    if (occurrenceOwner.current !== "word") return;
+    ++occurrenceSeq.current; // 解除する前の要求への応答を捨てる
+    occurrenceOwner.current = null;
+    connection.current?.send({ type: "clearOccurrences" });
+  };
+
+  /** 前後の出現へ移る（delta = -1 / 1。端まで行ったら反対の端に戻る） */
+  const movePick = (delta: number) => {
+    const p = pickRef.current;
+    if (!p || p.total === 0) return;
+    const current = (p.current + delta + p.total) % p.total;
+    setPick({ ...p, current });
+    connection.current?.send({ type: "focusOccurrence", index: current, seq: pickSeq.current });
+  };
+
+  /** 一覧の単語のクリック。同じ単語をもう一度クリックすると、次の出現へ移る */
+  const onPick = (target: PickTarget) => {
+    const p = pickRef.current;
+    if (p && p.mode === target.mode && p.keyId === target.keyId && p.surfaceId === target.surfaceId && p.partner?.keyId === target.partner?.keyId) {
+      movePick(1);
+      return;
+    }
+    if (table) showOccurrences(target, table, 0, true);
+  };
+
+  // 読み込み直後に自動で数え直したとき・数え方（機能語・数字・言語・まとめ方）や用語辞書を変えたときは、同じ単語が残っていれば付け直す（スクロールはしない）。
+  // パネルから分析し直したとき（再分析・範囲・タブの切り替えなど）は analyze で解除している。
+  // まとめ方を変えたときは、同じ単語を含む行（まとめた先）に付け直す
+  useEffect(() => {
+    const p = pickRef.current;
+    if (!p) return;
+    if (!table) return;
+    // 行のキー（keyText）と本文の文字列（surface）で探す。フレーズの語数を変えたとき・辞書から消した用語は見つからないので解除する
+    const keyId = findKeyId(p.mode, p.key);
+    const units = unitsOf(p.mode);
+    const surfaceId = p.surface !== undefined ? (units ? units.subNames.indexOf(p.surface) : -1) : undefined;
+    // 共起語の相手の語も探し直す
+    let partner = p.partner;
+    if (partner) partner = { ...partner, keyId: findKeyId(p.mode, partner.key) };
+    if (keyId < 0 || surfaceId === -1 || (partner && partner.keyId < 0)) clearPick();
+    else showOccurrences({ ...p, keyId, surfaceId, partner }, table, 0, false);
+  }, [table, countOptions, lemmaMerge, phrases, words]);
+
+  // ハイライトしているときは ← → で前後の出現へ移り、Esc で解除する（出現の行を出すタブだけ。spec 12.4）。
+  // 入力欄・タブ・切り替えでは、それぞれのキー操作を優先する
+  const pickKeys = pick !== null && tab === pick.mode;
+  useEffect(() => {
+    if (!pickKeys) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [role="tablist"], [role="radiogroup"]')) return;
+      if (e.key === "Escape") clearPick();
+      else if (e.key === "ArrowLeft") movePick(-1);
+      else if (e.key === "ArrowRight") movePick(1);
+      else return;
+      e.preventDefault();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [pickKeys]);
+
+  /** 解析 Worker を起動し、最新の分析の結果を解析する（spec 12.5）。起動していれば何もしない */
+  const startAnalyzer = () => {
+    if (analyzer.started) return;
+    analyzer.start();
+    setAnalyzerStatus(analyzer.status);
+    if (lastResult.current) tokenize(lastResult.current);
+  };
+
+  const restartAnalyzer = () => {
+    analyzer.restart();
+    setAnalyzerStatus(analyzer.status);
+    if (lastResult.current && wordState.status !== "ready") tokenize(lastResult.current);
+  };
+
+  /**
+   * タブの切り替え。単語かフレーズのタブを開くと解析 Worker を起動する。
+   * 単語とフレーズのタブを切り替えるときは、共起語の一覧を出していたら元の一覧に戻してから切り替える
+   */
+  const openTab = (id: Tab) => {
+    setTab(id);
+    if (!isListTab(id)) return;
+    startAnalyzer();
+    if (id === listMode) return;
+    if (cooccur) closeCooccur(false);
+    setListMode(id);
+  };
+
+  /** タブの切り替え（← → Home End。WAI-ARIA のタブのパターン） */
+  const onTabKeyDown = (e: KeyboardEvent) => {
+    const i = TABS.findIndex(([id]) => id === tab);
+    const next =
+      e.key === "ArrowRight" ? (i + 1) % TABS.length : e.key === "ArrowLeft" ? (i - 1 + TABS.length) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    const id = TABS[next]![0];
+    openTab(id);
+    document.getElementById(`tab-${id}`)?.focus();
+  };
+
+  /** 共起語の一覧を開く。ハイライトしている語（表示中のタブの行）が対象 */
+  const openCooccur = () => {
+    const p = pickRef.current;
+    if (!p || p.mode !== "words" || p.mode !== listMode || p.partner) return;
+    setCooccur({ mode: p.mode, key: p.key, label: p.label });
+  };
+
+  /**
+   * 「用語に登録」: ハイライトしているフレーズ・複合語の行の、最も多い本文の文字列を、用語辞書の末尾に 1 行足す。
+   * 戻り値はハイライトの行に 2 秒出す説明
+   */
+  const registerTerm = async (): Promise<string> => {
+    const p = pickRef.current;
+    if (!p) return "";
+    const form = registerForm(p);
+    if (hasForm(termDict, form)) return `「${form}」はすでに登録されています`;
+    const next = appendTerm(termText, form);
+    if (parseDictionary(next).overLimit) return "用語辞書がいっぱいのため、登録できません";
+    await saveTermText(next);
+    setTermText(next);
+    return `「${form}」を用語辞書に登録しました`;
+  };
+  const canRegister = pick !== null && !pick.partner && (pick.mode === "phrases" || (pick.mode === "words" && pick.key.startsWith("複合語\t")));
+
+  /**
+   * 「用語に登録」で足す表記: 行の最も多い本文の文字列（表記の内訳を選んでいるときも行のもの）。
+   * フレーズの行の見出しは末尾の動詞を見出し語にしていることがあり、辞書は本文の文字列で照合するので、見出しは使わない
+   */
+  function registerForm(p: PickState): string {
+    const row = wordResult?.rows.find((r) => r.keyId === p.keyId);
+    return row?.breakdown?.[0]?.surface ?? p.label ?? p.key;
+  }
+
+  /** 共起語の一覧を閉じて元の一覧に戻り、対象の語のハイライトに戻す。focus なら対象の語の行に移る */
+  const closeCooccur = (focus: boolean) => {
+    const c = cooccur;
+    setCooccur(null);
+    if (!c || !table) return;
+    const keyId = findKeyId(c.mode, c.key);
+    if (keyId < 0) {
+      clearPick();
+      return;
+    }
+    showOccurrences({ mode: c.mode, key: c.key, label: c.label, keyId }, table, 0, focus);
+    focusPickedRow.current = focus;
+  };
+
+  // 「一覧に戻る」の後、対象の語の行のボタンに移る（「一覧に戻る」ボタンが消えるので、キーボードの位置を失わないように）
+  useEffect(() => {
+    if (!focusPickedRow.current) return;
+    focusPickedRow.current = false;
+    document.querySelector<HTMLElement>('#tabpanel button.word[aria-current="true"]')?.focus();
+  });
+
+  // 設定・用語辞書の画面を開閉すると、押したボタンが消えてキーボードの位置を失うので、新しい画面の見出しか入力欄、
+  // 閉じたときは開いたボタンに移る
+  useEffect(() => {
+    const selector = focusAfterSwitch.current;
+    if (!selector) return;
+    focusAfterSwitch.current = null;
+    document.querySelector<HTMLElement>(selector)?.focus();
+  });
+  const openSettings = (open: boolean) => {
+    focusAfterSwitch.current = open ? '[data-testid="settings"] h2' : '[data-testid="open-settings"]';
+    setShowSettings(open);
+  };
+  const openTermEditor = (open: boolean) => {
+    focusAfterSwitch.current = open ? '[data-testid="term-text"]' : '[data-testid="edit-terms"]';
+    setShowTermEditor(open);
+  };
+
+  // 単語・フレーズのタブの集計（タブの先頭の延べ語数・異なり語数にも使う）
+  const wordResult = useMemo(() => {
+    if (!table) return null;
+    if (listMode === "phrases") return phrases ? aggregateUnits(table, phrases, { display: "sub", minCount: phraseAll ? 1 : 2 }) : null;
+    return words ? aggregateUnits(table, words, { display: "sub" }) : null;
+  }, [table, listMode, phrases, phraseAll, words]);
+  const excludesSome = !countOptions.includeFunction || !countOptions.includeNumbers;
+
+  // 共起語の一覧。対象の語は単語のタブの行から探す（数え方・まとめ方を変えたら集計し直す）
+  const cooccurResult = useMemo(() => {
+    if (!table || !cooccur || !wordResult || !words || listMode !== cooccur.mode) return null;
+    const keyId = findKeyId(cooccur.mode, cooccur.key);
+    const row = wordResult.rows.find((r) => r.keyId === keyId);
+    if (!row) return null;
+    return { keyId, label: row.key, ...cooccurrences(unitItems(table, sentenceIds(table), words), keyId, wordResult.rows, cooccurOrder) };
+  }, [table, cooccur, wordResult, cooccurOrder, words]);
+  // 言語の絞り込みなどで対象の語が一覧から消えたら、共起語の一覧を閉じる（解析し直している間は待つ）
+  useEffect(() => {
+    if (cooccur && table && wordResult && !cooccurResult) {
+      setCooccur(null);
+      if (pickRef.current?.partner) clearPick();
+    }
+  }, [cooccur, table, wordResult, cooccurResult]);
+
   const glyphStyle = resolveGlyphStyle(settings?.glyphStyle ?? "auto", result?.page.bodyFontFamily ?? "");
   const grandTotal = result ? result.stats.total + (settings?.spaceInTotal ? result.stats.space : 0) : 0;
 
   if (showSettings && settings) {
     return (
       <main>
-        <SettingsView settings={settings} onChange={changeSettings} onClose={() => setShowSettings(false)} />
+        {showTermEditor ? (
+          <TermEditor
+            text={termText}
+            onSave={(text) => {
+              setTermText(text);
+              void saveTermText(text);
+              openTermEditor(false);
+            }}
+            onClose={() => openTermEditor(false)}
+          />
+        ) : (
+          <SettingsView
+            settings={settings}
+            analyzerStatus={analyzerStatus}
+            onChange={changeSettings}
+            onClose={() => openSettings(false)}
+            termCount={termDict.terms.length}
+            onEditTerms={() => openTermEditor(true)}
+          />
+        )}
       </main>
     );
   }
+
+  /** 単語・フレーズのタブの中身: 解析の進み具合、延べ語数・異なり語数（spec 12.3）、一覧か共起語の一覧 */
+  const wordTab = (mode: ListMode) => {
+    if (analyzerStatus.state === "error")
+      return (
+        <p class="note" role="alert" data-testid="analyzer-status" data-state="error">
+          <span class="error">{analyzerStatus.message}</span>{" "}
+          <button onClick={restartAnalyzer} data-testid="analyzer-restart">
+            再読み込み
+          </button>
+        </p>
+      );
+    if (wordState.status === "error")
+      return (
+        <p class="status error" role="alert" data-testid="word-error">
+          {wordState.message}
+        </p>
+      );
+    if (wordState.status !== "ready" || !wordResult)
+      return (
+        <p class="status" role="status" data-testid="tokenizing">
+          {analyzerStatus.state === "ready"
+            ? `単語に分けています…${wordState.status === "tokenizing" && wordState.progress !== null ? ` ${Math.floor(wordState.progress * 100)}%` : ""}`
+            : "辞書を読み込んでいます…"}
+        </p>
+      );
+    return (
+      <>
+        {/* 解析の時間はツールチップで見られる（性能の計測では data 属性を読む） */}
+        <p
+          class="summary word-summary"
+          title={`解析 ${fmt(wordState.tokenizeMs)} ms（${fmt(result?.text.length ?? 0)} 文字）`}
+          data-testid="word-timing"
+          data-tokenize-ms={wordState.tokenizeMs}
+          data-chars={result?.text.length ?? 0}
+        >
+          延べ語数 <strong data-testid="total-words">{fmt(wordResult.summary.ja + wordResult.summary.en)}</strong>
+          <span class="sub">
+            （日本語 <span data-testid="ja-words">{fmt(wordResult.summary.ja)}</span>・英語 <span data-testid="en-words">{fmt(wordResult.summary.en)}</span>）
+          </span>
+        </p>
+        <p class="summary sub-summary">
+          <span>
+            {mode === "phrases" ? "異なりフレーズ数" : "異なり語数"} <strong data-testid="distinct-words">{fmt(wordResult.summary.distinct)}</strong>
+            {excludesSome && (
+              <span class="sub">
+                （{[!countOptions.includeFunction && "機能語", !countOptions.includeNumbers && "数字"].filter(Boolean).join("・")}を除く）
+              </span>
+            )}
+          </span>
+        </p>
+        {cooccur && cooccurResult && mode === "words" ? (
+          <CooccurList
+            pageUrl={result?.page.url ?? ""}
+            mode={mode}
+            target={cooccurResult.label}
+            targetKey={cooccur.key}
+            targetId={cooccurResult.keyId}
+            result={cooccurResult}
+            order={cooccurOrder}
+            onOrder={setCooccurOrder}
+            lang={lang}
+            onLang={setLang}
+            onBack={() => closeCooccur(true)}
+            pick={pick}
+            onPick={onPick}
+            onMove={movePick}
+            onClear={clearPick}
+          />
+        ) : (
+          <WordList
+            result={wordResult}
+            mode={mode}
+            options={countOptions}
+            merging={mode === "words" && lemmaMerge !== null}
+            mergedOnly={mergedOnly}
+            onMergedOnly={setMergedOnly}
+            autoCompounds={autoCompounds}
+            onAutoCompounds={(v) => settings && changeSettings({ ...settings, autoCompounds: v })}
+            phraseSize={phraseSize}
+            onPhraseSize={setPhraseSize}
+            phraseAll={phraseAll}
+            onPhraseAll={setPhraseAll}
+            query={wordQuery}
+            onQuery={setWordQuery}
+            onLang={setLang}
+            onCooccur={mode === "words" && pick && pick.mode === mode && !pick.partner ? openCooccur : undefined}
+            onRegister={canRegister ? registerTerm : undefined}
+            termsOnly={termsOnly}
+            onTermsOnly={setTermsOnly}
+            view={view}
+            onView={setView}
+            palette={settings?.cloudPalette ?? DEFAULT_CLOUD_PALETTE}
+            onPalette={(cloudPalette) => settings && changeSettings({ ...settings, cloudPalette })}
+            pageUrl={result?.page.url ?? ""}
+            // 出現の行は、その出現を始めたタブにだけ出す（spec 12.4）
+            pick={pick && pick.mode === mode ? pick : null}
+            onPick={onPick}
+            onMove={movePick}
+            onClear={clearPick}
+          />
+        )}
+      </>
+    );
+  };
 
   return (
     <main>
@@ -386,7 +899,7 @@ export function App() {
             </label>
           ))}
         </div>
-        <button class="open-settings" onClick={() => setShowSettings(true)} data-testid="open-settings">
+        <button class="open-settings" onClick={() => openSettings(true)} data-testid="open-settings">
           設定
         </button>
       </header>
@@ -492,16 +1005,17 @@ export function App() {
           </section>
 
           <div class="tabs" role="tablist" aria-label="分析の種類" onKeyDown={onTabKeyDown}>
-            {TABS.map(([id, label]) => (
+            {TABS.map(([id, label, description]) => (
               <button
                 key={id}
                 id={`tab-${id}`}
                 role="tab"
+                title={description}
                 aria-selected={tab === id}
                 aria-controls="tabpanel"
                 tabIndex={tab === id ? 0 : -1}
                 class={tab === id ? "active" : ""}
-                onClick={() => setTab(id)}
+                onClick={() => openTab(id)}
                 data-testid={`tab-${id}`}
               >
                 {label}
@@ -511,21 +1025,22 @@ export function App() {
 
           <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`} key={resetCount}>
             <CharPickContext.Provider value={charPick}>
-            {tab === "charTypes" && <CharTypeView stats={result.stats} spaceInTotal={settings.spaceInTotal} />}
-            {tab === "kanji" && (
-              <KanjiView
-                stats={result.stats}
-                grandTotal={grandTotal}
-                highlight={{ selected, grades, colors: settings.colors, result: highlightResult }}
-                onToggleClass={toggleClass}
-                onGrade={changeGrade}
-                onClearHighlight={() => {
-                  setHighlightResult(null);
-                  setSelected([]);
-                }}
-              />
-            )}
+              {tab === "charTypes" && <CharTypeView stats={result.stats} spaceInTotal={settings.spaceInTotal} />}
+              {tab === "kanji" && (
+                <KanjiView
+                  stats={result.stats}
+                  grandTotal={grandTotal}
+                  highlight={{ selected, grades, colors: settings.colors, result: highlightResult }}
+                  onToggleClass={toggleClass}
+                  onGrade={changeGrade}
+                  onClearHighlight={() => {
+                    setHighlightResult(null);
+                    setSelected([]);
+                  }}
+                />
+              )}
             </CharPickContext.Provider>
+            {isListTab(tab) && wordTab(tab)}
             {tab === "search" && (
               <SearchView
                 query={searchQuery}
@@ -549,10 +1064,12 @@ export function App() {
             )}
           </div>
 
-          <p class="note">
-            字形表示の書体: {GLYPH_FONT_FAMILY[glyphStyle]}
-            {settings.glyphStyle === "auto" ? `（自動。body の font-family: ${result.page.bodyFontFamily || "なし"}）` : "（設定で指定）"}
-          </p>
+          {!isListTab(tab) && (
+            <p class="note">
+              字形表示の書体: {GLYPH_FONT_FAMILY[glyphStyle]}
+              {settings.glyphStyle === "auto" ? `（自動。body の font-family: ${result.page.bodyFontFamily || "なし"}）` : "（設定で指定）"}
+            </p>
+          )}
         </>
       )}
     </main>

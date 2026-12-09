@@ -67,7 +67,7 @@ describe("配色", () => {
 
 describe("画像の SVG", () => {
   it("配色の背景と太字で描き、語の文字とフォント名を XML に入れられる形にする", () => {
-    const layout = { width: 100, height: 40, skipped: [], words: [{ index: 0, text: "R&D <a>", fontSize: 20, x: 50, y: 20, width: 60, height: 22 }] };
+    const layout = { width: 100, height: 40, minFont: 12, maxFont: 20, skipped: [], words: [{ index: 0, text: "R&D <a>", fontSize: 20, x: 50, y: 20, width: 60, height: 22 }] };
     const svg = cloudSvgMarkup(layout, ["#ffd166"], PALETTE_BACKGROUND.night, '"Segoe UI", Meiryo');
     expect(svg).toContain('<rect width="100%" height="100%" fill="#1a1d2e"/>');
     expect(svg).toContain('font-weight="bold"');

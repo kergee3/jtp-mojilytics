@@ -8,10 +8,54 @@ mojilytics には、次のデータ・ソフトウェア・辞書を含めてい
 
 | 資料 | 版 | ライセンス |
 |------|----|-----------|
-| Unicode Han Database (Unihan) — `kJis0`, `kJIS0213`, `kJoyoKanji`, `kJinmeiyoKanji`, `kJapaneseNewVariant`, `kJapaneseOldVariant` | Unicode 18.0.0 | [Unicode License v3](https://www.unicode.org/license.txt) |
-| Ideographic Variation Database (`IVD_Sequences.txt`, Adobe-Japan1 collection) | 2026-08-03 | [Unicode License v3](https://www.unicode.org/license.txt) |
+| Unicode Han Database (Unihan) — `kJis0`, `kJIS0213`, `kJoyoKanji`, `kJinmeiyoKanji`, `kJapaneseNewVariant`, `kJapaneseOldVariant` | Unicode 18.0.0 | Unicode License v3（下記） |
+| Ideographic Variation Database (`IVD_Sequences.txt`, Adobe-Japan1 collection) | 2026-08-03 | Unicode License v3（下記） |
 | Adobe CMap `UniJIS2004-UTF32-H` (Adobe-Japan1-7, [cmap-resources](https://github.com/adobe-type-tools/cmap-resources)) | fbc57bb | BSD-3-Clause, Copyright © Adobe |
 | 文部科学省「学年別漢字配当表」（平成10年告示）と「小学校学習指導要領（平成29年告示）解説 国語編」 | — | 告示（著作権法第13条） |
+
+### Unicode License v3
+
+```
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+```
 
 字形の表示には Google Fonts の [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP) / [Noto Serif JP](https://fonts.google.com/noto/specimen/Noto+Serif+JP)（SIL Open Font License 1.1）を実行時に読み込みます。
 

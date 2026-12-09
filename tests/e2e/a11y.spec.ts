@@ -64,7 +64,7 @@ test("設定の「このデータについて」に版を表示し、ライセ�
   await expect(about).toContainText("Unicode 18.0.0");
   await expect(about).toContainText("教育漢字 1,026");
   // ライセンス表記のページを開ける（日本語が化けずに表示される）
-  const [notices] = await Promise.all([panel.page.context().waitForEvent("page"), about.getByRole("button", { name: "データのライセンス表記" }).click()]);
+  const [notices] = await Promise.all([panel.page.context().waitForEvent("page"), about.getByRole("button", { name: "データ・ソフトウェア・辞書のライセンス表記" }).click()]);
   await expect(notices).toHaveURL(new RegExp(`chrome-extension://${extensionId}/licenses.html#notices$`));
   await expect(notices.getByRole("heading", { name: "mojilytics のライセンス表記" })).toBeVisible();
   await expect(notices.locator("#notices")).toContainText("文字データは、次の資料から");

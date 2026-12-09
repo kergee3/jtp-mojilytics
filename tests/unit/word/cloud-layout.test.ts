@@ -1,7 +1,19 @@
 // Phase 14: ワードクラウドの配置（spec 12 章）。文字の幅は、決まった幅を返す仮の関数で測る。
 
 import { describe, expect, it } from "vitest";
-import { cloudMaxFont, fontSizes, layoutCloud, MIN_FONT, REGION_RATIO, type CloudItem, type CloudLayout } from "@/src/core/word/cloud-layout";
+import {
+  FILL,
+  fontRange,
+  fontSizes,
+  layoutCloud,
+  MAX_FONT_SHARE,
+  MIN_FONT,
+  MIN_REGION_RATIO,
+  REGION_RATIO,
+  regionHeight,
+  type CloudItem,
+  type CloudLayout,
+} from "@/src/core/word/cloud-layout";
 
 /** 仮の幅: 日本語の字は 1 em、それ以外は 0.6 em */
 const measure = (text: string, fontSize: number) => [...text].reduce((w, ch) => w + (/[　-鿿]/.test(ch) ? 1 : 0.6), 0) * fontSize;
@@ -29,16 +41,71 @@ describe("文字の大きさ", () => {
     expect([a, b, c]).toEqual([10, 20, 30]);
   });
 
-  it("すべて同じ回数なら同じ大きさ（24px まで）", () => {
-    expect(fontSizes([3, 3, 3], 12, 48)).toEqual([24, 24, 24]);
+  it("すべて同じ回数なら、最も少ない語と最も多い語の中間の大きさ", () => {
+    expect(fontSizes([3, 3, 3], 12, 48)).toEqual([30, 30, 30]);
     expect(fontSizes([3, 3], 12, 20)).toEqual([16, 16]);
     expect(fontSizes([], 12, 48)).toEqual([]);
   });
 
-  it("最も大きい語の大きさは領域の幅の 1/10 で、20〜48px", () => {
-    expect(cloudMaxFont(120)).toBe(20);
-    expect(cloudMaxFont(300)).toBe(30);
-    expect(cloudMaxFont(800)).toBe(48);
+  it("倍率から、最も少ない語と最も多い語の大きさ（4 倍の幅。12px と 20px より小さくしない）", () => {
+    expect(fontRange(1)).toEqual([12, 48]);
+    expect(fontRange(2)).toEqual([24, 96]);
+    expect(fontRange(0.5)).toEqual([12, 24]);
+    expect(fontRange(0.1)).toEqual([12, 20]);
+  });
+});
+
+describe("領域の高さ", () => {
+  it("渡した高さを、幅の 0.5〜1.5 倍に収める。渡さなければ幅の 1.5 倍", () => {
+    expect(regionHeight(400, 500)).toBe(500);
+    expect(regionHeight(400, 100)).toBe(400 * MIN_REGION_RATIO);
+    expect(regionHeight(400, 2000)).toBe(400 * REGION_RATIO);
+    expect(regionHeight(400, undefined)).toBe(400 * REGION_RATIO);
+  });
+});
+
+describe("領域を埋める", () => {
+  /** 置いた語の外接矩形の面積の合計 */
+  const area = (l: CloudLayout) => l.words.reduce((sum, w) => sum + w.width * w.height, 0);
+
+  it("広い領域ほど、最も少ない語も最も多い語も大きく描く", () => {
+    const items = sampleItems(80);
+    const small = layoutCloud(items, { width: 320, height: 400, measure });
+    const large = layoutCloud(items, { width: 800, height: 900, measure });
+    expect(small.skipped).toEqual([]);
+    expect(large.skipped).toEqual([]);
+    expect(large.minFont).toBeGreaterThan(small.minFont);
+    expect(large.maxFont).toBeGreaterThan(small.maxFont);
+    expect(large.minFont).toBeGreaterThan(MIN_FONT);
+  });
+
+  it("語の面積が領域の FILL 近くになり、縦の領域も使う", () => {
+    const items = sampleItems(80);
+    for (const [width, height] of [
+      [320, 400],
+      [800, 500],
+      [800, 900],
+    ] as const) {
+      const l = layoutCloud(items, { width, height, measure });
+      expect(l.skipped).toEqual([]);
+      // 余白（GAP）を含まない面積なので、FILL より少し小さい
+      expect(area(l) / (width * height)).toBeGreaterThan(FILL * 0.6);
+      expect(l.height).toBeLessThanOrEqual(height);
+      expect(l.height).toBeGreaterThan(height * 0.75);
+    }
+  });
+
+  it("語が少なければ、最も多い語を幅の 1/8 より大きくしない", () => {
+    const l = layoutCloud(sampleItems(3), { width: 800, height: 900, measure });
+    expect(l.maxFont).toBeLessThanOrEqual(800 * MAX_FONT_SHARE);
+    expect(l.words[0]!.fontSize).toBe(l.maxFont);
+  });
+
+  it("見えている高さに置けない語が残れば、幅の 1.5 倍の高さまで使う", () => {
+    const items = sampleItems(100);
+    const l = layoutCloud(items, { width: 200, height: 100, measure });
+    expect(l.height).toBeGreaterThan(200 * MIN_REGION_RATIO);
+    expect(l.height).toBeLessThanOrEqual(200 * REGION_RATIO);
   });
 });
 
@@ -77,7 +144,7 @@ describe("配置", () => {
   it("最も多い語を中心に置き、置いた語と置けなかった語で入力のすべて。結果は入力の順", () => {
     const first = layout.words[0]!;
     expect(first.index).toBe(0);
-    expect(first.fontSize).toBe(cloudMaxFont(width));
+    expect(first.fontSize).toBe(layout.maxFont);
     expect(first.x).toBe(width / 2);
     expect(layout.skipped).toEqual([]);
     expect(layout.words.length + layout.skipped.length).toBe(100);
@@ -103,13 +170,19 @@ describe("配置", () => {
     );
     expect(long.words.map((w) => w.index)).toEqual([0]);
     expect(long.words[0]!.width).toBeLessThanOrEqual(200 - 8);
-    expect(long.words[0]!.fontSize).toBeLessThan(cloudMaxFont(200));
+    expect(long.words[0]!.fontSize).toBeLessThan(long.maxFont);
     expect(long.words[0]!.fontSize).toBeGreaterThanOrEqual(MIN_FONT);
     expect(long.skipped).toEqual([1]);
   });
 
   it("語がなければ高さ 0", () => {
-    expect(layoutCloud([], { width, measure })).toEqual({ words: [], skipped: [], width, height: 0 });
+    expect(layoutCloud([], { width, measure })).toEqual({ words: [], skipped: [], width, height: 0, minFont: 0, maxFont: 0 });
+  });
+
+  it("minFont と maxFont を渡すと、その大きさで置く", () => {
+    const fixed = layoutCloud(items, { width, measure, minFont: 12, maxFont: 30 });
+    expect([fixed.minFont, fixed.maxFont]).toEqual([12, 30]);
+    expect(fixed.words[0]!.fontSize).toBe(30);
   });
 
   it("100 語の配置が 100 ms 以内（置けない語が多い狭い幅も）", () => {

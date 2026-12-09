@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Many words</title></head>
+<body>
+<p id="list"></p>
+<script>
+  // 700 種類の英単語らしい語（zqaaa, zqaab, …）を並べる。一覧が 500 行を超えるときのコピー・CSV を確かめる
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const words = [];
+  for (let i = 0; i < 700; i++) words.push("zq" + letters[Math.floor(i / 676) % 26] + letters[Math.floor(i / 26) % 26] + letters[i % 26]);
+  document.getElementById("list").textContent = words.join(" ") + ".";
+</script>
+</body>
+</html>

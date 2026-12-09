@@ -85,7 +85,7 @@ export function csvCooccurLabel(target: string): string {
 }
 
 /**
- * CSV のファイル名: wordlytics-<ホスト名>-<単語|フレーズ2語|フレーズ3語|共起語-<対象の語>>-<YYYYMMDD-HHmm>.csv。
+ * CSV のファイル名: mojilytics-<ホスト名>-<単語|フレーズ2語|フレーズ3語|共起語-<対象の語>>-<YYYYMMDD-HHmm>.csv。
  * label は csvTabLabel・csvCooccurLabel の値。ext を渡すと拡張子を変える（ワードクラウドの画像は png。spec 12 章）
  */
 export function csvFileName(pageUrl: string, label: string, date: Date, ext = "csv"): string {
@@ -99,5 +99,5 @@ export function csvFileName(pageUrl: string, label: string, date: Date, ext = "c
   host = host.replace(/[^\w.-]+/g, "_");
   const p = (n: number) => String(n).padStart(2, "0");
   const stamp = `${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}-${p(date.getHours())}${p(date.getMinutes())}`;
-  return `wordlytics-${host}-${label}-${stamp}.${ext}`;
+  return `mojilytics-${host}-${label}-${stamp}.${ext}`;
 }

@@ -112,9 +112,9 @@ describe("共起語のコピー・CSV（spec 7 章）", () => {
     ]);
   });
 
-  it("ファイル名: wordlytics-<ホスト名>-共起語-<対象の語>-<日時>.csv。ファイル名に使えない文字は _ にする", () => {
+  it("ファイル名: mojilytics-<ホスト名>-共起語-<対象の語>-<日時>.csv。ファイル名に使えない文字は _ にする", () => {
     const date = new Date(2026, 11, 4, 9, 5);
-    expect(csvFileName("https://example.com/a", csvCooccurLabel("政策"), date)).toBe("wordlytics-example.com-共起語-政策-20261204-0905.csv");
+    expect(csvFileName("https://example.com/a", csvCooccurLabel("政策"), date)).toBe("mojilytics-example.com-共起語-政策-20261204-0905.csv");
     expect(csvCooccurLabel('A/B\\C:D*E?F"G<H>I|J')).toBe("共起語-A_B_C_D_E_F_G_H_I_J");
     expect([...csvCooccurLabel("語".repeat(60))].length).toBe("共起語-".length + 40);
   });

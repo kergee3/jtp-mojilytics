@@ -59,7 +59,7 @@ header {
 }
 .page-title {
   font-weight: bold;
-  margin: 12px 0 0;
+  margin: 8px 0 0;
 }
 /* ページの説明は、どのページを分析しているかが分かればよいので 1 行に収め、長ければ右端を「…」にする。
    説明の全体と URL はツールチップ（title 属性）で見られる */
@@ -79,8 +79,10 @@ header {
   justify-content: space-between;
   column-gap: 8px;
 }
+/* 大きな数字で行が高くならないよう、行の高さを詰める */
 .summary strong {
   font-size: 18px;
+  line-height: 1.2;
 }
 /* 「範囲を表示」（spec 3.5）。押している間は、ページに付ける色（薄い青）に近い背景と太字にする */
 .show-main {
@@ -102,15 +104,17 @@ header {
 /* タブ */
 .tabs {
   display: flex;
-  gap: 4px;
-  margin: 12px 0 8px;
+  /* 5 つのタブは、文字の大きさ「標準」なら最小の幅（320px）でも 1 行に収める。収まらないとき（大・特大）は折り返す（spec 12.2） */
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 8px 0;
   border-bottom: 1px solid var(--border);
 }
 .tabs button {
   border: none;
   background: none;
   color: inherit;
-  padding: 6px 10px;
+  padding: 6px 6px;
   border-bottom: 2px solid transparent;
   cursor: pointer;
   font: inherit;
@@ -160,8 +164,8 @@ header {
   padding-left: 3px;
   padding-right: 3px;
 }
-:root[data-panel-size="large"] .pct,
-:root[data-panel-size="xlarge"] .pct {
+:root[data-panel-size="large"] .stats-table .pct,
+:root[data-panel-size="xlarge"] .stats-table .pct {
   min-width: 0;
 }
 /* 文字種の名前（ひらがな など）は短いので、途中で折り返さない */
@@ -185,7 +189,7 @@ header {
   margin-right: 6px;
   vertical-align: baseline;
 }
-.pct {
+.stats-table .pct {
   position: relative;
   min-width: 64px;
 }
@@ -233,6 +237,7 @@ header {
 /* ヘッダーのボタンと切り替えは、同じフォント・大きさ・行の高さにして、文字のベースラインをそろえる
    （ボタンの既定のフォントは Chrome のボタン用のもの（Windows では Arial 13.33px）で、パネルの書体と違う） */
 .panel-header button,
+.header-buttons button,
 .scope-switch {
   font-family: inherit;
   font-size: 13px;
@@ -328,7 +333,7 @@ header {
   border-color: var(--accent);
 }
 /* 検索中の字と解除ボタン。コピーする範囲に入らないよう選択できなくする */
-.char-list .pick-bar {
+.pick-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -337,10 +342,10 @@ header {
   font-size: 12px;
   user-select: none;
 }
-.char-list .pick-bar [role="status"] {
+.pick-bar [role="status"] {
   margin-right: 4px;
 }
-.char-list .pick-bar button {
+.pick-bar button {
   min-width: 28px;
   white-space: nowrap;
 }
@@ -381,7 +386,7 @@ button.link.small {
   align-items: baseline;
   list-style: none;
   cursor: pointer;
-  margin-top: 18px;
+  margin-top: 12px;
 }
 .kanji-section > summary::-webkit-details-marker {
   display: none;
@@ -396,13 +401,13 @@ button.link.small {
   content: "▾";
 }
 .kanji-section[open] > summary {
-  margin-bottom: 0.83em;
+  margin-bottom: 6px;
 }
 .highlight-controls {
   border: 1px solid var(--border);
   border-radius: 6px;
-  margin: 10px 0;
-  padding: 6px 6px 10px;
+  margin: 8px 0;
+  padding: 6px 6px 8px;
 }
 .highlight-controls legend {
   font-size: 12px;
@@ -453,9 +458,19 @@ button.link.small {
 .settings header {
   margin-bottom: 8px;
 }
+/* 設定の区切り（共通・文字・単語・このデータについて。spec 12.9）の見出しと、その下の項目の見出し */
+.settings-group {
+  margin-top: 16px;
+}
 .settings h3 {
+  font-size: 14px;
+  margin: 0 0 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--border);
+}
+.settings h4 {
   font-size: 13px;
-  margin: 16px 0 6px;
+  margin: 10px 0 4px;
 }
 .setting {
   display: flex;
@@ -628,4 +643,416 @@ button.link.small {
   .hit-list .jp-variant {
     color: #7fd6c6;
   }
+}
+
+/* ---- 単語・フレーズのタブ（wordlytics の style.css から持ち込んだ。spec 12 章） ---- */
+/* ボタンの既定のフォントは Chrome のボタン用のものなので、パネルのフォントにそろえる */
+button {
+  font: inherit;
+}
+/* 異なり語数と「範囲を表示」。ボタンは右端に置き、幅が足りなければ次の行に回す */
+.sub-summary {
+  margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 8px;
+}
+/* 一覧の上の操作: 言語の切り替え（ラジオボタンを見えなくして、枠の中の 3 つのボタンのように見せる）と絞り込み */
+.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+}
+.lang-switch {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.lang-switch label {
+  position: relative;
+  cursor: pointer;
+}
+.lang-switch input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.lang-switch span {
+  display: inline-grid;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+/* 太字の幅を先に確保して、切り替えても幅が変わらないようにする */
+.lang-switch span::after {
+  content: attr(data-label);
+  font-weight: bold;
+  height: 0;
+  visibility: hidden;
+}
+.lang-switch input:checked + span {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  font-weight: bold;
+}
+.lang-switch input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.filter {
+  flex: 1 1 8em;
+  min-width: 6em;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 6px;
+}
+.words-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.words-table th,
+.words-table td {
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: normal;
+}
+.words-table thead th {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.words-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+.words-table .rank,
+.words-table .pos,
+.words-table .pct {
+  color: var(--muted);
+  font-size: 12px;
+}
+.words-table .pos {
+  white-space: nowrap;
+}
+.word-cell {
+  word-break: break-all;
+}
+.word {
+  font-size: 14px;
+}
+/* 開閉ボタンは、一覧を選んでコピーしたときに単語につながらないよう、選択の対象から外す */
+.expand {
+  user-select: none;
+  border: none;
+  background: none;
+  color: inherit;
+  padding: 0 4px 0 0;
+  cursor: pointer;
+}
+/* 開いても同じ表記しか出ない行（spec 5.1）の場所取り。開閉ボタンと同じ幅を取り、単語の位置をそろえる */
+.expand-placeholder {
+  visibility: hidden;
+  cursor: default;
+}
+.words-table .lang {
+  white-space: nowrap;
+}
+.lang-badge {
+  display: inline-block;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  vertical-align: 1px;
+}
+.breakdown-row td {
+  border-bottom-style: dashed;
+}
+.breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.breakdown .count {
+  color: var(--muted);
+  font-size: 12px;
+}
+/* 複合語・用語の中の出現（spec 8.3） */
+.inside {
+  margin: 0;
+  font-size: 12px;
+}
+.breakdown + .inside {
+  margin-top: 4px;
+}
+.inside-label,
+.inside .count,
+.inside .sep {
+  color: var(--muted);
+}
+.inside button.word.pick {
+  margin: 0;
+}
+.more {
+  margin-top: 8px;
+}
+/* 一覧の単語（クリックするとページ内の出現をハイライトする。spec 6 章） */
+button.word.pick {
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  padding: 0 3px;
+  margin: 0 -3px;
+  text-align: left;
+  cursor: pointer;
+  word-break: break-all;
+}
+button.word.pick:hover {
+  border-color: var(--accent);
+}
+/* ハイライトしている単語 */
+button.word.pick[aria-current="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.breakdown button.word.pick {
+  margin: 0;
+}
+.pick-buttons {
+  display: inline-flex;
+  gap: 6px;
+}
+/* 共起語の一覧（spec 11.2）: 見出しと「一覧に戻る」 */
+.cooccur-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+.cooccur-head h2 {
+  font-size: 13px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cooccur-head h2:focus {
+  outline: none;
+}
+.cooccur-head h2:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cooccur-head button {
+  white-space: nowrap;
+}
+/* 用語辞書の編集画面の見出しの右のボタン（保存・取り消し） */
+.header-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-left: auto;
+}
+/* 設定を開いたときにキーボードの位置を移す見出し。クリックで開いたときは枠を出さない */
+.settings h2:focus {
+  outline: none;
+}
+.settings h2:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* 用語辞書の編集画面（spec 9.1） */
+.term-example {
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.term-text {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 240px;
+  resize: vertical;
+  font: 13px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+.term-issues ul {
+  margin: 4px 0;
+  padding-left: 20px;
+  font-size: 12px;
+}
+.term-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* コピー・CSV の保存（spec 7 章） */
+.export-buttons {
+  display: flex;
+  gap: 4px;
+}
+.export-buttons button {
+  font-size: 12px;
+}
+/* コピー・保存の結果の表示（異体字のカードの .toast とは別）。一覧の上に重ねて出し、空のときは場所を取らない
+   （出しても消しても一覧がずれない。読み上げのため、要素は空のときも残す） */
+.list-toast {
+  position: absolute;
+  z-index: 1;
+  margin: -2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.list-toast:not(:empty) {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: Canvas;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+}
+.list-toast.error {
+  color: var(--error);
+}
+/* 表記の統合でまとめた行の「ゆれ」の印（spec 8.4）。CSS の生成内容なので、一覧を選んでコピーしても単語とつながらない */
+button.word.merged::after {
+  content: "ゆれ";
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  vertical-align: 1px;
+}
+.merged-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+}
+/* ワードクラウド（spec 12 章）。語の色は配色の背景（白か濃紺。svg の style で指定）でコントラスト比 4.5:1 以上にしたので、
+   パネルが暗い配色でも、配色の背景に描く */
+.cloud-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+}
+.cloud-head button {
+  font-size: 12px;
+}
+.cloud-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-left: auto;
+}
+.cloud-palette {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.cloud-palette select {
+  font: inherit;
+}
+.cloud-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-sizing: border-box;
+  font-family: inherit;
+}
+/* 語は太字（色の面積を増やして鮮やかに見せる。幅も太字で測っている） */
+.cloud-word {
+  cursor: pointer;
+  user-select: none;
+  font-weight: bold;
+}
+.cloud-word:hover {
+  text-decoration: underline dotted;
+}
+.cloud-word:focus {
+  outline: none;
+}
+.cloud-word:focus-visible {
+  outline: 2px solid #0072b2;
+  outline-offset: 1px;
+}
+/* ハイライトしている語は下線と枠で示す（色だけに頼らない）。枠とキーボードの位置の色は、配色の背景で見える色にする */
+.cloud-word[aria-current="true"] {
+  text-decoration: underline;
+}
+.cloud-current {
+  fill: none;
+  stroke: #1f2328;
+  stroke-width: 1.5;
+}
+.palette-night .cloud-current {
+  stroke: #ffffff;
+}
+.palette-night .cloud-word:focus-visible {
+  outline-color: #ffffff;
+}
+.cloud-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.cloud-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cloud-legend .gradient-bar {
+  display: inline-block;
+  width: 60px;
+  height: 10px;
+  margin: 0 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.cloud-legend .swatch {
+  display: inline-block;
+  margin-right: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+/* 単語・フレーズのタブの先頭の延べ語数（spec 12.3） */
+.word-summary {
+  margin-top: 0;
+}
+.sub-summary {
+  margin-bottom: 6px;
 }

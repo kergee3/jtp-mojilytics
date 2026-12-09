@@ -102,18 +102,18 @@ describe("toCsv", () => {
 describe("csvFileName", () => {
   const date = new Date(2026, 11, 3, 9, 5);
   it.each([
-    ["https://ja.wikipedia.org/wiki/x", "words", "wordlytics-ja.wikipedia.org-単語-20261203-0905.csv"],
-    ["http://127.0.0.1:8080/a.html", "words", "wordlytics-127.0.0.1-単語-20261203-0905.csv"],
-    ["file:///C:/docs/a.html", "words", "wordlytics-file-単語-20261203-0905.csv"],
-    ["not a url", "words", "wordlytics-page-単語-20261203-0905.csv"],
-    ["https://example.com/", "phrases", "wordlytics-example.com-フレーズ3語-20261203-0905.csv"],
+    ["https://ja.wikipedia.org/wiki/x", "words", "mojilytics-ja.wikipedia.org-単語-20261203-0905.csv"],
+    ["http://127.0.0.1:8080/a.html", "words", "mojilytics-127.0.0.1-単語-20261203-0905.csv"],
+    ["file:///C:/docs/a.html", "words", "mojilytics-file-単語-20261203-0905.csv"],
+    ["not a url", "words", "mojilytics-page-単語-20261203-0905.csv"],
+    ["https://example.com/", "phrases", "mojilytics-example.com-フレーズ3語-20261203-0905.csv"],
   ] as const)("%s", (url, mode, expected) => {
     expect(csvFileName(url, csvTabLabel(mode), date)).toBe(expected);
   });
   it("フレーズは語数をファイル名に入れる", () => {
-    expect(csvFileName("https://example.com/", csvTabLabel("phrases", 2), date)).toBe("wordlytics-example.com-フレーズ2語-20261203-0905.csv");
+    expect(csvFileName("https://example.com/", csvTabLabel("phrases", 2), date)).toBe("mojilytics-example.com-フレーズ2語-20261203-0905.csv");
   });
   it("ワードクラウドの画像は拡張子 png（spec 12 章）", () => {
-    expect(csvFileName("https://example.com/", csvTabLabel("words"), date, "png")).toBe("wordlytics-example.com-単語-20261203-0905.png");
+    expect(csvFileName("https://example.com/", csvTabLabel("words"), date, "png")).toBe("mojilytics-example.com-単語-20261203-0905.png");
   });
 });

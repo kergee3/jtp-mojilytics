@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>大きなページ</title></head>
+<body>
+<main id="main"></main>
+<script>
+  // ?chars=N（既定 10 万）の文字数になるまで段落を並べる。性能の計測用（tests/e2e/perf.spec.ts）。
+  // mojilytics の tests/fixtures/large.html を元に、日英混在の文章にした
+  const target = Number(new URLSearchParams(location.search).get("chars") || 100000);
+  const ja = "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。教育DXでは learning analytics を活用して、学校の教育政策を見直す。";
+  const en = "Schools use learning analytics to improve education policy. The dogs ran faster than the children expected. ";
+  const main = document.getElementById("main");
+  const frag = document.createDocumentFragment();
+  let n = 0;
+  for (let i = 0; n < target; i++) {
+    const p = document.createElement("p");
+    // 段落ごとに少し変え、強調のタグで区切ったテキストノードも作る
+    p.append(`第${i + 1}段落。` + ja.slice(0, 30));
+    const b = document.createElement("b");
+    b.textContent = ja.slice(30);
+    p.append(b, i % 3 === 0 ? en : "");
+    n += p.textContent.length;
+    frag.append(p);
+  }
+  main.append(frag);
+</script>
+</body>
+</html>

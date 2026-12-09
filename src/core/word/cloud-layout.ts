@@ -1,9 +1,12 @@
 // ワードクラウドの配置（spec 12 章）。DOM に依存しない（文字の幅を測る関数を外から渡す）ので、単体テストできる。
 //
-// 文字の大きさは回数の平方根に応じて、最も少ない語を minFont、最も多い語を maxFont にする。
-// 大きい語から順に、領域（幅 width、高さ width × 1.5 の縦長の長方形）の中心から外へ回るらせんの上で、
-// ほかの語の外接矩形と重ならない最初の位置に置く。サイドパネルは縦長なので、正方形より多くの語を置ける。
-// 乱数を使わないので、同じ入力ならいつも同じ配置になる。置けなかった語は省く。
+// 領域は幅 width × 高さ height（サイドパネルで見えている高さ。幅の 0.5〜1.5 倍に収める）。
+// 文字の大きさは回数の平方根に応じて、最も少ない語から最も多い語まで 4 倍の幅で決める。その全体の倍率は、
+// 語の外接矩形の面積の合計が領域の面積の FILL になるように求める（広い領域ほど大きく描き、領域を埋める）。
+// 最も少ない語は 12px より小さくせず、最も多い語は幅の 1/8 より大きくしない。置けない語が出たら、倍率を少しずつ下げて置き直す（2.0.0 で変えた。
+// wordlytics 1.0.0 は、最も多い語を幅の 1/10（48px まで）、最も少ない語を 12px に固め、高さを幅の 1.5 倍にしていた）。
+// 大きい語から順に、領域の中心から外へ回るらせん（領域の縦横比に合わせた楕円）の上で、
+// ほかの語の外接矩形と重ならない最初の位置に置く。乱数を使わないので、同じ入力ならいつも同じ配置になる。置けなかった語は省く。
 
 export interface CloudItem {
   text: string;
@@ -11,13 +14,14 @@ export interface CloudItem {
 }
 
 export interface CloudOptions {
-  /** 領域の幅（px）。高さは幅の REGION_RATIO 倍 */
+  /** 領域の幅（px） */
   width: number;
+  /** 領域の高さ（px）。幅の MIN_REGION_RATIO〜REGION_RATIO 倍に収める。既定は幅の REGION_RATIO 倍 */
+  height?: number;
   /** text を fontSize（px）で描いたときの幅（px） */
   measure: (text: string, fontSize: number) => number;
-  /** 最も少ない語の文字の大きさ（既定 12px） */
+  /** 最も少ない語と最も多い語の文字の大きさ。両方を渡すと、領域に合わせずにこの大きさで置く */
   minFont?: number;
-  /** 最も多い語の文字の大きさ（既定は cloudMaxFont(width)） */
   maxFont?: number;
 }
 
@@ -42,6 +46,9 @@ export interface CloudLayout {
   width: number;
   /** 描く高さ。置いた語の上下に合わせて領域を切り詰めた高さ（語がなければ 0） */
   height: number;
+  /** 使った文字の大きさ（最も少ない語と最も多い語。語がなければ 0） */
+  minFont: number;
+  maxFont: number;
 }
 
 /** 最も少ない語の文字の大きさ（px） */
@@ -52,22 +59,47 @@ const LINE_HEIGHT = 1.1;
 const GAP = 2;
 /** 領域の端の余白（px） */
 const EDGE = 4;
-/** 領域の高さ（幅に対する比） */
+/** 領域の高さの上限と下限（幅に対する比） */
 export const REGION_RATIO = 1.5;
+export const MIN_REGION_RATIO = 0.5;
+/** 最も多い語と最も少ない語の文字の大きさの比 */
+export const FONT_RATIO = 4;
+/** 最も多い語の文字の大きさの下限（px。狭い領域でも、最も多い語は目立たせる） */
+const MIN_MAX_FONT = 20;
+/** 語の外接矩形（語の間の余白を含む）の面積の合計を、領域の面積のこの割合にする */
+export const FILL = 0.6;
+/** 最も多い語の文字の大きさの上限（幅に対する比。語が少ないときに大きくなりすぎないように） */
+export const MAX_FONT_SHARE = 1 / 8;
+/** 置けない語が出たときに、倍率を下げて置き直す回数と、1 回に下げる比 */
+const RETRIES = 8;
+const SHRINK = 0.9;
 /** らせんの輪の間隔と、らせんの上で次の位置を試すまでの道のり（px） */
 const RING = 3;
 const STEP = 2;
 /** 重なりの判定に使う格子の大きさ（px） */
 const CELL = 32;
 
-/** 最も多い語の文字の大きさ（px）: 領域の幅の 1/10 を、20〜48px の範囲にしたもの */
-export function cloudMaxFont(width: number): number {
-  return Math.max(20, Math.min(48, Math.round(width / 10)));
+/**
+ * 倍率 k での、最も少ない語と最も多い語の文字の大きさ（px）。k = 1 で 12px と 48px。
+ * 最も少ない語は MIN_FONT より、最も多い語は MIN_MAX_FONT より小さくしない
+ */
+export function fontRange(k: number): [number, number] {
+  const min = Math.max(MIN_FONT, Math.round(MIN_FONT * k));
+  return [min, Math.max(min, MIN_MAX_FONT, Math.round(MIN_FONT * FONT_RATIO * k))];
+}
+
+/** 倍率の下限（最も多い語が MIN_MAX_FONT になる倍率。これより下げても大きさは変わらない） */
+const MIN_SCALE = MIN_MAX_FONT / (MIN_FONT * FONT_RATIO);
+
+/** 領域の高さ: 渡した高さを、幅の MIN_REGION_RATIO〜REGION_RATIO 倍に収める */
+export function regionHeight(width: number, height: number | undefined): number {
+  if (height === undefined) return Math.floor(width * REGION_RATIO);
+  return Math.floor(Math.min(width * REGION_RATIO, Math.max(width * MIN_REGION_RATIO, height)));
 }
 
 /**
  * 回数から文字の大きさを決める。回数の平方根を、最も少ない語で minFont、最も多い語で maxFont になるよう直線で写し、整数の px にする
- * （大きさの種類が少ないほど、ブラウザーが字を描く準備が少なくて済む）。すべて同じ回数なら、minFont と maxFont の中間（24px を上限）にする
+ * （大きさの種類が少ないほど、ブラウザーが字を描く準備が少なくて済む）。すべて同じ回数なら、minFont と maxFont の中間にする
  */
 export function fontSizes(counts: readonly number[], minFont: number, maxFont: number): number[] {
   if (counts.length === 0) return [];
@@ -79,31 +111,34 @@ export function fontSizes(counts: readonly number[], minFont: number, maxFont: n
     if (s > hi) hi = s;
   }
   if (hi === lo) {
-    const size = Math.min(24, Math.round((minFont + maxFont) / 2));
+    const size = Math.round((minFont + maxFont) / 2);
     return counts.map(() => size);
   }
   return counts.map((c) => Math.round(minFont + ((Math.sqrt(c) - lo) / (hi - lo)) * (maxFont - minFont)));
 }
 
 /**
- * らせん（r = RING / 2π × θ）の上の、道のり STEP ごとの点（中心からのずれ）。半径 maxRadius まで。
- * どの語も同じ点の列をたどるので、幅ごとに 1 回だけ作る
+ * らせん（r = RING / 2π × θ）の上の、道のり STEP ごとの点（中心からのずれ）。領域 W × H の縦横比に合わせた楕円にし
+ * （横に √(W/H) 倍、縦に √(H/W) 倍）、領域の角に届くまで続ける。どの語も同じ点の列をたどるので、領域ごとに 1 回だけ作る
  */
-function spiralPoints(maxRadius: number): { dx: Float64Array; dy: Float64Array } {
+function spiralPoints(W: number, H: number): { dx: Float64Array; dy: Float64Array } {
   const ringPerRad = RING / (2 * Math.PI);
+  const ax = Math.sqrt(W / H);
+  const ay = Math.sqrt(H / W);
+  const maxRadius = Math.sqrt((W * H) / 2) + RING;
   const xs: number[] = [];
   const ys: number[] = [];
   for (let theta = 0; ; ) {
     const r = ringPerRad * theta;
     if (r > maxRadius) break;
-    xs.push(r * Math.cos(theta));
-    ys.push(r * Math.sin(theta));
+    xs.push(r * Math.cos(theta) * ax);
+    ys.push(r * Math.sin(theta) * ay);
     theta += Math.min(0.5, STEP / Math.max(r, 1));
   }
   return { dx: Float64Array.from(xs), dy: Float64Array.from(ys) };
 }
 
-let spiralCache: { maxRadius: number; points: ReturnType<typeof spiralPoints> } | null = null;
+let spiralCache: { key: string; points: ReturnType<typeof spiralPoints> } | null = null;
 
 /** 置いた語の外接矩形（余白を含む）を、格子のます目ごとに引けるようにしたもの */
 class RectIndex {
@@ -161,25 +196,78 @@ class RectIndex {
 /** 語を配置する。items は回数の多い順（一覧の順位の順）を想定するが、順序によらず大きい語から置く */
 export function layoutCloud(items: readonly CloudItem[], options: CloudOptions): CloudLayout {
   const W = Math.max(0, Math.floor(options.width));
-  const minFont = options.minFont ?? MIN_FONT;
-  const maxFont = Math.max(minFont, options.maxFont ?? cloudMaxFont(W));
-  const sizes = fontSizes(
-    items.map((it) => it.count),
-    minFont,
-    maxFont,
-  );
+  const H = regionHeight(W, options.height);
+  const counts = items.map((it) => it.count);
+  if (options.minFont !== undefined && options.maxFont !== undefined)
+    return place(items, options.measure, W, H, options.minFont, Math.max(options.minFont, options.maxFont), counts);
+
+  // 語の面積の合計が領域の FILL になる倍率を、二分法で求める（面積は倍率とともに増える）
+  const target = FILL * W * H;
+  const inner = W - 2 * EDGE;
+  const areaAt = (k: number) => {
+    const [min, max] = fontRange(k);
+    const sizes = fontSizes(counts, min, max);
+    let sum = 0;
+    for (let i = 0; i < items.length; i++) {
+      const size = sizes[i]!;
+      sum += (Math.min(inner, options.measure(items[i]!.text, size)) + 2 * GAP) * (size * LINE_HEIGHT + 2 * GAP);
+    }
+    return sum;
+  };
+  // 倍率の上限: 最も多い語が幅の MAX_FONT_SHARE になる倍率（語が少なく、領域を埋めきれないときはここで止める）
+  const maxScale = Math.max(MIN_SCALE, (W * MAX_FONT_SHARE) / (MIN_FONT * FONT_RATIO));
+  let k = MIN_SCALE;
+  if (areaAt(maxScale) <= target) k = maxScale;
+  else if (areaAt(k) < target) {
+    let lo = k;
+    let hi = maxScale;
+    for (let n = 0; n < 20; n++) {
+      const mid = (lo + hi) / 2;
+      if (areaAt(mid) < target) lo = mid;
+      else hi = mid;
+    }
+    k = lo;
+  }
+  // 置けない語が出たら、倍率を下げて置き直す。置けない語が最も少ない配置（同じなら大きい方）を使う
+  let best: CloudLayout | null = null;
+  for (let n = 0; n <= RETRIES; n++) {
+    const [min, max] = fontRange(k);
+    const layout = place(items, options.measure, W, H, min, max, counts);
+    if (!best || layout.skipped.length < best.skipped.length) best = layout;
+    if (layout.skipped.length === 0 || k <= MIN_SCALE) break;
+    k = Math.max(MIN_SCALE, k * SHRINK);
+  }
+  // 最も小さくしても置けない語が残り、領域が高さの上限より低ければ、上限の高さで置き直す（見えている高さを超えてもよい）
+  const tallest = regionHeight(W, undefined);
+  if (best!.skipped.length > 0 && H < tallest) {
+    const [min, max] = fontRange(k);
+    const layout = place(items, options.measure, W, tallest, min, max, counts);
+    if (layout.skipped.length < best!.skipped.length) best = layout;
+  }
+  return best!;
+}
+
+/** 決めた大きさの範囲で、語を領域 W × H に置く */
+function place(
+  items: readonly CloudItem[],
+  measure: CloudOptions["measure"],
+  W: number,
+  H: number,
+  minFont: number,
+  maxFont: number,
+  counts: readonly number[],
+): CloudLayout {
+  const sizes = fontSizes(counts, minFont, maxFont);
   // 大きい語から置く（同じ大きさなら入力の順）
   const order = items.map((_, i) => i).sort((a, b) => sizes[b]! - sizes[a]! || a - b);
 
-  const H = Math.floor(W * REGION_RATIO);
   const index = new RectIndex(W, H, items.length);
   const placed: PlacedWord[] = [];
   const skipped: number[] = [];
   const center = W / 2;
   const middle = H / 2;
-  // 領域の角まで届いたら、らせんの残りはすべて領域の外
-  const maxRadius = Math.hypot(W, H) / 2 + RING;
-  if (spiralCache?.maxRadius !== maxRadius) spiralCache = { maxRadius, points: spiralPoints(maxRadius) };
+  const key = `${W}x${H}`;
+  if (spiralCache?.key !== key) spiralCache = { key, points: spiralPoints(Math.max(W, 1), Math.max(H, 1)) };
   const { dx, dy } = spiralCache.points;
   const nPoints = dx.length;
   const inner = W - 2 * EDGE;
@@ -190,11 +278,11 @@ export function layoutCloud(items: readonly CloudItem[], options: CloudOptions):
   for (const i of order) {
     const text = items[i]!.text;
     let fontSize = sizes[i]!;
-    let w = options.measure(text, fontSize);
+    let w = measure(text, fontSize);
     // 長い語が領域に収まらなければ、収まる大きさまで小さくする（minFont より小さくはしない）
     if (w + 2 * GAP > inner && w > 0) {
       fontSize = Math.max(minFont, Math.floor(fontSize * ((inner - 2 * GAP) / w)));
-      w = options.measure(text, fontSize);
+      w = measure(text, fontSize);
     }
     const h = fontSize * LINE_HEIGHT;
     const hw = w / 2 + GAP;
@@ -233,7 +321,7 @@ export function layoutCloud(items: readonly CloudItem[], options: CloudOptions):
 
   placed.sort((a, b) => a.index - b.index);
   skipped.sort((a, b) => a - b);
-  if (placed.length === 0) return { words: [], skipped, width: W, height: 0 };
+  if (placed.length === 0) return { words: [], skipped, width: W, height: 0, minFont: 0, maxFont: 0 };
   // 置いた語の上下に合わせて切り詰める（空いた帯を描かない）
   let top = Infinity;
   let bottom = -Infinity;
@@ -243,7 +331,7 @@ export function layoutCloud(items: readonly CloudItem[], options: CloudOptions):
   }
   const shift = top - EDGE;
   const words = placed.map((p) => ({ ...p, y: round2(p.y - shift), x: round2(p.x) }));
-  return { words, skipped, width: W, height: Math.ceil(bottom - top + 2 * EDGE) };
+  return { words, skipped, width: W, height: Math.ceil(bottom - top + 2 * EDGE), minFont, maxFont };
 }
 
 function round2(v: number): number {
