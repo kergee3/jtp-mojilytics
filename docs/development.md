@@ -281,6 +281,111 @@ jtp-wordlytics の Phase 17（2026-12-06）で入れた「本文」を、mojilyt
 - 一覧の上を広くするため、ページの情報と総文字数を 3 行から 2 行にまとめた（2026-12-06。wordlytics と同じ。spec 4.3）。URL は説明のツールチップに、テキストノードの数と処理時間は総文字数の行のツールチップに移した。E2E テストは、URL を `page-title` の `data-url`、時間を `timing` の `title` で確かめるように直した。性能の計測（`perf.spec.ts`）も `timing` の `title` を読む
 - 国会会議録のページで、一覧の字のクリック（検索）で最初の出現ではなく発言の中ほどが表示されていたのを直した（2026-12-06。wordlytics の Phase 17 と同じ。spec 7.2）。文書はスクロールせず内側の箱（`.mainPaneInner`）だけがスクロールし、発言全体が 1 つのテキストノードに入っている。`scrollIntoView` は要素の中央を出し、文字の位置での合わせ直しは文書（`window.scrollBy`）だけだったので効かなかった。`scrollToOffset`（`extract.ts`）で内側の箱も文字の位置で合わせ、分類のハイライトの「見えていればスクロールしない」判定も箱の見えている部分で行うようにした。スクロールは `behavior: "instant"` にした（ページの `scroll-behavior: smooth` で測り違えないように）。フィクスチャー `inner-scroll.html`（wordlytics のものに常用外の字を 1 つ加えた）で、直す前のコードでは箱が 1,380 px 動くことを確かめた
 
+### wordlytics の統合（Phase 10〜16。2.0.0）
+単語の出現頻度を分析する姉妹版の jtp-wordlytics（非公開のリポジトリ。ストアには出していない）を mojilytics に統合し、サイドパネルのタブを「文字種｜漢字分類｜単語｜フレーズ｜検索」にする（2026-12-09 に決定）。wordlytics は mojilytics から流用して作ったので作りは同じだが、抽出・Content Script・パネルにはそれぞれ別に手を入れてきた。Phase 9 のように、同じ修正を両方に入れる手間をなくす。
+
+**方針**
+
+| 項目 | 決定 | 理由 |
+|------|------|------|
+| ストア | 公開中のアイテム（`epcmppfebmjfkbknhhleepkcfelpglmf`）を 2.0.0 に更新する。wordlytics は単独では公開しない（wordlytics 1.0.0 は提出しない） | 利用者は別のアイテムに移せない。wordlytics は公開していないので、失うものがない |
+| 名前 | 「mojilytics」を残し、副題を変える（案: 「mojilytics - 文字・単語の分析」。Phase 15 で決める） | 今の利用者・リポジトリ・アイコン（「じ」）とつながる |
+| リポジトリ | このリポジトリにまとめる。jtp-wordlytics は `d616fbe`（wordlytics 1.0.0）で止め、2.0.0 を公開したらアーカイブする。wordlytics の履歴はそちらに残す | ストアの掲載情報のホームページ・サポート・プライバシーポリシーの URL が、このリポジトリを指している |
+| ブランチ | `integrate-wordlytics` で進め、フェーズごとにコミットする。main は公開中の 1.3.0 のまま残し、2.0.0 を出すときにマージする。1.3.0 のソースには `v1.3.0` のタグを付けた（`775f8c2`。1.3.0 の zip はこのコミットから作った） | 統合の途中でも、1.3 系の修正を main から出せるようにする |
+| コードの基準 | mojilytics に、wordlytics の単語の解析を加える。mojilytics の今のテストは、パスも期待値も変えずに通るようにし、統合の間の回帰テストにする | 利用者の今の動作と、保存されている設定を守る |
+| 権限 | 変えない。wordlytics の権限（`sidePanel`・`activeTab`・`scripting`・`storage`）は、すべて mojilytics の権限に含まれる | 権限を足すと、更新のときに利用者に確認が出て、承認するまで拡張機能が無効になる |
+| 設定 | 項目を合わせる。両方とも `chrome.storage.sync` の `settings` に保存している。共通の項目（`includeRuby`・`includeHidden`・`panelSize`）は名前も意味も同じで、ほかの項目は重ならない。用語辞書は `chrome.storage.local` の別のキー | 1.3.0 で保存した設定が、そのまま読める |
+| 単語の解析 | 解析 Worker は、単語かフレーズのタブを初めて開いたときに起動する。文字の分析は今と同じく Content Script ですぐに行う | 辞書を読み込んだ Worker は約 155MB で、初回は約 1 秒かかる（wordlytics の spec 15 章）。文字種・漢字分類・検索だけを使う人に、この負担をかけない |
+| ハイライト | 2 系統にする。(1) 漢字分類（複数の色）、(2) 出現（検索のヒットと、単語・フレーズの出現。◀ ▶ で移る）。出現は最後に操作したもの 1 つだけにする。タブを切り替えても、どちらも消さない | 分類と出現は重ねて見たいが、出現が 2 つあると ◀ ▶ がどちらの移動か分からない |
+| タブ | 文字種｜漢字分類｜単語｜フレーズ｜検索。共起語とワードクラウドは、wordlytics と同じく単語のタブの中に置く | |
+| パッケージ | 約 156KB から約 17MB になる（kuromoji.js の辞書。gzip 済みで、それ以上縮まない） | 利用者は自動更新で一度だけダウンロードする |
+
+**wordlytics のファイルの行き先**（wordlytics の `d616fbe` から持ち込む）
+
+| wordlytics | 統合後 |
+|------------|--------|
+| `src/core/` の単語の処理（`analyze`・`ja-tokenizer`・`en-tokenizer`・`lang-split`・`pos`・`stopwords`・`token-table`・`text-utils`・`units`・`terms`・`phrases`・`aggregate`・`spelling`・`cooccur`・`cloud-layout`・`cloud-style`・`export`・`variants`） | `src/core/word/` に置く。wordlytics の `variants.ts`（異体字セレクタの処理と、解析の前に異体字を代表の字に置き換える対応表）は、mojilytics の `src/core/variants.ts`（AJ1 の異体字）とは別物 |
+| `src/data/ja-variants.json`・`src/data/UNICODE-LICENSE.txt` | 持ち込まない。`ja-variants.json` は mojilytics の `src/data/jp-variants.json` とバイト単位で同じなので、それを読む。Unicode のライセンスは `THIRD_PARTY_NOTICES.md` にある |
+| `src/core/main-content.ts`、`src/content/main-content.ts`・`highlight.ts`・`selection.ts`、`src/shared/inject-error.ts`、`entrypoints/sidepanel/connection.ts`、`entrypoints/background.ts` | 持ち込まない。違いはコメントと名前（wordlytics／mojilytics）だけか、mojilytics のほうにクリップボードの代わりの処理が加わっているだけなので、mojilytics のものを使う |
+| `src/content/extract.ts` | wordlytics のもの（ブロックの境界に改行を入れ、改行をつめる要素の中のソースの改行を空白にする）を使い、1 つにする。文字の集計では、どのセグメントにも属さない境界の改行を数えない。属性名は `data-mojilytics-ui`、ハイライトの名前は `mojilytics-*` のまま |
+| `src/content/occurrences.ts` | 持ち込み、検索のハイライト（`search-session.ts`）と同じ「出現」のハイライトにする（Phase 12） |
+| `src/worker/`（`analyzer.ts`・`dict-loader.ts`）、`src/shared/term-store.ts` | そのまま持ち込む |
+| `src/shared/messages.ts`・`settings.ts`、`entrypoints/content.ts` | 合わせて 1 つにする（Phase 11・12） |
+| `entrypoints/sidepanel/` の `WordList.tsx`・`CooccurList.tsx`・`TermEditor.tsx`・`WordCloud.tsx`・`analyzer-client.ts` | そのまま持ち込む。`App.tsx`・`SettingsView.tsx`・`style.css`・`index.html` は合わせる（Phase 13） |
+| `scripts/licenses-page.ts` | wordlytics のもの（同梱しているソフトウェアのライセンスの全文も載せられる）を使う |
+| `wxt.config.ts`・`package.json` | 辞書のコピー（`build:publicAssets` で `dict/` へ）、解析器の版（`__ANALYZER_VERSIONS__`）、依存（`@patdx/kuromoji`・`wink-nlp`・`wink-eng-lite-web-model`）を加える |
+| `tests/unit/` | `tests/unit/word/` に置く。`inject-error`・`licenses-page`・`main-content` のテストは 1 つにする |
+| `tests/e2e/`・`tests/fixtures/` | `tests/e2e/word/`・`tests/fixtures/word/` に置く（フィクスチャーの名前が 7 つ重なる: `basic`・`editable`・`inner-scroll`・`large`・`main-content`・`selection`・`store-demo`）。重なっているテスト（`a11y`・`perf`・`edge-cases`・`main-content`・`store-screenshots`）と `fixtures.ts` は Phase 14 で 1 つにする |
+| `.github/workflows/ci.yml` | wordlytics のもの（actions v7、`upload-artifact` の `include-hidden-files: true` と `if-no-files-found: error`）にする。`.output` は `.` で始まるフォルダーなので、upload-artifact v4.4 以降は指定しないと対象から外れる。mojilytics の今の設定では、zip がアップロードされていないおそれがある |
+| `THIRD_PARTY_NOTICES.md`・`PRIVACY.md`・`docs/store/`・`README.md` | 合わせて書き直す（Phase 15） |
+
+### Phase 10: 統合の準備と仕様
+1. この節（方針とファイルの行き先）を書き、`integrate-wordlytics` ブランチと `v1.3.0` のタグを作る（2026-12-09 に済み。タグはまだ push していない）
+2. spec.md に「wordlytics の統合」の章を書く（2026-12-09 に済み。spec 12 章）: タブ、ヘッダー（総文字数と語数）、ハイライトの 2 系統、解析 Worker の起動、設定画面の区切り、「再分析」で戻すもの・戻さないもの、メッセージの型。wordlytics の spec の中身を各章に入れるのは Phase 15
+
+**完了条件**: 統合の仕様を spec.md に書いた。
+
+**結果**（2026-12-09）
+- spec.md に「12. wordlytics の統合」を書き、決定事項に Q15 を足した。中身は、構成の変わるところ・タブ・ヘッダーと語数・ハイライトの 2 系統・解析 Worker の起動・抽出・テキストの受け渡し・メッセージの型・設定画面・「再分析」ボタン
+- 上の手順から変えたこと: 延べ語数・異なり語数は、ヘッダーではなく単語とフレーズのタブの中の先頭に出す（spec 12.3）。ヘッダーに置くと、タブを切り替えるたびにタブの位置が上下するため
+- 書きながら決めたこと
+  - 抽出を 1 つにすると、検索はブロックをまたぐ文字列（`<p>東京</p><p>都</p>` の「東京都」）に一致しなくなる（spec 12.6）。mojilytics のテストでこれに当たるものがあれば、Phase 11 で分かる
+  - 「再分析」ボタンは、単語の解析中でも押せるようにする（spec 12.5。wordlytics は解析が終わるまで押せなかった）
+  - 単語の出現のハイライトは、1.3.0 の検索のハイライトの名前（`mojilytics-search`）を使う。1.3.0 の E2E テストがこの名前を読むため（spec 12.4）
+  - 「再分析」ボタンでは、単語の一覧の上の絞り込み（言語・文字列など）を戻さない。wordlytics 1.0.0 と同じ（spec 12.10）
+
+### Phase 11: コードの持ち込みと共通部品の統一
+1. 上の表のとおり、wordlytics のファイルを持ち込み、依存を加える。持ち込むコミットのメッセージに、wordlytics の元のコミット（`d616fbe`）を書く
+2. 抽出を wordlytics の `extract.ts` にする。文字の集計に渡すのは、セグメントの範囲の文字だけにする。ソースの改行を空白にしても、空白・制御の数と文字の一覧が変わらないことを確かめる
+3. 設定（`settings.ts`）の項目を合わせる。1.3.0 で保存した設定を読み込んで、値が変わらないことを単体テストで確かめる
+4. `wxt.config.ts`: 辞書を `dict/` にコピーし、解析器の版を埋め込む。`licenses.html` に kuromoji.js・IPADIC・winkNLP と英語モデルのライセンスを加える
+
+**完了条件**: mojilytics のテスト（単体・E2E）が、期待値を変えずにすべて通る。wordlytics の単体テストが `tests/unit/word/` で通る。`npm run zip` で作った zip に辞書が入る。
+
+### Phase 12: Content Script とメッセージ
+1. ポートは 1 つにする。分析の応答に、文字の集計の結果と、抽出したテキスト（単語の解析に渡すもの）と抽出の番号（`extractionId`）を入れる。パネルは、Worker を起動するまでテキストを持っておく
+2. メッセージの型（`messages.ts`）を合わせる: 文字の分析・漢字分類のハイライト・検索・異体字（mojilytics）と、単語の出現のハイライト・移動（wordlytics）
+3. 出現のハイライト: 検索のヒットと単語・フレーズの出現を同じ名前のハイライトにし、片方を付けたらもう片方を消す。◀ ▶ の移動（検索のヒットの移動と `focusOccurrence`）も 1 つの仕組みにする。漢字分類のハイライトは別に残す
+4. ページの変更の検知・選択範囲・本文の検出は、今のまま（両方とも同じ作り）
+
+**完了条件**: mojilytics の E2E テストが通る。wordlytics のフィクスチャーで、抽出したテキストが wordlytics 1.0.0 と同じになる。
+
+### Phase 13: サイドパネル
+1. タブ「文字種｜漢字分類｜単語｜フレーズ｜検索」（既定は文字種）。パネルの最小幅と、文字の大きさ「特大」でタブが収まるかを確かめ、収まらなければ折り返す
+2. ヘッダーは 1.3.0 と同じ 3 行（ボタン・ページの説明・総文字数）で、どのタブでも同じにする。延べ語数・異なり語数は、単語とフレーズのタブの中の先頭に出す（spec 12.3）
+3. 解析 Worker: 単語かフレーズのタブを初めて開いたときに起動し、辞書の読み込み中と解析中は進捗を出す。起動した後は、分析（再分析・範囲の切り替え・自動の数え直し）のたびに単語の解析もする
+4. 単語・フレーズのタブ: wordlytics の一覧・共起語・ワードクラウド・用語辞書・コピーと CSV
+5. 設定画面を区切る: 共通（自動分析・文字の大きさ・ルビ・非表示のテキスト）／文字（空白・ハイライトの色・検索の日本の異体字・字形の書体）／単語（機能語・数・表記ゆれ・用語辞書）／このデータについて（文字データと解析器の版、辞書の読み込み時間、ライセンス）
+6. 「再分析」: 両方の「戻すもの」を合わせる。表示中のタブ・分析する範囲・設定は戻さない
+
+**完了条件**: mojilytics の E2E テストと、`tests/e2e/word/` に移した wordlytics の E2E テスト（タブの名前などを直したもの）がすべて通る。
+
+### Phase 14: テストの統合・性能・アクセシビリティ
+1. E2E テスト: 重なっているテスト（`a11y`・`perf`・`edge-cases`・`main-content`・`store-screenshots`）と `fixtures.ts` を 1 つにし、フィクスチャーを整理する。加えるもの: タブを切り替えてもハイライトが残ること、検索と単語の出現のハイライトが入れ替わること、単語かフレーズのタブを開くまで Worker を起動しないこと
+2. 性能（`PERF=1`）: 文字の分析の Content Script 内の時間が、1.3.0（10 万文字 29 ms・100 万文字 271 ms）と同じくらいであること。単語のタブの初回（辞書の読み込みを含む）が 1 秒前後、タブの切り替えが 200 ms 以内であること。抽出したテキストをパネルに送る時間も測る
+3. アクセシビリティ: 5 つのタブのキー操作（← → Home End）と読み上げ
+4. 実際のページ（日本語版・英語版 Wikipedia、国会会議録、青空文庫）で、5 つのタブを通して確かめる
+
+**完了条件**: テストがすべて通る。性能が上の目安を満たし、spec に記録した。
+
+### Phase 15: 文書と公開の準備
+1. spec.md: wordlytics の spec の内容を各章に入れ、版を 2.0 にする。wordlytics の決定事項（Q1〜Q32）を、番号を付け直して入れる
+2. この文書: 「動かし方」（辞書を含むビルド、単語のテスト）、技術スタック、ディレクトリ構成を直し、wordlytics の開発のコツ（Worker のデバッグ、位置の単位）を加える
+3. `README.md`（機能の一覧）、`PRIVACY.md`（単語の解析も端末の中で行うこと、用語辞書を端末に保存すること）、`THIRD_PARTY_NOTICES.md`（kuromoji.js・IPADIC・winkNLP と英語モデル）、`CONTRIBUTING.md`
+4. 掲載情報（`docs/store/listing.md`）: 名前の副題、概要、説明文（5 つのタブの節）、単一用途の説明（文字と単語の分析を 1 つの用途として書く）、審査のテスト手順。権限が必要な理由とデータの使用は変わらない
+5. ストアの画像: スクリーンショット 5 枚（タブごとに 1 枚）とプロモーション タイル（G）
+6. 版を 2.0.0 にし、`npm run zip` で zip を作る。CI を wordlytics の設定にする（上の表）
+
+**完了条件**: CI が通り、2.0.0 の zip と掲載情報がそろう。
+
+### Phase 16: 公開
+1. ダッシュボードで**公開中のアイテム**（`epcmpp…`）を開き、その「パッケージ」に 2.0.0 の zip を上げる（「新しいアイテム」からではない。Phase 8 の結果）。掲載情報と画像を更新する
+2. 審査に提出するとき、合格したらすぐに公開する設定をオフにして、公開の時期を自分で決められるようにする
+3. 合格したら、`integrate-wordlytics` を main にマージして push し、`v2.0.0` のタグを付けてから公開する
+4. 公開の記録を Phase 8 の結果に書く。jtp-wordlytics の README に mojilytics に統合したことを書いて、リポジトリをアーカイブする
+
+**完了条件**: 2.0.0 が一般公開され、jtp-wordlytics をアーカイブした。
+
 ## 4. 開発のコツ
 
 - **コマンド**: `npm run build` / `npm test` / `npm run compile`（型チェック）。使い方は冒頭の「[動かし方](#動かし方)」を参照
