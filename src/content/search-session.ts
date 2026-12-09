@@ -1,5 +1,6 @@
 // ページ上の検索（spec 7 章）: 検索、ヒットのハイライト、選んだヒットへのスクロール。
 // ヒットの中の AJ1 異体字グループの文字には特別ハイライトを付け、クリックされた文字を判定する（spec 8.1・8.2）。
+// 2.0.0 から、単語・フレーズの出現も同じハイライトで付ける（spec 12.4。検索のヒットと出現のどちらか 1 つだけ）。
 
 import { contextOf, normalizeText, search, SearchError, type Normalized, type SearchHit, type SearchOptions } from "@/src/core/search";
 import { graphemes } from "@/src/core/segment";
@@ -114,13 +115,27 @@ export class SearchSession {
     };
   }
 
-  /** index 番目のヒットを強調し、画面の中央へスクロールする */
-  focus(index: number) {
+  /**
+   * 単語・フレーズ・共起語の出現をハイライトし、focus 番目を選ぶ（spec 12.4）。検索のヒットと同じハイライトで付け、
+   * 前の検索のヒットと異体字の特別ハイライトは消す（出現は 1 つだけ）。intervals は [start0, end0, start1, end1, …]
+   */
+  showOccurrences(intervals: number[], focus: number, scroll: boolean): { total: number; ranges: number; truncated: boolean } {
+    this.clear();
+    const ex = this.extracted;
+    if (!ex) return { total: 0, ranges: 0, truncated: false };
+    for (let i = 0; i + 1 < intervals.length; i += 2) this.hits.push({ start: intervals[i]!, end: intervals[i + 1]! });
+    const result = this.hitHighlighter.apply(ex, [{ ...HIT_LAYER, intervals: this.hits.map((h) => [h.start, h.end]) }]);
+    if (this.hits.length > 0) this.focus(Math.min(focus, this.hits.length - 1), scroll);
+    return { total: this.hits.length, ...result };
+  }
+
+  /** index 番目のヒット（出現）を強調し、scroll が真なら画面の中央へスクロールする */
+  focus(index: number, scroll = true) {
     const ex = this.extracted;
     const hit = this.hits[index];
     if (!ex || !hit) return;
     this.currentHighlighter.apply(ex, [{ ...CURRENT_LAYER, intervals: [[hit.start, hit.end]] }]);
-    scrollToOffset(ex, hit.start);
+    if (scroll) scrollToOffset(ex, hit.start);
   }
 
   /** 特別ハイライトした文字がある文書 */

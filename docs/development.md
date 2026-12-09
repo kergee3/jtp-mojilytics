@@ -360,6 +360,14 @@ jtp-wordlytics の Phase 17（2026-12-06）で入れた「本文」を、mojilyt
 
 **完了条件**: mojilytics の E2E テストが通る。wordlytics のフィクスチャーで、抽出したテキストが wordlytics 1.0.0 と同じになる。
 
+**結果**（2026-12-09）
+- メッセージ（`messages.ts`）: 分析の応答（`analysis`）に `extractionId` と `text` を加えた。`highlightWord`・`focusOccurrence`（1.3.0 の `focusHit` に代えた）・`clearOccurrences` と、応答の `wordHighlighted` を足した（spec 12.8）
+- 出現のハイライト: wordlytics の `occurrences.ts` は持ち込まず、`SearchSession` に `showOccurrences` を足した。検索のヒットと単語の出現が同じハイライト（`mojilytics-search`・`mojilytics-search-current`）・同じ移動とスクロールを使うので、片方を付けるともう片方が消える。異体字の特別ハイライトとポップアップは、単語の出現では消す
+- `focusOccurrence` の番号: spec 12.8 で「出現の要求に 1 つの続き番号」と書いたが、移動のたびに番号を進めると、届く前の新しい検索の結果をパネルが捨ててしまう。そのため、移動には、表示している一覧を返した要求の番号を付け、Content Script は今の出現の番号と違えば無視することにした（spec 12.8 を直した）。パネルの検索の移動も、この形で送る
+- E2E テスト `tests/e2e/occurrences.spec.ts`: Service Worker からポートをつなぎ、抽出の番号とテキスト、単語の出現と検索の入れ替わり、異体字の特別ハイライトの消え方、古い番号の移動と古い抽出の番号の要求を無視すること、出現を消しても漢字分類のハイライトが残ることを確かめる。番号の確認を外すと落ちることも確かめた
+- 抽出したテキストの比較: wordlytics 1.0.0（`d616fbe`）と統合後の E2E 用のビルドを読み込み、Service Worker から Content Script を注入して返ってきた `text`・`scope`・`mainNotFound`・`textNodes` を比べた（使い捨てのスクリプトで、リポジトリには入れていない）。範囲「すべて」・「本文」、ルビと非表示を含める、の 3 通り。wordlytics の 21 のフィクスチャーはすべて同じ。mojilytics の 21 のフィクスチャーでは、拡張機能自身の UI の属性名（`data-mojilytics-ui`・`data-wordlytics-ui`）が違う `exclusions.html` だけが違った
+- テスト: mojilytics の E2E テストは 68 件（Phase 11 の 2 件と、この 1 件を含む）がすべて通った。単体テストも 354 件が通った
+
 ### Phase 13: サイドパネル
 1. タブ「文字種｜漢字分類｜単語｜フレーズ｜検索」（既定は文字種）。パネルの最小幅と、文字の大きさ「特大」でタブが収まるかを確かめ、収まらなければ折り返す
 2. ヘッダーは 1.3.0 と同じ 3 行（ボタン・ページの説明・総文字数）で、どのタブでも同じにする。延べ語数・異なり語数は、単語とフレーズのタブの中の先頭に出す（spec 12.3）

@@ -627,7 +627,7 @@ type PanelToContent =
   | { type: "search"; query: string; options: SearchOptions; seq: number }
   /** 出現: 単語・フレーズ・共起語（wordlytics と同じ）。intervals は [start0, end0, start1, end1, …] */
   | { type: "highlightWord"; extractionId: number; intervals: number[]; focus: number; scroll: boolean; seq: number }
-  /** index 番目の出現を選んでスクロールする（1.3.0 の focusHit と wordlytics の focusOccurrence を 1 つにした） */
+  /** index 番目の出現を選んでスクロールする（1.3.0 の focusHit と wordlytics の focusOccurrence を 1 つにした）。seq は下の箇条書き */
   | { type: "focusOccurrence"; index: number; seq: number }
   /** 出現のハイライトを消す（wordlytics の clearHighlight。漢字分類のハイライトは消さない） */
   | { type: "clearOccurrences" }
@@ -665,7 +665,8 @@ type WorkerToPanel =
 // 異体字ポップアップ（PopupData・PopupToContent）は 1.3.0 と同じ
 ```
 
-- 出現の要求（`search`・`highlightWord`・`focusOccurrence`・`clearOccurrences`）には 1 つの続き番号を付ける。パネルは最新の要求への応答だけを表示する。検索の結果が、後からした単語のハイライトより遅れて届いても表示しない。漢字分類の要求（`highlight`）の番号は別にする
+- 出現を付ける要求（`search`・`highlightWord`）には 1 つの続き番号を付ける。パネルは最新の要求への応答だけを表示する。検索の結果が、後からした単語のハイライトより遅れて届いても表示しない。`clearOccurrences` を送るときも番号を進め、それより前の要求への応答を捨てる。漢字分類の要求（`highlight`）の番号は別にする
+- `focusOccurrence` には、移動する出現を付けた要求の番号（表示している一覧を返した要求の番号）を付ける。Content Script は、いま付けている出現の番号と違えば無視する。移動のたびに番号を進めると、まだ届いていない新しい検索の結果をパネルが捨ててしまうため
 - Content Script は、出現を 1 つだけ持つ。`search` を受けたら単語の出現を、`highlightWord` を受けたら検索のヒット・異体字の特別ハイライト・ページ内ポップアップを消してから付ける
 
 ### 12.9 設定画面

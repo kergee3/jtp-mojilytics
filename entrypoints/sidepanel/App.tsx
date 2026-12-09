@@ -236,9 +236,11 @@ export function App() {
     return () => clearTimeout(timer);
   }, [version, searchQuery, searchOptions, jpVariants, exactSearch]);
 
+  /** 表示しているヒット一覧の index 番目へ移る。番号は、その一覧を返した検索の番号（Content Script が別の出現を付けていれば無視される） */
   const focusHit = (index: number) => {
+    if (!searchResult) return;
     setCurrentHit(index);
-    connection.current?.send({ type: "focusHit", index });
+    connection.current?.send({ type: "focusOccurrence", index, seq: searchResult.seq });
   };
 
   /**

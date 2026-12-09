@@ -60,6 +60,10 @@ export default defineContentScript({
 
     /** 最後に抽出した結果。ハイライト・検索に使う */
     let extracted: Extracted | null = null;
+    /** 抽出の番号。分析のたびに増やし、単語の出現のハイライトの要求と照らし合わせる（spec 12.7） */
+    let extractionId = 0;
+    /** いま付けている出現（検索のヒット・単語の出現）を付けた要求の番号。前後への移動の要求と照らし合わせる（spec 12.8） */
+    let occurrenceSeq = -1;
     /** 最後に数えた範囲（本文が見つからなかったときは all） */
     let extractedScope: AnalysisScope = "all";
     /** 「範囲を表示」の色 */
@@ -114,10 +118,12 @@ export default defineContentScript({
         urlChangeNotified = false;
         send({
           type: "analysis",
+          extractionId: ++extractionId,
           page: { url: location.href, title: document.title, bodyFontFamily },
           scope: result.scope,
           mainNotFound: result.mainNotFound,
           stats,
+          text: extracted.text,
           textNodes: extracted.segments.length,
           elapsedMs: Math.round(performance.now() - t0),
         });
@@ -180,15 +186,31 @@ export default defineContentScript({
               send({ type: "highlighted", seq: msg.seq, ...result, elapsedMs: Math.round(performance.now() - t0) });
               break;
             }
+            // 出現（spec 12.4）: 検索のヒットと単語・フレーズの出現は、同じハイライトにどちらか 1 つだけを付ける
             case "search": {
               const t0 = performance.now();
+              occurrenceSeq = msg.seq;
               const result = searchSession.run(msg.query, msg.options);
               send({ ...result, seq: msg.seq, elapsedMs: Math.round(performance.now() - t0) });
               variantPopup.refresh();
               break;
             }
-            case "focusHit":
-              searchSession.focus(msg.index);
+            case "highlightWord": {
+              // 抽出し直した後の古い位置は使わない（パネルは新しい分析の結果で要求し直す）
+              if (msg.extractionId !== extractionId) break;
+              occurrenceSeq = msg.seq;
+              const result = searchSession.showOccurrences(msg.intervals, msg.focus, msg.scroll);
+              send({ type: "wordHighlighted", seq: msg.seq, ...result });
+              variantPopup.refresh(); // 単語の出現には異体字のポップアップを出さない
+              break;
+            }
+            case "focusOccurrence":
+              if (msg.seq === occurrenceSeq) searchSession.focus(msg.index);
+              break;
+            case "clearOccurrences":
+              occurrenceSeq = -1;
+              searchSession.clear();
+              variantPopup.refresh();
               break;
             case "showMainArea":
               mainArea.clear();

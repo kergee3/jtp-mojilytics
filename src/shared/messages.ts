@@ -29,10 +29,22 @@ export type PanelToContent =
    * scrollTo を指定すると、その分類の最初の文字が画面に見えていなければ、そこへスクロールする
    */
   | { type: "highlight"; requests: HighlightRequest[]; seq: number; scrollTo?: HighlightClassId }
-  /** 検索してヒットをハイライトし、最初のヒットへスクロールする。query が空なら検索のハイライトを消す */
+  // 以下の 4 つは「出現」のハイライト（spec 12.4）。検索のヒットと単語・フレーズの出現のどちらか 1 つだけを付ける。
+  // seq は出現の要求の続き番号（漢字分類の highlight とは別）。Content Script は、いま付けている出現の番号を覚えておく
+  /** 検索してヒットをハイライトし、最初のヒットへスクロールする。query が空なら出現のハイライトを消す */
   | { type: "search"; query: string; options: SearchOptions; seq: number }
-  /** index 番目のヒットを選び、そこへスクロールする */
-  | { type: "focusHit"; index: number }
+  /**
+   * 単語・フレーズ・共起語の出現をハイライトし、focus 番目を選ぶ（scroll が真ならそこへスクロールする）。intervals は [start0, end0, start1, end1, …]。
+   * extractionId が Content Script の最新の抽出と違えば無視する（位置がずれるため）
+   */
+  | { type: "highlightWord"; extractionId: number; intervals: number[]; focus: number; scroll: boolean; seq: number }
+  /**
+   * index 番目の出現を選び、そこへスクロールする。seq は、移動する出現を付けた要求（search・highlightWord）の番号。
+   * いま付けている出現の番号と違えば無視する（パネルが古い一覧を見て送ったもの）
+   */
+  | { type: "focusOccurrence"; index: number; seq: number }
+  /** 出現のハイライトを消す（漢字分類のハイライトは消さない） */
+  | { type: "clearOccurrences" }
   /** 本文として数えた文字に色を付ける（show が偽なら消す）。色を付けるときは本文の先頭へスクロールする（spec 3.5） */
   | { type: "showMainArea"; show: boolean };
 
@@ -56,11 +68,15 @@ export interface PageInfo {
 }
 
 export interface AnalysisResult {
+  /** 抽出の番号。抽出のたびに増える。単語の出現のハイライトの要求に付けて返す（spec 12.7） */
+  extractionId: number;
   page: PageInfo;
   /** 数えた範囲。本文を求めて見つからなかったときは all で、mainNotFound が真 */
   scope: AnalysisScope;
   mainNotFound: boolean;
   stats: TextStats;
+  /** 抽出したテキスト（ブロックの境界に改行を入れたもの）。単語の解析に渡す（spec 12.6・12.7） */
+  text: string;
   /** 抽出したテキストノードの数 */
   textNodes: number;
   /** 抽出と集計にかかった時間（ms。本文を見つける時間を含む） */
@@ -103,8 +119,10 @@ export type ContentToPanel =
   | { type: "pageChanged"; reason: PageChangeReason }
   /** 選択部分を分析しようとしたが、数えられない。none: 選択がない / empty: 選択した部分に数える文字がない */
   | { type: "noSelection"; reason: "none" | "empty" }
-  /** ハイライトした Range の数。truncated は上限（MAX_RANGES）で打ち切ったか */
+  /** 漢字分類のハイライトの結果。ranges はハイライトした Range の数。truncated は上限（MAX_RANGES）で打ち切ったか */
   | { type: "highlighted"; seq: number; ranges: number; truncated: boolean; elapsedMs: number }
+  /** 単語の出現のハイライトの結果（highlightWord への応答）。total は出現の数 */
+  | { type: "wordHighlighted"; seq: number; total: number; ranges: number; truncated: boolean }
   /**
    * 検索結果。total はヒット数、hits は先頭から MAX_LISTED_HITS 件まで。
    * truncated はヒット数の上限（MAX_HITS）で打ち切ったか。error は正規表現が不正なときのメッセージ
