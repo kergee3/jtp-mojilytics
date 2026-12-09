@@ -1,4 +1,13 @@
-// ページのテキストを抽出する（spec 3 章）。
+// ページのテキストを抽出する（spec 3 章）。2.0.0 で wordlytics の抽出と 1 つにした（spec 12.6）。
+//
+// ブロックの境界: テキストノードごとに「ブロックの入れ物」（display が inline・contents・ruby 系以外の、いちばん近い祖先要素）を求め、
+// 前のテキストノードと入れ物が違えば、連結文字列に改行を 1 字入れる。<br> や置換要素（<img> など）を通ったときも入れる。
+// この改行はどのセグメントにも属さない仮の文字で、単語の区切りに使う（<li>Apple</li><li>Banana</li> を 1 語にしない）。
+// 文字の集計では数えない（segmentText）。検索はブロックをまたいで一致しなくなる
+//
+// ソースの改行: 改行をつめる要素（white-space-collapse が collapse・preserve-spaces）の中のテキストノードの改行は、
+// 画面では空白として描かれるので、連結するときに空白にする。長さを変えないので、位置と Range の対応は変わらない。
+// どちらも空白・制御の 1 字なので、文字の集計は変わらない
 //
 // 読み上げ専用の文字: 1px の箱に切り抜く・字下げで画面の外に出す・文字の大きさを 0 にする、の形で隠した文字は、
 // 画面に表示されないので、非表示の文字と同じく数えない（spec 3.1）
@@ -27,7 +36,7 @@ export interface TextSegment {
 }
 
 export interface Extracted {
-  /** 全テキストノードの連結（ノード境界に区切り記号は入れない） */
+  /** 全テキストノードの連結。ブロックの境界に改行（BLOCK_BREAK）を入れる。インライン要素の境界には何も入れない */
   text: string;
   segments: TextSegment[];
 }
@@ -38,8 +47,16 @@ export const OWN_UI_ATTR = "data-mojilytics-ui";
 /** 中身を抽出しない要素（localName。SVG の style も対象） */
 const EXCLUDED = new Set(["script", "style", "noscript", "template", "textarea", "select", "object"]);
 const RUBY_ANNOTATION = new Set(["rt", "rp"]);
+
+/** ソースの改行 */
+const LINE_BREAKS = /[\n\r]/;
+const LINE_BREAKS_ALL = /[\n\r]/g;
+/** ブロックの境界に入れる文字（どのセグメントにも属さない） */
+export const BLOCK_BREAK = "\n";
 /** ブロックの入れ物とみなさない display（spec 3.5） */
 const INLINE_DISPLAYS = new Set(["inline", "contents", "ruby", "ruby-base", "ruby-base-container", "ruby-text-container"]);
+/** 通ったらブロックの境界とする要素（改行と、文字の流れを区切る置換要素など） */
+const BREAKING_ELEMENTS = new Set(["br", "hr", "img", "iframe", "frame", "embed", "input", "button", "select", "textarea", "video", "audio", "canvas", "svg", "math"]);
 /** 字下げで文字を画面の外に出したとみなす値（px。spec 3.1） */
 const HIDING_TEXT_INDENT_PX = -999;
 const CLIPPING_OVERFLOWS = new Set(["hidden", "clip"]);
@@ -54,7 +71,11 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
   const parts: string[] = [];
   let length = 0;
   const visibleCache = new Map<Element, boolean>();
+  const collapseCache = new Map<Element, boolean>();
   const blockCache = new Map<Element, Element | null>();
+  /** 前のテキストノードのブロックの入れ物（undefined はまだテキストがない） */
+  let lastBlock: Element | null | undefined = undefined;
+  let pendingBreak = false;
 
   /**
    * 計算済みスタイル（要素ごとにキャッシュする。値は生きているが、抽出の間はページを変えない）。
@@ -177,6 +198,17 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
     return r;
   };
 
+  /** 要素の直下のテキストの改行が、画面で空白として描かれるか */
+  const collapsesBreaks = (parent: Element): boolean => {
+    let v = collapseCache.get(parent);
+    if (v === undefined) {
+      const collapse = styleOf(parent).getPropertyValue("white-space-collapse");
+      v = collapse === "collapse" || collapse === "preserve-spaces";
+      collapseCache.set(parent, v);
+    }
+    return v;
+  };
+
   /** Shadow DOM のホストごとの、slot に割り当てられた子ノード */
   const slottedCache = new Map<Element, ReadonlySet<Node> | null>();
   /**
@@ -237,13 +269,22 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
         const from = clip && text === clip.startContainer ? clip.startOffset : 0;
         const to = clip && text === clip.endContainer ? clip.endOffset : data.length;
         if (from >= to) continue;
-        const piece = from === 0 && to === data.length ? data : data.slice(from, to);
-        segments.push({ node: text, start: length, end: length + piece.length, nodeStart: from, block: parent ? blockOf(parent) : null });
+        let piece = from === 0 && to === data.length ? data : data.slice(from, to);
+        if (parent && LINE_BREAKS.test(piece) && collapsesBreaks(parent)) piece = piece.replace(LINE_BREAKS_ALL, " ");
+        const block = parent ? blockOf(parent) : null;
+        if (lastBlock !== undefined && (block !== lastBlock || pendingBreak)) {
+          parts.push(BLOCK_BREAK);
+          length += BLOCK_BREAK.length;
+        }
+        lastBlock = block;
+        pendingBreak = false;
+        segments.push({ node: text, start: length, end: length + piece.length, nodeStart: from, block });
         parts.push(piece);
         length += piece.length;
         continue;
       }
       const el = node as Element;
+      if (BREAKING_ELEMENTS.has(el.localName)) pendingBreak = true;
       if (el.localName === "iframe" || el.localName === "frame") {
         if (clip) continue; // 選択部分の中の iframe は数えない
         // 同一オリジンの iframe だけ走査する。クロスオリジンは contentDocument が null になる
@@ -267,6 +308,14 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
     if (root && !isInsideExcluded(root, isExcluded)) walk(root, range);
   } else if (doc.body) walk(doc.body);
   return { text: parts.join(""), segments };
+}
+
+/**
+ * セグメントの範囲の文字だけをつなげたもの。ブロックの境界の改行（どのセグメントにも属さない）を除く。
+ * 文字の集計に使う（spec 12.6。1.3.0 の抽出の text と同じ文字になる）
+ */
+export function segmentText(ex: Extracted): string {
+  return ex.segments.map((s) => ex.text.slice(s.start, s.end)).join("");
 }
 
 /**
@@ -329,6 +378,16 @@ export function rangeOf(extracted: Extracted, start: number, end: number): Range
   range.setStart(s.node, s.nodeStart + start - s.start);
   range.setEnd(e.node, e.nodeStart + end - e.start);
   return range;
+}
+
+/**
+ * [start, end) の両端が、ブロックの境界の改行（どのセグメントにも属さない）にかかっていれば、その分だけ内側に寄せる。
+ * 境界の改行だけなら null（検索の一致として数えない。spec 12.6）。境界の改行は、セグメントの間に多くても 1 字
+ */
+export function trimToSegments(extracted: Extracted, start: number, end: number): [number, number] | null {
+  if (start < end && !findSegment(extracted.segments, start, false)) start++;
+  if (start < end && !findSegment(extracted.segments, end, true)) end--;
+  return start < end ? [start, end] : null;
 }
 
 /**

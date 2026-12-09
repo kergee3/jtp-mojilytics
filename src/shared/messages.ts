@@ -1,12 +1,14 @@
 // サイドパネル ↔ Content Script のメッセージ。runtime.Port（name: PORT_NAME）で送受信する。
 // サイドパネルは分析中のタブとのポートを開いたままにし、ページの変更通知を受け取る。
 // ポートが切れたら（ページ遷移・再読み込み）、Content Script は破棄されている。
+// 解析 Worker（単語の分割）とは postMessage で送受信する（spec 12.5・12.8）。
 
 import type { ExtractOptions } from "@/src/content/extract";
 import type { TextStats } from "@/src/core/stats";
 import type { HighlightClassId, HighlightRequest } from "@/src/core/highlight-classes";
 import type { SearchOptions } from "@/src/core/search";
 import type { VariantSet } from "@/src/core/variants";
+import type { TokenTable } from "@/src/core/word/token-table";
 
 export const PORT_NAME = "mojilytics";
 
@@ -119,3 +121,20 @@ export type ContentToPanel =
       elapsedMs?: number;
     }
   | { type: "error"; message: string };
+
+/** サイドパネル → 解析 Worker（spec 12.8。wordlytics と同じ） */
+export type PanelToWorker =
+  /** 辞書とモデルを読み込む。dictUrl は辞書のフォルダーの URL（末尾は /） */
+  | { type: "init"; dictUrl: string }
+  /** text を単語に分割する。新しい要求が来たら、古い要求の解析は打ち切る */
+  | { type: "analyze"; seq: number; extractionId: number; text: string };
+
+/** 解析 Worker → サイドパネル */
+export type WorkerToPanel =
+  /** 辞書とモデルの読み込みが終わった。loadMs は読み込みにかかった時間 */
+  | { type: "ready"; versions: Record<string, string>; loadMs: number }
+  /** 解析の進捗（done / total 文字） */
+  | { type: "progress"; seq: number; done: number; total: number }
+  /** 解析の結果（単語の表。型付き配列は Transferable で渡す）。elapsedMs は解析にかかった時間 */
+  | { type: "result"; seq: number; table: TokenTable; elapsedMs: number }
+  | { type: "error"; seq?: number; message: string };

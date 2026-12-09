@@ -1,13 +1,20 @@
-// 設定（spec 9 章）。chrome.storage.sync に保存する。
+// 設定（spec 9 章・12.9）。chrome.storage.sync に保存する。
+// 2.0.0 で wordlytics の単語の項目を足した。項目を足しただけなので、1.3.0 で保存した設定はそのまま読める（足した項目は既定の値になる）
 
 import { DEFAULT_HIGHLIGHT_COLORS, HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight-classes";
 import { detectGlyphStyle, type GlyphStyle } from "@/src/core/font-style";
+import { DEFAULT_CLOUD_PALETTE, type CloudPalette } from "@/src/core/word/cloud-style";
 
 export interface Settings {
+  // 共通
   /** ルビ（rt, rp）を分析に含める */
   includeRuby: boolean;
   /** visibility:hidden のテキストを分析に含める */
   includeHidden: boolean;
+  /** サイドパネルの文字の大きさ（spec 9 章）。標準・一回り大きい・二回り大きい */
+  panelSize: PanelSize;
+
+  // 文字
   /** 空白・制御文字を総文字数（割合の分母）に含める */
   spaceInTotal: boolean;
   /** 漢字分類のハイライトの色 */
@@ -16,8 +23,18 @@ export interface Settings {
   glyphStyle: "auto" | GlyphStyle;
   /** 検索で「異体字を同一視」のとき、日本の異体字（新字体・旧字体、人名・地名の異体字など）も同一視する（spec 7.1・5.6） */
   searchJpVariants: boolean;
-  /** サイドパネルの文字の大きさ（spec 9 章）。標準・一回り大きい・二回り大きい */
-  panelSize: PanelSize;
+
+  // 単語（wordlytics の Settings と同じ）
+  /** 機能語（助詞・助動詞・冠詞・前置詞など）を数える */
+  includeFunction: boolean;
+  /** 数（2026、3.5 など）を数える */
+  includeNumbers: boolean;
+  /** 単語のタブで、表記ゆれ（子ども・子供、サーバー・サーバ）をまとめる */
+  mergeSpellingVariants: boolean;
+  /** 単語のタブで、複合語（地球温暖化、natural language processing）を 1 語にする（一覧の上のチェック。設定画面には出さない） */
+  autoCompounds: boolean;
+  /** ワードクラウドの配色（クラウドの上の「配色」で選ぶ。設定画面には出さない） */
+  cloudPalette: CloudPalette;
 }
 
 export type PanelSize = "normal" | "large" | "xlarge";
@@ -40,6 +57,11 @@ export const DEFAULT_SETTINGS: Settings = {
   glyphStyle: "auto",
   searchJpVariants: false,
   panelSize: "normal",
+  includeFunction: false,
+  includeNumbers: false,
+  mergeSpellingVariants: false,
+  autoCompounds: true,
+  cloudPalette: DEFAULT_CLOUD_PALETTE,
 };
 
 /** 設定と対象ページの body の font-family から、字形表示の書体を決める */

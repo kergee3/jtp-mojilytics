@@ -1,19 +1,52 @@
 import { defineConfig } from "wxt";
 import preact from "@preact/preset-vite";
-import { readFileSync } from "node:fs";
-import { licensesPage } from "./scripts/licenses-page";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { licensesPage, type LicenseText } from "./scripts/licenses-page";
+
+/** kuromoji.js の辞書（gzip 済みの 12 ファイル）。パッケージの dict/ に入れ、解析 Worker が fetch で読む（spec 12.5） */
+const DICT_DIR = resolve("node_modules/@patdx/kuromoji/dict");
+
+/** 解析器とモデルの版（設定画面の「このデータについて」に表示する）。node_modules の package.json から読む */
+const ANALYZER_VERSIONS = Object.fromEntries(
+  ["@patdx/kuromoji", "wink-nlp", "wink-eng-lite-web-model"].map((name) => [
+    name,
+    (JSON.parse(readFileSync(resolve("node_modules", name, "package.json"), "utf8")) as { version: string }).version,
+  ]),
+);
+
+const read = (file: string) => readFileSync(resolve(file), "utf8");
+
+/**
+ * 拡張機能に含めているソフトウェアのライセンスの全文（licenses.html に載せる）。
+ * WXT はパッケージに LICENSE が入っていないので、この拡張機能の MIT License の本文に WXT の著作権表示を入れる
+ */
+function licenseTexts(): LicenseText[] {
+  const mit = read("LICENSE").replace(/^Copyright \(c\).*$/m, "Copyright (c) Aaron Klinker");
+  return [
+    { name: "@patdx/kuromoji（kuromoji.js）— Apache License 2.0", text: read("node_modules/@patdx/kuromoji/LICENSE-2.0.txt") },
+    { name: "winkNLP（wink-nlp）— MIT License", text: read("node_modules/wink-nlp/LICENSE") },
+    { name: "wink-eng-lite-web-model — MIT License", text: read("node_modules/wink-eng-lite-web-model/LICENSE") },
+    { name: "Preact — MIT License", text: read("node_modules/preact/LICENSE") },
+    { name: "WXT — MIT License", text: mit },
+  ];
+}
 
 export default defineConfig({
   hooks: {
-    // ライセンス表記のページを拡張機能のパッケージに入れる（設定画面の「このデータについて」から開く）。
-    // .txt のままでは文字コードが指定されず日本語が化けるので、charset を指定した HTML にする
     "build:publicAssets": (_wxt, files) => {
-      const read = (file: string) => readFileSync(file, "utf8");
-      files.push({ contents: licensesPage(read("THIRD_PARTY_NOTICES.md"), read("LICENSE")), relativeDest: "licenses.html" });
+      // ライセンス表記のページを拡張機能のパッケージに入れる（設定画面の「このデータについて」から開く）。
+      // .txt のままでは文字コードが指定されず日本語が化けるので、charset を指定した HTML にする
+      files.push({ contents: licensesPage(read("THIRD_PARTY_NOTICES.md"), read("LICENSE"), licenseTexts()), relativeDest: "licenses.html" });
+      // 単語の解析の辞書（spec 12.5）
+      for (const name of readdirSync(DICT_DIR)) {
+        if (name.endsWith(".dat.gz")) files.push({ absoluteSrc: join(DICT_DIR, name), relativeDest: `dict/${name}` });
+      }
     },
   },
   vite: () => ({
     plugins: [preact()],
+    define: { __ANALYZER_VERSIONS__: JSON.stringify(ANALYZER_VERSIONS) },
   }),
   manifest: ({ mode }) => ({
     // Chrome のサイドパネルの見出しとストアのアイテム名に出る（2026-12-07 に「mojilytics」から変更。spec 9 章）

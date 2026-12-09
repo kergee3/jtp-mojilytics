@@ -1,8 +1,11 @@
 // ライセンス表記のページ（licenses.html）を作る。ビルドのときに wxt.config.ts から呼ぶ。
+// 2.0.0 で wordlytics のもの（コードブロックと、同梱しているソフトウェアのライセンスの全文（<pre>）を加えたもの）にした。
 // THIRD_PARTY_NOTICES.md と LICENSE を簡単な HTML に変換し、1 ページにまとめる（LICENSE は段落ごとに <p> にする）。
 // .txt のまま開くと文字コードが指定されず日本語が化けるので、charset を指定した HTML にする。
 //
-// 変換できる Markdown は、このファイルで使っているものだけ: 見出し（#）、段落、表、リンク、`コード`、URL。
+// 変換できる Markdown は、このファイルで使っているものだけ: 見出し（#）、段落、表、コードブロック（```）、リンク、`コード`、URL。
+
+const FENCE = "```";
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -23,6 +26,10 @@ const cells = (row: string) =>
     .split("|")
     .map((c) => c.trim());
 
+const isFence = (line: string) => line.trimStart().startsWith(FENCE);
+const isTableRow = (line: string) => line.trimStart().startsWith("|");
+const isHeading = (line: string) => /^#{1,6}\s/.test(line);
+
 /** Markdown を HTML にする。headingOffset だけ見出しのレベルを下げる */
 export function markdownToHtml(markdown: string, headingOffset = 0): string {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
@@ -34,6 +41,14 @@ export function markdownToHtml(markdown: string, headingOffset = 0): string {
       i++;
       continue;
     }
+    if (isFence(line)) {
+      const code: string[] = [];
+      i++;
+      while (i < lines.length && !isFence(lines[i]!)) code.push(lines[i++]!);
+      i++; // 閉じる ```
+      out.push(`<pre>${escapeHtml(code.join("\n"))}</pre>`);
+      continue;
+    }
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     if (heading) {
       const level = Math.min(6, heading[1]!.length + headingOffset);
@@ -41,9 +56,9 @@ export function markdownToHtml(markdown: string, headingOffset = 0): string {
       i++;
       continue;
     }
-    if (line.trimStart().startsWith("|")) {
+    if (isTableRow(line)) {
       const rows: string[] = [];
-      while (i < lines.length && lines[i]!.trimStart().startsWith("|")) rows.push(lines[i++]!);
+      while (i < lines.length && isTableRow(lines[i]!)) rows.push(lines[i++]!);
       const [head, , ...body] = rows; // 2 行目は区切り（|---|）
       out.push(
         "<table>",
@@ -54,7 +69,7 @@ export function markdownToHtml(markdown: string, headingOffset = 0): string {
       continue;
     }
     const para: string[] = [];
-    while (i < lines.length && lines[i]!.trim() && !/^#{1,6}\s/.test(lines[i]!) && !lines[i]!.trimStart().startsWith("|")) {
+    while (i < lines.length && lines[i]!.trim() && !isHeading(lines[i]!) && !isTableRow(lines[i]!) && !isFence(lines[i]!)) {
       para.push(lines[i++]!.trim());
     }
     out.push(`<p>${inline(para.join(" "))}</p>`);
@@ -74,13 +89,23 @@ h3 { font-size: 15px; margin-top: 20px; }
 table { border-collapse: collapse; width: 100%; margin: 8px 0; }
 th, td { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 4px 8px; text-align: left; vertical-align: top; }
 th { background: color-mix(in srgb, currentColor 6%, transparent); }
-code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; }
+code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; }
+pre { white-space: pre-wrap; padding: 8px 12px; background: color-mix(in srgb, currentColor 5%, transparent); }
 a { color: #0072b2; }
 @media (prefers-color-scheme: dark) { a { color: #56b4e9; } }
 `;
 
+/** 同梱しているソフトウェアのライセンスの全文 */
+export interface LicenseText {
+  name: string;
+  text: string;
+}
+
 /** licenses.html の中身 */
-export function licensesPage(notices: string, license: string): string {
+export function licensesPage(notices: string, license: string, texts: LicenseText[] = []): string {
+  const fullTexts = texts
+    .map((t) => `<h3>${escapeHtml(t.name)}</h3>\n<pre>${escapeHtml(t.text.replace(/\r\n?/g, "\n").trim())}</pre>`)
+    .join("\n");
   return `<!doctype html>
 <html lang="ja">
 <head>
@@ -93,11 +118,16 @@ export function licensesPage(notices: string, license: string): string {
 <main>
 <h1>mojilytics のライセンス表記</h1>
 <ul>
-<li><a href="#notices">データと、拡張機能に含めているソフトウェア</a></li>
+<li><a href="#notices">データと、拡張機能に含めているソフトウェア・辞書</a></li>
+<li><a href="#texts">ソフトウェアのライセンスの全文</a></li>
 <li><a href="#license">この拡張機能のライセンス（MIT License）</a></li>
 </ul>
 <section id="notices">
 ${markdownToHtml(notices, 1)}
+</section>
+<section id="texts">
+<h2>ソフトウェアのライセンスの全文</h2>
+${fullTexts}
 </section>
 <section id="license">
 <h2>この拡張機能のライセンス（MIT License）</h2>

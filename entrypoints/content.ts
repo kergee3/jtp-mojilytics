@@ -2,7 +2,7 @@
 // 範囲「本文」では、ページ全体を抽出してから本文を見つけ、その部分だけを数える（spec 3.5）。
 
 import { PORT_NAME, type AnalysisScope, type ContentToPanel, type PanelToContent } from "@/src/shared/messages";
-import { extractText, OWN_UI_ATTR, scrollToOffset, type Extracted, type ExtractOptions } from "@/src/content/extract";
+import { extractText, OWN_UI_ATTR, scrollToOffset, segmentText, type Extracted, type ExtractOptions } from "@/src/content/extract";
 import { detectMainContent } from "@/src/content/main-content";
 import { Highlighter, type HighlightLayer } from "@/src/content/highlight";
 import { SearchSession } from "@/src/content/search-session";
@@ -107,7 +107,7 @@ export default defineContentScript({
           send({ type: "noSelection", reason: "empty" });
           return;
         }
-        const stats = analyzeText(extracted.text);
+        const stats = analyzeText(segmentText(extracted)); // ブロックの境界の改行は数えない（spec 12.6）
         searchSession.reset(extracted, stats.frequency.kanji);
         bodyFontFamily = document.body ? getComputedStyle(document.body).fontFamily : "";
         analyzedUrl = urlKey();

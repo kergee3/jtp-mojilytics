@@ -27,6 +27,9 @@
     "wxt": "^0.21.5"
   },
   "dependencies": {
-    "preact": "^11.2.0"
+    "@patdx/kuromoji": "^1.0.4",
+    "preact": "^11.2.0",
+    "wink-eng-lite-web-model": "^1.8.1",
+    "wink-nlp": "^2.4.0"
   }
 }

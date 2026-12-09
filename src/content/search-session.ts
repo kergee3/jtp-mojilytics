@@ -7,7 +7,7 @@ import { charTypeOf } from "@/src/core/char-type";
 import { kanjiInfo, type Aj1Role } from "@/src/core/kanji-db";
 import { variantSetOf, type VariantSet } from "@/src/core/variants";
 import { MAX_LISTED_HITS, type ContentToPanel } from "@/src/shared/messages";
-import { rangeOf, scrollToOffset, type Extracted, type TextSegment } from "./extract";
+import { rangeOf, scrollToOffset, trimToSegments, type Extracted, type TextSegment } from "./extract";
 import { Highlighter } from "./highlight";
 
 /** 検索のハイライトは分類のハイライト（priority 1〜10）より上に出す */
@@ -92,7 +92,11 @@ export class SearchSession {
       if (e instanceof SearchError) return { ...empty, error: e.message };
       throw e;
     }
-    this.hits = result.hits;
+    // ブロックの境界の改行にかかる端は内側に寄せ、改行だけの一致は数えない（正規表現の \s などで起きる。spec 12.6）
+    this.hits = result.hits.flatMap((h) => {
+      const r = trimToSegments(ex, h.start, h.end);
+      return r ? [{ ...h, start: r[0], end: r[1] }] : [];
+    });
     this.hitHighlighter.apply(ex, [{ ...HIT_LAYER, intervals: this.hits.map((h) => [h.start, h.end]) }]);
     this.aj1Chars = findAj1Chars(ex.text, this.hits);
     const intervalsOf = (role: Aj1Char["role"]) => this.aj1Chars.filter((c) => c.role === role).map((c): [number, number] => [c.start, c.end]);

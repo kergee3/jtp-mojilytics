@@ -342,6 +342,16 @@ jtp-wordlytics の Phase 17（2026-12-06）で入れた「本文」を、mojilyt
 
 **完了条件**: mojilytics のテスト（単体・E2E）が、期待値を変えずにすべて通る。wordlytics の単体テストが `tests/unit/word/` で通る。`npm run zip` で作った zip に辞書が入る。
 
+**結果**（2026-12-09）
+- 持ち込んだもの: `src/core/word/`（18 ファイル）、`src/worker/`、`src/shared/term-store.ts`、`tests/unit/word/`（12 ファイルと `analyzers.ts`）、`scripts/licenses-page.ts` とそのテスト。依存は @patdx/kuromoji 1.0.4・wink-nlp 2.4.0・wink-eng-lite-web-model 1.8.1（wordlytics と同じ版）。書き換えたのは import だけ（`ja-variants.json` を `jp-variants.json` に、`@/src/core/…` を `@/src/core/word/…` に）
+- まだ持ち込んでいないもの: `src/content/occurrences.ts`（Phase 12）、サイドパネルの部品と `analyzer-client.ts`（Phase 13）、E2E テストとフィクスチャー（Phase 13・14）。使うところを作るときに持ち込む。`messages.ts` には、Worker が使うパネルとの型（`PanelToWorker`・`WorkerToPanel`）だけを足した
+- 抽出: mojilytics の `extract.ts` に、wordlytics のブロックの境界の改行とソースの改行の扱いを足した（wordlytics のものとの違いは、属性名と mojilytics にだけあるスクロールの関数だけ）。文字の集計はセグメントの範囲の文字だけを数える（`segmentText`）。検索は、一致の端にかかる境界の改行を除き、境界の改行だけの一致は数えない（`trimToSegments`）。spec 12.6 に、`<br>` をまたいでも一致しないこと、正規表現の `\s` と `.` の変化を書き足した
+- 抽出の変更の確認: E2E テスト `tests/e2e/block-breaks.spec.ts`（2 件。フィクスチャー `block-breaks.html`）。ソースの改行・ブロックの境界・`<br>`・`pre` の改行があるページで、総文字数と空白の数が 1.3.0 と同じ数え方になること（境界の改行も数えると空白が 2 から 6 になる）と、検索の一致を確かめる
+- 設定: 単語の項目を足した。`tests/unit/settings.test.ts`（3 件）で、1.3.0 で保存した設定が値を変えずに読め、足した項目が既定の値になることを確かめた
+- ライセンス: `THIRD_PARTY_NOTICES.md` を合わせた（文字のデータ・ソフトウェア（解析器を足し、用途の列を加えた）・辞書のデータ（mecab-ipadic の許諾の条件））。Phase 15 の一部を先にした。`licenses.html` に、解析器・Preact・WXT のライセンスの全文が入る
+- テスト: 単体テストは 23 ファイル・354 件がすべて通った（`tests/unit/word/` は 12 ファイル・164 件で、wordlytics で同じテストを走らせた数と同じ）。mojilytics の E2E テストは 65 件がすべて通った（性能の計測 3 件とストアの画像 1 件は、いつもどおり飛ばした）。テストのファイルは変えていない
+- パッケージ: `npm run zip` で 15.63 MB（1.3.0 は約 156 KB）。`dict/` に辞書の 12 ファイルが入る。解析 Worker のバンドルは、パネルから起動するようにする Phase 13 から入る
+
 ### Phase 12: Content Script とメッセージ
 1. ポートは 1 つにする。分析の応答に、文字の集計の結果と、抽出したテキスト（単語の解析に渡すもの）と抽出の番号（`extractionId`）を入れる。パネルは、Worker を起動するまでテキストを持っておく
 2. メッセージの型（`messages.ts`）を合わせる: 文字の分析・漢字分類のハイライト・検索・異体字（mojilytics）と、単語の出現のハイライト・移動（wordlytics）
