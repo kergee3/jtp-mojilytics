@@ -1,4 +1,4 @@
-// ワードクラウド（spec 12 章）。一覧（WordList）の「一覧｜クラウド」で切り替え、絞り込み後の上位 100 行を描く。
+// ワードクラウド（spec 17 章）。一覧（WordList）の「一覧｜クラウド」で切り替え、絞り込み後の上位 100 行を描く。
 // 描く領域は、パネルの幅と、パネルで見えている高さ（2.0.0 で、見えている高さを埋めるようにした）。
 // 配置の計算は src/core/word/cloud-layout.ts、配色と画像の SVG は src/core/word/cloud-style.ts。文字の幅は canvas の measureText() で測る。
 // 語は太字のボタン（SVG の <text> に role="button"・tabindex）で、クリック・Enter で一覧と同じようにハイライトする。

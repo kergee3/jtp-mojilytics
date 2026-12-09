@@ -1,11 +1,11 @@
-// サイドパネルの UI。タブは「文字種｜漢字分類｜単語｜フレーズ｜検索」（spec 12.2）。
+// サイドパネルの UI。タブは「文字種｜漢字分類｜単語｜フレーズ｜検索」（spec 18.2）。
 //
 // 流れ: Content Script がテキストを抽出して文字を数え、結果と抽出したテキストを送る（analysis）→ 文字のタブに表示する。
-// 解析 Worker を起動した後は（単語かフレーズのタブを初めて開いたとき。spec 12.5）、そのテキストを Worker で単語に分け、
+// 解析 Worker を起動した後は（単語かフレーズのタブを初めて開いたとき。spec 9.8）、そのテキストを Worker で単語に分け、
 // 単語・フレーズのタブに集計して表示する（wordlytics の entrypoints/sidepanel/App.tsx から流用）。
 //
-// ページのハイライトは 2 系統（spec 12.4）: 漢字分類（highlight）と出現（検索の search・単語の highlightWord）。
-// 出現は 1 つだけで、検索と単語の行のどちらかを付けると、もう一方を消す。出現の要求には 1 つの続き番号を付ける（spec 12.8）。
+// ページのハイライトは 2 系統（spec 11.3）: 漢字分類（highlight）と出現（検索の search・単語の highlightWord）。
+// 出現は 1 つだけで、検索と単語の行のどちらかを付けると、もう一方を消す。出現の要求には 1 つの続き番号を付ける（spec 19.1）。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AnalysisResult, AnalysisScope, BackgroundToPanel, ContentToPanel, PageChangeReason, PanelToContent, WorkerToPanel } from "@/src/shared/messages";
@@ -59,7 +59,7 @@ type WordState =
 
 type Tab = "charTypes" | "kanji" | ListMode | "search";
 
-/** タブの名前と、ホバーで出す説明（単語・フレーズは wordlytics の spec 5.1） */
+/** タブの名前と、ホバーで出す説明（単語・フレーズは spec 10.1） */
 const TABS: [Tab, string, string?][] = [
   ["charTypes", "文字種"],
   ["kanji", "漢字分類"],
@@ -77,7 +77,7 @@ const isListTab = (tab: Tab): tab is ListMode => tab === "words" || tab === "phr
 /** 任意の権限（spec 2.1）。許可すると、アイコンをクリックしなくてもタブの切り替え時に分析できる */
 const ALL_SITES = { origins: ["<all_urls>"] };
 
-/** 分析する範囲の切り替え（spec 3.4・3.5、9 章） */
+/** 分析する範囲の切り替え（spec 3.4・3.5、18 章） */
 const SCOPES: [AnalysisScope, string][] = [
   ["all", "すべて"],
   ["main", "本文"],
@@ -109,7 +109,7 @@ function displayUrl(url: string): string {
 
 const fmt = (n: number) => n.toLocaleString("ja-JP");
 
-/** 解析 Worker。単語かフレーズのタブを初めて開いたときに起動し、パネルを閉じるまで止めない（spec 12.5） */
+/** 解析 Worker。単語かフレーズのタブを初めて開いたときに起動し、パネルを閉じるまで止めない（spec 9.8） */
 const analyzer = new AnalyzerClient();
 
 export function App() {
@@ -184,7 +184,7 @@ export function App() {
   /** 次のハイライトで、最初の文字へスクロールする分類（チェックを入れた分類・学年を変えた教育漢字） */
   const highlightScrollTo = useRef<HighlightClassId | undefined>(undefined);
   /**
-   * 出現（検索・単語の出現）の要求番号（spec 12.8）。前の要求への応答が後から届いても表示しない。
+   * 出現（検索・単語の出現）の要求番号（spec 19.1）。前の要求への応答が後から届いても表示しない。
    * 出現を消す（clearOccurrences）ときも進める
    */
   const occurrenceSeq = useRef(0);
@@ -234,7 +234,7 @@ export function App() {
     setHighlightResult(null);
     setSearchResult(null);
     setCurrentHit(-1);
-    // パネルから分析し直したら、単語・フレーズのハイライトと共起語の一覧を解除する（spec 12.4）。検索は分析の後に検索し直す
+    // パネルから分析し直したら、単語・フレーズのハイライトと共起語の一覧を解除する（spec 11.3）。検索は分析の後に検索し直す
     ++occurrenceSeq.current;
     occurrenceOwner.current = null;
     setPick(null);
@@ -371,7 +371,7 @@ export function App() {
       if (!searchQuery && occurrenceOwner.current !== "search") return;
       const options = exactSearch ? EXACT_SEARCH_OPTIONS : { ...searchOptions, jpVariants };
       occurrenceOwner.current = searchQuery ? "search" : null;
-      // 検索で出現を付けたら、単語・フレーズの行の印と出現の行を消す（spec 12.4。ページの出現は Content Script が置き換える）
+      // 検索で出現を付けたら、単語・フレーズの行の印と出現の行を消す（spec 11.3。ページの出現は Content Script が置き換える）
       if (searchQuery) setPick(null);
       connection.current?.send({ type: "search", query: searchQuery, options, seq: ++occurrenceSeq.current });
     }, delay);
@@ -415,7 +415,7 @@ export function App() {
     },
   };
 
-  // 一覧から検索しているときは ← → で前後の出現へ移り、Esc で解除する（出現の行を出す文字種・漢字分類のタブだけ。spec 12.4）。
+  // 一覧から検索しているときは ← → で前後の出現へ移り、Esc で解除する（出現の行を出す文字種・漢字分類のタブだけ。spec 11.3）。
   // 入力欄・タブ・ヒット一覧では、それぞれのキー操作を優先する
   const charPickRef = useRef(charPick);
   charPickRef.current = charPick;
@@ -459,7 +459,7 @@ export function App() {
   };
 
   /**
-   * 「再分析」ボタン（spec 12.10）: 分類のハイライト・学年・検索（検索語・オプション・一覧から選んだ字）と、
+   * 「再分析」ボタン（spec 18.4）: 分類のハイライト・学年・検索（検索語・オプション・一覧から選んだ字）と、
    * 表や一覧の行の開閉などの表示の状態を初めに戻してから分析し直す（単語のハイライトと共起語の一覧は analyze で解除する）。
    * 表示中のタブ・分析する範囲・単語の一覧の絞り込みはそのまま
    */
@@ -530,7 +530,7 @@ export function App() {
 
   /**
    * target の出現をハイライトし、focus 番目を選ぶ。出現がなければ解除する。
-   * 検索の出現は Content Script が置き換えるので、パネルでは検索語を空にしてヒット一覧を消す（spec 12.4）
+   * 検索の出現は Content Script が置き換えるので、パネルでは検索語を空にしてヒット一覧を消す（spec 11.3）
    */
   const showOccurrences = (target: PickTarget, tbl: TokenTable, focus: number, scroll: boolean) => {
     let intervals: number[];
@@ -603,7 +603,7 @@ export function App() {
     else showOccurrences({ ...p, keyId, surfaceId, partner }, table, 0, false);
   }, [table, countOptions, lemmaMerge, phrases, words]);
 
-  // ハイライトしているときは ← → で前後の出現へ移り、Esc で解除する（出現の行を出すタブだけ。spec 12.4）。
+  // ハイライトしているときは ← → で前後の出現へ移り、Esc で解除する（出現の行を出すタブだけ。spec 11.3）。
   // 入力欄・タブ・切り替えでは、それぞれのキー操作を優先する
   const pickKeys = pick !== null && tab === pick.mode;
   useEffect(() => {
@@ -621,7 +621,7 @@ export function App() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [pickKeys]);
 
-  /** 解析 Worker を起動し、最新の分析の結果を解析する（spec 12.5）。起動していれば何もしない */
+  /** 解析 Worker を起動し、最新の分析の結果を解析する（spec 9.8）。起動していれば何もしない */
   const startAnalyzer = () => {
     if (analyzer.started) return;
     analyzer.start();
@@ -785,7 +785,7 @@ export function App() {
     );
   }
 
-  /** 単語・フレーズのタブの中身: 解析の進み具合、延べ語数・異なり語数（spec 12.3）、一覧か共起語の一覧 */
+  /** 単語・フレーズのタブの中身: 解析の進み具合、延べ語数・異なり語数（spec 18.1）、一覧か共起語の一覧 */
   const wordTab = (mode: ListMode) => {
     if (analyzerStatus.state === "error")
       return (
@@ -879,7 +879,7 @@ export function App() {
             palette={settings?.cloudPalette ?? DEFAULT_CLOUD_PALETTE}
             onPalette={(cloudPalette) => settings && changeSettings({ ...settings, cloudPalette })}
             pageUrl={result?.page.url ?? ""}
-            // 出現の行は、その出現を始めたタブにだけ出す（spec 12.4）
+            // 出現の行は、その出現を始めたタブにだけ出す（spec 11.3）
             pick={pick && pick.mode === mode ? pick : null}
             onPick={onPick}
             onMove={movePick}

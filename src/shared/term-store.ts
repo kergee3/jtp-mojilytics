@@ -1,4 +1,4 @@
-// 用語辞書の保存（spec 9.1）。chrome.storage.local に、編集画面のテキストのまま保存する。
+// 用語辞書の保存（spec 14.1）。chrome.storage.local に、編集画面のテキストのまま保存する。
 // chrome.storage.sync は 1 項目 8KB までで足りないので使わない（端末の間では同期しない。ファイルへの保存・ファイルからの追加で移す）。
 
 const KEY = "termDictionary";

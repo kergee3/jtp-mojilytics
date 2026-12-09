@@ -1,4 +1,4 @@
-// Phase 9: 単語の表の拡張（spec 4 章）。解析の前処理（異体字・半角カタカナ）、語と語の間の区切り、
+// Phase 9: 単語の表の拡張（spec 9 章）。解析の前処理（異体字・半角カタカナ）、語と語の間の区切り、
 // 複合語での役割、見出し語の読み。
 
 import { beforeAll, describe, expect, it } from "vitest";
@@ -28,7 +28,7 @@ function readings(t: TokenTable): Record<string, string> {
   return Object.fromEntries(t.lemmas.map((l, i) => [l, t.lemmaReadings[i]!]));
 }
 
-describe("解析の前処理（spec 4.3.1）", () => {
+describe("解析の前処理（spec 9.3.1）", () => {
   it("異体字は見出し語で代表の字になり、表記は元のまま", async () => {
     expect(await brief("髙橋さんと高橋さん")).toEqual(["髙橋/高橋/固有名詞", "さん/さん/機能語(function)", "と/と/機能語(function)", "高橋/高橋/固有名詞", "さん/さん/機能語(function)"]);
     expect(await brief("國語")).toEqual(["國語/国語/名詞"]);
@@ -56,7 +56,7 @@ describe("解析の前処理（spec 4.3.1）", () => {
   });
 });
 
-describe("語と語の間の区切り（spec 4.9）", () => {
+describe("語と語の間の区切り（spec 9.9）", () => {
   it("間の文字で区切りの強さを決める", () => {
     expect(["", " ", "  ", "、", "・", "-", "。", ". ", "! ", "\n", "。\n"].map(breakOf)).toEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3]);
   });
@@ -85,7 +85,7 @@ describe("語と語の間の区切り（spec 4.9）", () => {
   });
 });
 
-describe("複合語での役割（spec 4.10）", () => {
+describe("複合語での役割（spec 9.10）", () => {
   it("日本語: 名詞はどこでも、接頭詞は先頭だけ、接尾（化・区）は先頭以外。人名の接尾・助数詞・助詞は入れない", () => {
     const j = joins(table("再教育と情報化社会と葛飾区と田中さんと重要課題と2026年度"));
     expect(j).toMatchObject({ 再: 1, 教育: 2, 情報: 2, 化: 3, 社会: 2, 葛飾: 2, 区: 3, 田中: 2, さん: 0, 重要: 2, 課題: 2, 年度: 0, と: 0, "2026": 0 });
@@ -97,7 +97,7 @@ describe("複合語での役割（spec 4.10）", () => {
   });
 });
 
-describe("見出し語の読み（spec 4.11）", () => {
+describe("見出し語の読み（spec 9.11）", () => {
   it("漢字とかなの見出し語の読み", () => {
     const r = readings(table("子供と子ども、出来る、できる、林檎、りんご、リンゴ"));
     expect(r).toMatchObject({ 子供: "コドモ", 子ども: "コドモ", 出来る: "デキル", できる: "デキル", 林檎: "リンゴ", りんご: "リンゴ", リンゴ: "リンゴ" });
@@ -110,7 +110,7 @@ describe("見出し語の読み（spec 4.11）", () => {
   });
 });
 
-describe("上位のノイズを除く（spec 4.5）", () => {
+describe("上位のノイズを除く（spec 9.5）", () => {
   /** 「表記/見出し語/品詞(種類)」のうち、指定した表記のもの */
   const of = async (text: string, surface: string) => (await brief(text)).filter((w) => w.startsWith(`${surface}/`));
 

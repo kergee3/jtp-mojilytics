@@ -1,4 +1,4 @@
-// 表記別・見出し語別の集計、絞り込み、出現の位置（spec 5 章・6 章）。
+// 表記別・見出し語別の集計、絞り込み、出現の位置（spec 10 章・11 章）。
 
 import { beforeAll, describe, expect, it } from "vitest";
 import { aggregate, DEFAULT_COUNT_OPTIONS, filterRows, hasBreakdown, occurrences, type CountOptions } from "@/src/core/word/aggregate";
@@ -14,7 +14,7 @@ beforeAll(async () => {
 
 const ALL: CountOptions = { includeFunction: true, includeNumbers: true, lang: "all" };
 
-describe("表記別・見出し語別（spec 5.1）", () => {
+describe("表記別・見出し語別（spec 10.1）", () => {
   // spec の例: dog が 2 回、dogs が 3 回
   const text = "dogs dog dogs. A dog and dogs.";
 
@@ -34,7 +34,7 @@ describe("表記別・見出し語別（spec 5.1）", () => {
     expect(aggregate(t, "lemma", DEFAULT_COUNT_OPTIONS).rows.map((r) => `${r.key}:${r.count}`)).toEqual(["計画:3", "進める:3"]);
   });
 
-  it("内訳が見出し語と同じ表記 1 つだけの行は開けない（spec 5.1）", () => {
+  it("内訳が見出し語と同じ表記 1 つだけの行は開けない（spec 10.1）", () => {
     const t = table("IVS IVS dogs dog 計画を進めた。計画を進めた。");
     const rows = aggregate(t, "lemma", DEFAULT_COUNT_OPTIONS).rows;
     const can = (key: string) => hasBreakdown(rows.find((r) => r.key === key)!);
@@ -52,7 +52,7 @@ describe("表記別・見出し語別（spec 5.1）", () => {
   });
 });
 
-describe("機能語・数字・言語の絞り込みと延べ語数（spec 4.5・5.3）", () => {
+describe("機能語・数字・言語の絞り込みと延べ語数（spec 9.5・10.3）", () => {
   const text = "2026年の教育政策。The policy of 2026.";
 
   it("既定では内容語だけを数える", () => {
@@ -73,7 +73,7 @@ describe("機能語・数字・言語の絞り込みと延べ語数（spec 4.5�
   });
 });
 
-describe("文字列の絞り込み（spec 5.2）", () => {
+describe("文字列の絞り込み（spec 10.2）", () => {
   it("部分一致で、英字の大文字・小文字を区別しない。順位は変えない", () => {
     const { rows } = aggregate(table("School schools 学校 school"), "surface", DEFAULT_COUNT_OPTIONS);
     // どれも 1 回なので、ページで先に出た順（School・schools・学校・school）
@@ -88,7 +88,7 @@ describe("文字列の絞り込み（spec 5.2）", () => {
   });
 });
 
-describe("出現の位置（spec 6.1）", () => {
+describe("出現の位置（spec 11.1）", () => {
   const text = "dogs dog dogs. A dog and dogs.";
 
   it("行に数えた出現の位置を、位置の昇順で返す。件数は一覧の回数と一致する", () => {

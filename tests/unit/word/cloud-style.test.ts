@@ -1,4 +1,4 @@
-// Phase 14: ワードクラウドの配色と、画像に保存する SVG（spec 12 章）。
+// Phase 14: ワードクラウドの配色と、画像に保存する SVG（spec 17 章）。
 
 import { describe, expect, it } from "vitest";
 import {

@@ -1,5 +1,5 @@
-// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。この中の「spec」は wordlytics の spec を指す（mojilytics の spec 12 章）。
-// Phase 6: 一覧のコピー（TSV）と CSV 保存（spec 7 章）。
+// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。
+// Phase 6: 一覧のコピー（TSV）と CSV 保存（spec 12 章）。
 
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";

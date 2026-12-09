@@ -1,4 +1,4 @@
-// 選択部分の分析（spec 3.4・9 章）。
+// 選択部分の分析（spec 3.4・18 章）。
 
 import type { Page } from "@playwright/test";
 import { test, expect, type Panel } from "./fixtures";

@@ -1,5 +1,5 @@
-// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。この中の「spec」は wordlytics の spec を指す（mojilytics の spec 12 章）。
-// Phase 4: 一覧の単語のクリックで出現をハイライトし、前後の出現へ移る（spec 6 章）。
+// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。
+// Phase 4: 一覧の単語のクリックで出現をハイライトし、前後の出現へ移る（spec 11 章）。
 
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures";
@@ -129,7 +129,7 @@ test("Shadow DOM（open・closed）と同一オリジンの iframe の中の出�
 
 test("段落の途中のソースの改行は空白として扱い、ハイライトの位置は変わらない。pre の改行は改行のまま（spec 3.3）", async ({ openWords }) => {
   const { target, panel } = await openWords("word/source-breaks.html");
-  // 改行の後の「Schools」は文の途中の語になり、文頭の固有名詞の見直し（spec 4.4.1）の手順 2 の対象にならない（spec 3.3）。
+  // 改行の後の「Schools」は文の途中の語になり、文頭の固有名詞の見直し（spec 9.4.1）の手順 2 の対象にならない（spec 3.3）。
   // pre の改行の後の「Teachers」は、ブロックの最初の語なので今までどおり見直す
   const lemmas = await panel.locator("#tabpanel tbody tr[data-key]").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.key));
   expect(lemmas).toContain("Schools");

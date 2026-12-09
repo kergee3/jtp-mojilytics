@@ -1,10 +1,10 @@
-// 英語の区間の解析（spec 4.4）。winkNLP のラッパー。
+// 英語の区間の解析（spec 9.4）。winkNLP のラッパー。
 //
 // - 1 つのブロックの英語の区間を、改行 2 つで区切ってまとめて 1 回の readDoc() に渡す
 // - 前処理は長さを変えない置き換え（全角英数字 → 半角）だけ。表記は元のまま持つ
 // - トークンの位置は、値と precedingSpaces から求める。照合できなければ indexOf で先を探す
 // - 見出し語: 固有名詞と、2 字以上がすべて大文字の語は、表記（半角にそろえたもの）をそのまま使う。それ以外は winkNLP の見出し語
-// - 先頭だけ大文字の固有名詞は、見直しの対象にする。文の最初の単語は、1 字目を小文字にして解析し直した結果も持つ（spec 4.4.1）
+// - 先頭だけ大文字の固有名詞は、見直しの対象にする。文の最初の単語は、1 字目を小文字にして解析し直した結果も持つ（spec 9.4.1）
 
 import type winkNLP from "wink-nlp";
 import type { ItemSentence, ItemToken, Tokens } from "wink-nlp";
@@ -81,7 +81,7 @@ export function tokenizeEn(nlp: EnNlp, text: string, spans: [number, number][], 
     pos = at + v.length;
   }
 
-  // 文の最初の単語（区間の最初の単語も含める）と、その見直しの結果（spec 4.4.1）
+  // 文の最初の単語（区間の最初の単語も含める）と、その見直しの結果（spec 9.4.1）
   const reviews = new Map<number, RawToken["review"]>();
   const firstWords = new Set<number>();
   doc.sentences().each((sentence: ItemSentence) => {
@@ -143,7 +143,7 @@ export function tokenizeEn(nlp: EnNlp, text: string, spans: [number, number][], 
 }
 
 /**
- * 文頭の 1 字を小文字にした文を解析し直し、その語の見出し語・品詞を返す（spec 4.4.1）。
+ * 文頭の 1 字を小文字にした文を解析し直し、その語の見出し語・品詞を返す（spec 9.4.1）。
  * 文は、その語から次の改行 2 つ（区間の区切り）か文末の句読点までとする
  */
 function reanalyze(nlp: EnNlp, joined: string, at: number, index: number, values: string[]): ReviewAlt {

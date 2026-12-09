@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { licensesPage, type LicenseText } from "./scripts/licenses-page";
 
-/** kuromoji.js の辞書（gzip 済みの 12 ファイル）。パッケージの dict/ に入れ、解析 Worker が fetch で読む（spec 12.5） */
+/** kuromoji.js の辞書（gzip 済みの 12 ファイル）。パッケージの dict/ に入れ、解析 Worker が fetch で読む（spec 9.8） */
 const DICT_DIR = resolve("node_modules/@patdx/kuromoji/dict");
 
 /** 解析器とモデルの版（設定画面の「このデータについて」に表示する）。node_modules の package.json から読む */
@@ -38,7 +38,7 @@ export default defineConfig({
       // ライセンス表記のページを拡張機能のパッケージに入れる（設定画面の「このデータについて」から開く）。
       // .txt のままでは文字コードが指定されず日本語が化けるので、charset を指定した HTML にする
       files.push({ contents: licensesPage(read("THIRD_PARTY_NOTICES.md"), read("LICENSE"), licenseTexts()), relativeDest: "licenses.html" });
-      // 単語の解析の辞書（spec 12.5）
+      // 単語の解析の辞書（spec 9.8）
       for (const name of readdirSync(DICT_DIR)) {
         if (name.endsWith(".dat.gz")) files.push({ absoluteSrc: join(DICT_DIR, name), relativeDest: `dict/${name}` });
       }
@@ -49,9 +49,9 @@ export default defineConfig({
     define: { __ANALYZER_VERSIONS__: JSON.stringify(ANALYZER_VERSIONS) },
   }),
   manifest: ({ mode }) => ({
-    // Chrome のサイドパネルの見出しとストアのアイテム名に出る（2026-12-07 に「mojilytics」から変更。spec 9 章）
-    name: "mojilytics - 文字種・漢字分類の分析",
-    description: "ページ内の文字種・漢字分類を分析し、Adobe-Japan1 異体字を選んでコピーできます",
+    // Chrome のサイドパネルの見出しとストアのアイテム名に出る（1.3.0 で「mojilytics」から、2.0.0 で単語の分析を加えて変更。spec 18.1）
+    name: "mojilytics - 文字・単語の分析",
+    description: "ページの文字種・漢字分類と、日本語・英語の単語の出現頻度を分析します。異体字のコピー、フレーズ・共起語・ワードクラウドにも対応",
     minimum_chrome_version: "120",
     permissions: ["sidePanel", "activeTab", "scripting", "storage", "clipboardWrite", "offscreen"],
     optional_host_permissions: ["<all_urls>"],

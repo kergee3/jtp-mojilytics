@@ -1,5 +1,5 @@
 /// <reference types="node" />
-// 単語の分割（spec 4 章）。kuromoji.js と winkNLP を実際に動かして確かめる。
+// 単語の分割（spec 9 章）。kuromoji.js と winkNLP を実際に動かして確かめる。
 
 import { beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ beforeAll(async () => {
   await loadAnalyzers();
 });
 
-describe("日本語（spec 4.3）", () => {
+describe("日本語（spec 9.3）", () => {
   it("表記・見出し語・品詞。助詞・助動詞は機能語", async () => {
     expect(await brief("教育政策を進めた")).toEqual(["教育/教育/名詞", "政策/政策/名詞", "を/を/機能語(function)", "進め/進める/動詞", "た/た/機能語(function)"]);
   });
@@ -32,11 +32,11 @@ describe("日本語（spec 4.3）", () => {
     expect(plain).toMatchObject({ surface: "葛飾", start: 6, end: 8 });
   });
 
-  it("異体字の対応表にないサロゲートペアの漢字は名詞の未知語（spec 4.3）", async () => {
+  it("異体字の対応表にないサロゲートペアの漢字は名詞の未知語（spec 9.3）", async () => {
     expect(await brief("𩸽を食べた")).toEqual(["𩸽/𩸽/名詞", "を/を/機能語(function)", "食べ/食べる/動詞", "た/た/機能語(function)"]);
   });
 
-  it("対応表にある異体字は代表の字にしてから解析する。𠮷野家 は 1 語（spec 4.3.1）", async () => {
+  it("対応表にある異体字は代表の字にしてから解析する。𠮷野家 は 1 語（spec 9.3.1）", async () => {
     expect(await brief("𠮷野家で食べた")).toEqual(["𠮷野家/吉野家/固有名詞", "で/で/機能語(function)", "食べ/食べる/動詞", "た/た/機能語(function)"]);
   });
 
@@ -46,7 +46,7 @@ describe("日本語（spec 4.3）", () => {
   });
 });
 
-describe("英語（spec 4.4）", () => {
+describe("英語（spec 9.4）", () => {
   it("単数・複数、活用、大文字・小文字", async () => {
     expect(await brief("dog dogs Dog")).toEqual(["dog/dog/名詞", "dogs/dog/名詞", "Dog/dog/名詞"]);
     expect(await brief("children ran")).toEqual(["children/child/名詞", "ran/run/動詞"]);
@@ -88,7 +88,7 @@ describe("英語（spec 4.4）", () => {
   });
 });
 
-describe("文頭の固有名詞の見直し（spec 4.4.1）", () => {
+describe("文頭の固有名詞の見直し（spec 9.4.1）", () => {
   it("解析し直して見出し語が変われば、その結果を使う", async () => {
     expect(await brief("Schools use learning analytics.")).toContain("Schools/school/名詞");
     expect(await brief("Children play outside.")).toContain("Children/child/名詞");
@@ -120,7 +120,7 @@ describe("文頭の固有名詞の見直し（spec 4.4.1）", () => {
   });
 });
 
-describe("日英混在（spec 4.2 の例）", () => {
+describe("日英混在（spec 9.2 の例）", () => {
   it("区間ごとに解析器を使い分け、位置の順に並べる", async () => {
     const ws = await analyze("教育DXでは learning analytics を活用する。Schools use learning analytics.");
     expect(ws.filter((w) => w.kind === "content").map((w) => `${w.surface}/${w.lemma}/${w.lang}`)).toEqual([

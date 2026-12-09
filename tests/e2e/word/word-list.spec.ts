@@ -1,4 +1,4 @@
-// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。この中の「spec」は wordlytics の spec を指す（mojilytics の spec 12 章）。
+// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。
 // Phase 3・18: 抽出（ブロックの境界）、解析 Worker、頻度一覧（単語のタブ・絞り込み）、ページの変更の通知。
 
 import { test, expect, listedWords, countOf, waitUntilSettled } from "../fixtures";

@@ -1,4 +1,4 @@
-// 異体字の対応表と異体字セレクタ（spec 4.3.1）。解析の前処理（ja-tokenizer.ts）で使う。
+// 異体字の対応表と異体字セレクタ（spec 9.3.1）。解析の前処理（ja-tokenizer.ts）で使う。
 // 対応表は mojilytics の「日本の異体字」の対応表（src/data/ja-variants.json）。代表の字は、まとまりの中の JIS X 0208 の字
 
 import variantsJson from "@/src/data/jp-variants.json";

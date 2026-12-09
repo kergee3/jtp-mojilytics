@@ -1,4 +1,4 @@
-// Content Script（spec 2 章）。テキストを抽出して分析し、サイドパネルへ送る。ページの変更を検知して知らせる（spec 10 章）。
+// Content Script（spec 2 章）。テキストを抽出して分析し、サイドパネルへ送る。ページの変更を検知して知らせる（spec 20 章）。
 // 範囲「本文」では、ページ全体を抽出してから本文を見つけ、その部分だけを数える（spec 3.5）。
 
 import { PORT_NAME, type AnalysisScope, type ContentToPanel, type PanelToContent } from "@/src/shared/messages";
@@ -60,9 +60,9 @@ export default defineContentScript({
 
     /** 最後に抽出した結果。ハイライト・検索に使う */
     let extracted: Extracted | null = null;
-    /** 抽出の番号。分析のたびに増やし、単語の出現のハイライトの要求と照らし合わせる（spec 12.7） */
+    /** 抽出の番号。分析のたびに増やし、単語の出現のハイライトの要求と照らし合わせる（spec 19.2） */
     let extractionId = 0;
-    /** いま付けている出現（検索のヒット・単語の出現）を付けた要求の番号。前後への移動の要求と照らし合わせる（spec 12.8） */
+    /** いま付けている出現（検索のヒット・単語の出現）を付けた要求の番号。前後への移動の要求と照らし合わせる（spec 19.1） */
     let occurrenceSeq = -1;
     /** 最後に数えた範囲（本文が見つからなかったときは all） */
     let extractedScope: AnalysisScope = "all";
@@ -111,7 +111,7 @@ export default defineContentScript({
           send({ type: "noSelection", reason: "empty" });
           return;
         }
-        const stats = analyzeText(segmentText(extracted)); // ブロックの境界の改行は数えない（spec 12.6）
+        const stats = analyzeText(segmentText(extracted)); // ブロックの境界の改行は数えない（spec 3.3）
         searchSession.reset(extracted, stats.frequency.kanji);
         bodyFontFamily = document.body ? getComputedStyle(document.body).fontFamily : "";
         analyzedUrl = urlKey();
@@ -186,7 +186,7 @@ export default defineContentScript({
               send({ type: "highlighted", seq: msg.seq, ...result, elapsedMs: Math.round(performance.now() - t0) });
               break;
             }
-            // 出現（spec 12.4）: 検索のヒットと単語・フレーズの出現は、同じハイライトにどちらか 1 つだけを付ける
+            // 出現（spec 11.3）: 検索のヒットと単語・フレーズの出現は、同じハイライトにどちらか 1 つだけを付ける
             case "search": {
               const t0 = performance.now();
               occurrenceSeq = msg.seq;
@@ -253,7 +253,7 @@ export default defineContentScript({
     }
 
     /**
-     * 分析後のページ変更を検知して 1 回だけ onChange を呼ぶ（自動では再分析しない。spec 10 章）。
+     * 分析後のページ変更を検知して 1 回だけ onChange を呼ぶ（自動では再分析しない。spec 20 章）。
      * DOM が変わっても、数える文字が変わらなければ呼ばない。読み込み直後のページの JS による
      * 要素の組み替え（Wikipedia の表示設定メニューなど）や、非表示の要素の追加で通知しないため。
      * 選択部分はその中の文字だけを、本文は見つけ直した本文の文字を比べる。

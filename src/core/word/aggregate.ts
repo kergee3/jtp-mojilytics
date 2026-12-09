@@ -1,6 +1,6 @@
-// 1 語を 1 行に数える集計（表記・見出し語。spec 5 章）、絞り込み、ハイライトする出現の位置の取り出し（spec 6 章）。
+// 1 語を 1 行に数える集計（表記・見出し語。spec 10 章）、絞り込み、ハイライトする出現の位置の取り出し（spec 11 章）。
 // 設定の「機能語を含める」「数字を含める」と言語の絞り込みは、解析し直さずにここで反映する。
-// 一覧のタブは「単語｜フレーズ」（spec 5 章）で、どちらも units.ts で数える。ここの見出し語の集計は、
+// 一覧のタブは「単語｜フレーズ」（spec 10 章）で、どちらも units.ts で数える。ここの見出し語の集計は、
 // 単語のタブ（複合語をまとめず、辞書が空のとき）と同じ結果になることを確かめる基準として、単体テストで使う。
 
 import { KIND, POS_LABELS, type PosLabel } from "./pos";
@@ -9,7 +9,7 @@ import type { TokenTable } from "./token-table";
 /** 1 語を 1 行に数える集計の単位。surface: 表記 / lemma: 見出し語 */
 export type TokenMode = "surface" | "lemma";
 /**
- * 一覧のタブ（spec 5.1）。words: 単語（辞書の用語・複合語・1 語。集計は units.ts・terms.ts） /
+ * 一覧のタブ（spec 10.1）。words: 単語（辞書の用語・複合語・1 語。集計は units.ts・terms.ts） /
  * phrases: フレーズ（集計は units.ts・phrases.ts）
  */
 export type ListMode = "words" | "phrases";
@@ -29,7 +29,7 @@ export interface Breakdown {
   count: number;
 }
 
-/** 複合語・用語の中の出現（spec 8.3）。中に出た複合語・用語の行と、その中の回数 */
+/** 複合語・用語の中の出現（spec 13.3）。中に出た複合語・用語の行と、その中の回数 */
 export interface InsideItem {
   keyId: number;
   /** 行の見出し */
@@ -60,9 +60,9 @@ export interface Row {
   lemma?: string;
   /** 見出し語で数えたとき: 表記の内訳（回数の多い順） */
   breakdown?: Breakdown[];
-  /** 表記ゆれ（spec 8.4）で 2 つ以上をまとめた行の、まとめた見出し語。回数の多い順 */
+  /** 表記ゆれ（spec 13.4）で 2 つ以上をまとめた行の、まとめた見出し語。回数の多い順 */
   merged?: string[];
-  /** 単語のタブ: 同じ語・見出し語の並びが、複合語・用語の中に出た回数（spec 8.3）。回数の多い順 */
+  /** 単語のタブ: 同じ語・見出し語の並びが、複合語・用語の中に出た回数（spec 13.3）。回数の多い順 */
   inside?: InsideItem[];
   /** inside の回数の合計 */
   insideCount?: number;
@@ -175,7 +175,7 @@ export function aggregate(table: TokenTable, mode: TokenMode, opts: CountOptions
 }
 
 /**
- * 行を開いて表記の内訳を見られるか（spec 5.1）。内訳が見出し語と同じ表記 1 つだけ（IVS 46 回の内訳が IVS 46 だけ）なら、
+ * 行を開いて表記の内訳を見られるか（spec 10.1）。内訳が見出し語と同じ表記 1 つだけ（IVS 46 回の内訳が IVS 46 だけ）なら、
  * 開いても同じものしか出ないので開けなくする。表記が 1 つでも見出し語と違えば（確かめる の内訳が 確かめ だけ）開ける
  */
 export function hasBreakdown(row: Row): boolean {
@@ -183,14 +183,14 @@ export function hasBreakdown(row: Row): boolean {
   return b !== undefined && !(b.length === 1 && b[0]!.surface === row.key);
 }
 
-/** 行を開けるか。表記の内訳か、複合語・用語の中の出現（spec 8.3）があれば開ける */
+/** 行を開けるか。表記の内訳か、複合語・用語の中の出現（spec 13.3）があれば開ける */
 export function isExpandable(row: Row): boolean {
   return hasBreakdown(row) || row.inside !== undefined;
 }
 
 /**
- * 文字列の絞り込み（spec 5.2）。部分一致で、英字の大文字・小文字は区別しない。見出し語別では表記の内訳も対象にする。
- * mergedOnly なら、表記の統合でまとめた行（「ゆれ」の印の付いた行。spec 8.4）だけにする
+ * 文字列の絞り込み（spec 10.2）。部分一致で、英字の大文字・小文字は区別しない。見出し語別では表記の内訳も対象にする。
+ * mergedOnly なら、表記の統合でまとめた行（「ゆれ」の印の付いた行。spec 13.4）だけにする
  */
 export function filterRows(rows: Row[], query: string, mergedOnly = false): Row[] {
   const q = query.trim().toLowerCase();
@@ -201,7 +201,7 @@ export function filterRows(rows: Row[], query: string, mergedOnly = false): Row[
 }
 
 /**
- * 行に数えた出現の位置 [start0, end0, start1, end1, …]（位置の昇順。spec 6.1）。
+ * 行に数えた出現の位置 [start0, end0, start1, end1, …]（位置の昇順。spec 11.1）。
  * surfaceId を渡すと、行の中の、その表記の出現だけにする（見出し語別の表記の内訳、表記別で異体字をまとめた行の内訳）。
  * merge は aggregate に渡したものと同じ表（keyId はまとめた先の番号）
  */

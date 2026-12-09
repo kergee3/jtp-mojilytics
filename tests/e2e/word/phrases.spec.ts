@@ -1,5 +1,5 @@
-// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。この中の「spec」は wordlytics の spec を指す（mojilytics の spec 12 章）。
-// Phase 11・18: フレーズ（spec 10 章。もとの N-gram）。タブ、語数の切り替え、ハイライト、表記の内訳、コピー、選択部分。
+// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。
+// Phase 11・18: フレーズ（spec 15 章。もとの N-gram）。タブ、語数の切り替え、ハイライト、表記の内訳、コピー、選択部分。
 // フィクスチャー ngram.html: 教育政策 は 3 回出るので複合語（1 つの要素）になる
 
 import type { Page } from "@playwright/test";

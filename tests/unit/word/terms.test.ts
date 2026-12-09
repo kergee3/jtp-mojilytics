@@ -1,4 +1,4 @@
-// Phase 13・18: 単語のタブ（spec 8 章・8.1・8.3）。用語辞書の読み込み、照合、複合語の自動まとめ、用語の単位への区切り、
+// Phase 13・18: 単語のタブ（spec 13 章・13.1・13.3）。用語辞書の読み込み、照合、複合語の自動まとめ、用語の単位への区切り、
 // 複合語・用語の中の出現。
 
 import { beforeAll, describe, expect, it } from "vitest";
@@ -33,7 +33,7 @@ function rows(text: string, dictText = "", opts?: CountOptions, termOpts?: TermO
   return termsOf(text, dictText, opts, termOpts).rows.map((r) => `${r.key}:${r.count}:${r.pos}`);
 }
 
-describe("用語辞書の読み込み（spec 9.1）", () => {
+describe("用語辞書の読み込み（spec 14.1）", () => {
   it("1 行に 1 用語。表記は , か ， で区切り、# で始まる行と空行は読み飛ばし、前後の空白を取り除く", () => {
     const dict = parseDictionary("# 略語と正式名\nAI, artificial intelligence ,人工知能\n\n  DX，デジタルトランスフォーメーション  \n教育政策\n");
     expect(dict.terms.map((t) => [t.name, t.forms, t.line])).toEqual([
@@ -75,7 +75,7 @@ describe("用語辞書の読み込み（spec 9.1）", () => {
   });
 });
 
-describe("照合（spec 9.2）", () => {
+describe("照合（spec 14.2）", () => {
   const AI = "AI, artificial intelligence, 人工知能";
 
   it("AI・artificial intelligence・人工知能 を 1 つの用語として数え、表記の内訳に本文の文字列を出す", () => {
@@ -116,7 +116,7 @@ describe("照合（spec 9.2）", () => {
   });
 });
 
-describe("複合語の自動まとめ（spec 8.2）", () => {
+describe("複合語の自動まとめ（spec 13.2）", () => {
   const compounds = (text: string, termOpts?: TermOptions) => rows(text, "", undefined, termOpts).filter((r) => r.endsWith(":複合語"));
 
   it("2 回以上出る、名詞などの並びをまとめる（教育政策・再教育・情報化社会・葛飾区・教育DX・重要課題・natural language processing）", () => {
@@ -141,7 +141,7 @@ describe("複合語の自動まとめ（spec 8.2）", () => {
   it("数字だけの語は、英語の解析器が固有名詞にしても数とする（引用の中の年が「2024年」の複合語にならないように）", () => {
     expect(enPos("PROPN", "2024")).toEqual({ kind: 2, label: "数" });
     expect(enPos("NUM", "1,000")).toEqual({ kind: 2, label: "数" });
-    expect(enPos("ADJ", "19th")).toEqual({ kind: 2, label: "数" }); // 序数（spec 4.5）
+    expect(enPos("ADJ", "19th")).toEqual({ kind: 2, label: "数" }); // 序数（spec 9.5）
   });
 
   it("複合語の中の語は 1 語として数えない。1 回だけの並びはばらして 1 語ずつ数える", () => {
@@ -154,7 +154,7 @@ describe("複合語の自動まとめ（spec 8.2）", () => {
   });
 });
 
-describe("用語別の一覧（spec 8.1）", () => {
+describe("用語別の一覧（spec 13.1）", () => {
   it("辞書 → 複合語 → 1 語の順に区切る。延べ数は用語の単位の数、ヘッダーの延べ語数は単語の数", () => {
     const { rows: r, summary } = termsOf("人工知能と教育政策。人工知能と教育政策と教育。", "AI, 人工知能");
     expect(r.map((x) => `${x.key}:${x.count}:${x.pos}`)).toEqual(["AI:2:用語", "教育政策:2:複合語", "教育:1:名詞"]);
@@ -180,7 +180,7 @@ describe("用語別の一覧（spec 8.1）", () => {
   });
 });
 
-describe("単語のタブ（spec 8.1）", () => {
+describe("単語のタブ（spec 13.1）", () => {
   it("複合語をまとめず、辞書が空なら、見出し語の集計（aggregate.ts）と同じ結果になる", () => {
     const text = "dogs dog dogs. A dog and dogs. 計画を進めた。計画を進める。教育DXでは learning analytics を活用する。子どもと子供。髙橋と高橋。";
     const t = table(text);
@@ -199,7 +199,7 @@ describe("単語のタブ（spec 8.1）", () => {
   });
 });
 
-describe("複合語・用語の中の出現（spec 8.3）", () => {
+describe("複合語・用語の中の出現（spec 13.3）", () => {
   /** 行の「複合語・用語の中」を「回数 = 複合語:回数 …」の形で */
   const insideOf = (text: string, word: string, dictText = "", opts?: CountOptions, termOpts?: TermOptions) => {
     const row = termsOf(text, dictText, opts, termOpts).rows.find((r) => r.key === word);

@@ -1,4 +1,4 @@
-// 性能の計測（spec 10 章、単語は spec 12 章）。通常のテストでは実行しない。
+// 性能の計測（spec 20 章）。通常のテストでは実行しない。
 //   $env:PERF = "1"; npx playwright test tests/e2e/perf.spec.ts --reporter=line
 // 実際のページも計測するときは PERF_URLS に URL をカンマ区切りで指定する（インターネットへの接続が必要）。
 // 2.0.0 で wordlytics の perf.spec.ts（単語の解析の計測）と 1 つにした。生成したページは、文字は large.html（異体字を含む）、
@@ -88,7 +88,7 @@ const topRows = (panel: Page) =>
  * 一覧の切り替え、ハイライト、共起語、フレーズ、タブの切り替え、ワードクラウド
  */
 async function measureWords(panel: Page, report: Report) {
-  // 解析 Worker は単語のタブを初めて開いたときに起動する（spec 12.5）
+  // 解析 Worker は単語のタブを初めて開いたときに起動する（spec 9.8）
   await time(report, "単語のタブの初回（辞書の読み込みを含む）", async () => {
     await panel.getByTestId("tab-words").click({ timeout: 120_000 });
     await expect(panel.getByTestId("total-words")).toBeVisible({ timeout: 120_000 });

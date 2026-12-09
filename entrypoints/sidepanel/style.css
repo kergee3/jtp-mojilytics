@@ -104,7 +104,7 @@ header {
 /* タブ */
 .tabs {
   display: flex;
-  /* 5 つのタブは、文字の大きさ「標準」なら最小の幅（320px）でも 1 行に収める。収まらないとき（大・特大）は折り返す（spec 12.2） */
+  /* 5 つのタブは、文字の大きさ「標準」なら最小の幅（320px）でも 1 行に収める。収まらないとき（大・特大）は折り返す（spec 18.2） */
   flex-wrap: wrap;
   gap: 2px;
   margin: 8px 0;
@@ -458,7 +458,7 @@ button.link.small {
 .settings header {
   margin-bottom: 8px;
 }
-/* 設定の区切り（共通・文字・単語・このデータについて。spec 12.9）の見出しと、その下の項目の見出し */
+/* 設定の区切り（共通・文字・単語・このデータについて。spec 18.3）の見出しと、その下の項目の見出し */
 .settings-group {
   margin-top: 16px;
 }
@@ -587,7 +587,7 @@ button.link.small {
   gap: 12px;
 }
 
-/* キーボード操作（spec 10 章 アクセシビリティ） */
+/* キーボード操作（spec 20 章 アクセシビリティ） */
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -645,7 +645,7 @@ button.link.small {
   }
 }
 
-/* ---- 単語・フレーズのタブ（wordlytics の style.css から持ち込んだ。spec 12 章） ---- */
+/* ---- 単語・フレーズのタブ（wordlytics の style.css から持ち込んだ。spec 10〜17 章） ---- */
 /* ボタンの既定のフォントは Chrome のボタン用のものなので、パネルのフォントにそろえる */
 button {
   font: inherit;
@@ -756,7 +756,7 @@ button {
   padding: 0 4px 0 0;
   cursor: pointer;
 }
-/* 開いても同じ表記しか出ない行（spec 5.1）の場所取り。開閉ボタンと同じ幅を取り、単語の位置をそろえる */
+/* 開いても同じ表記しか出ない行（spec 10.1）の場所取り。開閉ボタンと同じ幅を取り、単語の位置をそろえる */
 .expand-placeholder {
   visibility: hidden;
   cursor: default;
@@ -788,7 +788,7 @@ button {
   color: var(--muted);
   font-size: 12px;
 }
-/* 複合語・用語の中の出現（spec 8.3） */
+/* 複合語・用語の中の出現（spec 13.3） */
 .inside {
   margin: 0;
   font-size: 12px;
@@ -807,7 +807,7 @@ button {
 .more {
   margin-top: 8px;
 }
-/* 一覧の単語（クリックするとページ内の出現をハイライトする。spec 6 章） */
+/* 一覧の単語（クリックするとページ内の出現をハイライトする。spec 11 章） */
 button.word.pick {
   border: 1px solid transparent;
   border-radius: 3px;
@@ -835,7 +835,7 @@ button.word.pick[aria-current="true"] {
   display: inline-flex;
   gap: 6px;
 }
-/* 共起語の一覧（spec 11.2）: 見出しと「一覧に戻る」 */
+/* 共起語の一覧（spec 16.2）: 見出しと「一覧に戻る」 */
 .cooccur-head {
   display: flex;
   flex-wrap: wrap;
@@ -875,7 +875,7 @@ button.word.pick[aria-current="true"] {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-/* 用語辞書の編集画面（spec 9.1） */
+/* 用語辞書の編集画面（spec 14.1） */
 .term-example {
   margin: 6px 0;
   padding: 6px 8px;
@@ -906,7 +906,7 @@ button.word.pick[aria-current="true"] {
   flex-wrap: wrap;
   gap: 6px;
 }
-/* コピー・CSV の保存（spec 7 章） */
+/* コピー・CSV の保存（spec 12 章） */
 .export-buttons {
   display: flex;
   gap: 4px;
@@ -933,7 +933,7 @@ button.word.pick[aria-current="true"] {
 .list-toast.error {
   color: var(--error);
 }
-/* 表記の統合でまとめた行の「ゆれ」の印（spec 8.4）。CSS の生成内容なので、一覧を選んでコピーしても単語とつながらない */
+/* 表記の統合でまとめた行の「ゆれ」の印（spec 13.4）。CSS の生成内容なので、一覧を選んでコピーしても単語とつながらない */
 button.word.merged::after {
   content: "ゆれ";
   display: inline-block;
@@ -951,7 +951,7 @@ button.word.merged::after {
   gap: 2px;
   font-size: 12px;
 }
-/* ワードクラウド（spec 12 章）。語の色は配色の背景（白か濃紺。svg の style で指定）でコントラスト比 4.5:1 以上にしたので、
+/* ワードクラウド（spec 17 章）。語の色は配色の背景（白か濃紺。svg の style で指定）でコントラスト比 4.5:1 以上にしたので、
    パネルが暗い配色でも、配色の背景に描く */
 .cloud-head {
   display: flex;
@@ -1049,7 +1049,7 @@ button.word.merged::after {
   height: 10px;
   border-radius: 2px;
 }
-/* 単語・フレーズのタブの先頭の延べ語数（spec 12.3） */
+/* 単語・フレーズのタブの先頭の延べ語数（spec 18.1） */
 .word-summary {
   margin-top: 0;
 }

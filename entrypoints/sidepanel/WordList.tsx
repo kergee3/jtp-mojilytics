@@ -1,9 +1,9 @@
-// 頻度一覧（spec 5 章）。単語・フレーズのタブ（spec 5 章）の行を、回数の多い順に 500 行ずつ表示する。
+// 頻度一覧（spec 10 章）。単語・フレーズのタブ（spec 10 章）の行を、回数の多い順に 500 行ずつ表示する。
 // 言語・文字列の絞り込みはパネル（App）が持ち、タブを切り替えても保つ。
-// 単語（表記の内訳も）をクリックすると、ページ上の出現をハイライトする（spec 6 章。処理は App）。
-// 単語の行を開くと、表記の内訳と、複合語・用語の中の出現（spec 8.3）を表示する。
-// 「コピー」「CSV を保存」は、絞り込み後のすべての行が対象（spec 7 章）。
-// 「一覧｜クラウド」で、絞り込み後の上位の行をワードクラウドで表示する（spec 12 章。WordCloud.tsx）。
+// 単語（表記の内訳も）をクリックすると、ページ上の出現をハイライトする（spec 11 章。処理は App）。
+// 単語の行を開くと、表記の内訳と、複合語・用語の中の出現（spec 13.3）を表示する。
+// 「コピー」「CSV を保存」は、絞り込み後のすべての行が対象（spec 12 章）。
+// 「一覧｜クラウド」で、絞り込み後の上位の行をワードクラウドで表示する（spec 17 章。WordCloud.tsx）。
 // ハイライトの行（◀ ▶ 解除）とコピー・CSV は、共起語の一覧（CooccurList.tsx）でも使う。
 
 import { useEffect, useMemo, useState } from "preact/hooks";
@@ -16,7 +16,7 @@ import type { CloudPalette } from "@/src/core/word/cloud-style";
 /** コピーの結果の表示を消すまでの時間（ms） */
 const TOAST_MS = 2000;
 
-/** 一度に表示する行の数（DOM の数を抑えるため。spec 5.3） */
+/** 一度に表示する行の数（DOM の数を抑えるため。spec 10.3） */
 export const PAGE_ROWS = 500;
 
 const LANG_FILTERS: [LangFilter, string][] = [
@@ -27,7 +27,7 @@ const LANG_FILTERS: [LangFilter, string][] = [
 
 const LANG_LABEL = { ja: "日", en: "英" } as const;
 
-/** 一覧の表示のしかた（spec 12 章）。list: 表 / cloud: ワードクラウド */
+/** 一覧の表示のしかた（spec 17 章）。list: 表 / cloud: ワードクラウド */
 export type ListView = "list" | "cloud";
 
 const VIEWS: [ListView, string][] = [
@@ -48,7 +48,7 @@ export interface PickTarget {
   surface?: string;
   surfaceId?: number;
   /**
-   * 共起語（spec 11.3）: 相手の語。対象の語（key・keyId）と相手の語の両方を含む文の中の、両方の出現をハイライトする。
+   * 共起語（spec 16.3）: 相手の語。対象の語（key・keyId）と相手の語の両方を含む文の中の、両方の出現をハイライトする。
    * sentences は両方を含む文の数。label は表示する文字列（行の見出し）
    */
   partner?: { key: string; label?: string; keyId: number; sentences: number };
@@ -78,8 +78,8 @@ function pickLabel(pick: PickState): string {
 }
 
 /**
- * ハイライトの行（spec 6 章）。onCooccur を渡すと「共起語」ボタンを（spec 11.2）、
- * onRegister を渡すと「用語に登録」ボタンを出す（spec 9.1。戻り値は結果の説明）
+ * ハイライトの行（spec 11 章）。onCooccur を渡すと「共起語」ボタンを（spec 16.2）、
+ * onRegister を渡すと「用語に登録」ボタンを出す（spec 14.1。戻り値は結果の説明）
  */
 export function PickBar({
   pick,
@@ -137,7 +137,7 @@ export function PickBar({
 }
 
 /**
- * 「コピー」「CSV を保存」のボタンと、結果の表示（spec 7 章）。count は対象の行の数、table は書き出す表（1 行目は列の見出し）。
+ * 「コピー」「CSV を保存」のボタンと、結果の表示（spec 12 章）。count は対象の行の数、table は書き出す表（1 行目は列の見出し）。
  * downloads 権限は使わず、<a download> で保存する
  */
 export function useExport(count: number, table: () => string[][], fileName: () => string) {
@@ -189,7 +189,7 @@ export function useExport(count: number, table: () => string[][], fileName: () =
   };
 }
 
-/** 言語の絞り込み（spec 5.2）。パネル（App）が持ち、タブ・共起語の一覧で共有する */
+/** 言語の絞り込み（spec 10.2）。パネル（App）が持ち、タブ・共起語の一覧で共有する */
 export function LangSwitch({ lang, onLang }: { lang: LangFilter; onLang: (lang: LangFilter) => void }) {
   return (
     <div class="lang-switch" role="radiogroup" aria-label="言語の絞り込み">
@@ -215,15 +215,15 @@ interface Props extends PickHandlers {
   result: { rows: Row[]; summary: Summary };
   mode: ListMode;
   options: CountOptions;
-  /** 表示中のタブで、表記ゆれをまとめる（spec 8.4）設定が有効か（単語のタブだけ） */
+  /** 表示中のタブで、表記ゆれをまとめる（spec 13.4）設定が有効か（単語のタブだけ） */
   merging: boolean;
-  /** 「ゆれのある行だけ」（spec 8.4） */
+  /** 「ゆれのある行だけ」（spec 13.4） */
   mergedOnly: boolean;
   onMergedOnly: (v: boolean) => void;
-  /** 単語のタブの「複合語を 1 語にする」（spec 8.1。設定に保存する） */
+  /** 単語のタブの「複合語を 1 語にする」（spec 13.1。設定に保存する） */
   autoCompounds: boolean;
   onAutoCompounds: (v: boolean) => void;
-  /** フレーズの語数と「1 回のものも表示」（spec 10 章） */
+  /** フレーズの語数と「1 回のものも表示」（spec 15 章） */
   phraseSize: PhraseSize;
   onPhraseSize: (n: PhraseSize) => void;
   phraseAll: boolean;
@@ -231,14 +231,14 @@ interface Props extends PickHandlers {
   query: string;
   onQuery: (q: string) => void;
   onLang: (lang: LangFilter) => void;
-  /** ハイライトの行の「共起語」（spec 11.2）。共起語を出せないとき（フレーズのタブ、別のタブの語）は渡さない */
+  /** ハイライトの行の「共起語」（spec 16.2）。共起語を出せないとき（フレーズのタブ、別のタブの語）は渡さない */
   onCooccur?: () => void;
-  /** ハイライトの行の「用語に登録」（spec 9.1）。フレーズと複合語の行をハイライトしているときだけ渡す */
+  /** ハイライトの行の「用語に登録」（spec 14.1）。フレーズと複合語の行をハイライトしているときだけ渡す */
   onRegister?: () => Promise<string>;
-  /** 単語のタブの「複合語・用語だけ」（spec 8.1） */
+  /** 単語のタブの「複合語・用語だけ」（spec 13.1） */
   termsOnly: boolean;
   onTermsOnly: (v: boolean) => void;
-  /** 「一覧｜クラウド」（spec 12 章） */
+  /** 「一覧｜クラウド」（spec 17 章） */
   view: ListView;
   onView: (v: ListView) => void;
   /** ワードクラウドの配色（設定に保存する） */
@@ -249,13 +249,13 @@ interface Props extends PickHandlers {
 /** 一覧の単語の列の見出し */
 const WORD_HEADINGS: Record<ListMode, string> = { words: "単語", phrases: "フレーズ" };
 
-/** 複合語・用語の中の出現（spec 8.3）として表示する件数 */
+/** 複合語・用語の中の出現（spec 13.3）として表示する件数 */
 const INSIDE_SHOWN = 5;
 
 /** 「複合語を 1 語にする」の説明（ツールチップと読み上げ。ラベルの title はチェックボックスの説明として読み上げられないので、aria-description にも入れる） */
 const AUTO_COMPOUNDS_NOTE = "地球温暖化 を 地球・温暖・化 に分けずに、1 語として数えます";
 
-/** まとめた行の説明（読み上げとツールチップ。spec 8.4） */
+/** まとめた行の説明（読み上げとツールチップ。spec 13.4） */
 function mergedNote(merged: string[]): string {
   return `表記ゆれをまとめた行（${merged.join("・")}）`;
 }
@@ -270,7 +270,7 @@ export function WordList(props: Props) {
   const phrases = mode === "phrases";
   const words = mode === "words";
   const onlyMerged = merging && mergedOnly;
-  // 「複合語・用語だけ」は、複合語か辞書の用語の行があるときだけ出す（spec 8.1）
+  // 「複合語・用語だけ」は、複合語か辞書の用語の行があるときだけ出す（spec 13.1）
   const hasUnitRows = useMemo(() => words && result.rows.some(isUnitRow), [words, result]);
   const onlyTerms = hasUnitRows && termsOnly;
   const rows = useMemo(() => {
@@ -498,7 +498,7 @@ export function WordList(props: Props) {
 }
 
 /**
- * 複合語・用語の中の出現（spec 8.3）: 「複合語・用語の中に 79 回: 気候変動 51 · 気候変化 17 · …」。
+ * 複合語・用語の中の出現（spec 13.3）: 「複合語・用語の中に 79 回: 気候変動 51 · 気候変化 17 · …」。
  * 回数の多い 5 件まで出し、各項目を押すと、その複合語・用語の行と同じハイライトをする
  */
 function InsideList({ row, mode, pick, onPick }: { row: Row; mode: ListMode; pick: PickState | null; onPick: (t: PickTarget) => void }) {

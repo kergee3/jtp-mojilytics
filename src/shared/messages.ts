@@ -1,7 +1,7 @@
 // サイドパネル ↔ Content Script のメッセージ。runtime.Port（name: PORT_NAME）で送受信する。
 // サイドパネルは分析中のタブとのポートを開いたままにし、ページの変更通知を受け取る。
 // ポートが切れたら（ページ遷移・再読み込み）、Content Script は破棄されている。
-// 解析 Worker（単語の分割）とは postMessage で送受信する（spec 12.5・12.8）。
+// 解析 Worker（単語の分割）とは postMessage で送受信する（spec 9.8・19.1）。
 
 import type { ExtractOptions } from "@/src/content/extract";
 import type { TextStats } from "@/src/core/stats";
@@ -29,7 +29,7 @@ export type PanelToContent =
    * scrollTo を指定すると、その分類の最初の文字が画面に見えていなければ、そこへスクロールする
    */
   | { type: "highlight"; requests: HighlightRequest[]; seq: number; scrollTo?: HighlightClassId }
-  // 以下の 4 つは「出現」のハイライト（spec 12.4）。検索のヒットと単語・フレーズの出現のどちらか 1 つだけを付ける。
+  // 以下の 4 つは「出現」のハイライト（spec 11.3）。検索のヒットと単語・フレーズの出現のどちらか 1 つだけを付ける。
   // seq は出現の要求の続き番号（漢字分類の highlight とは別）。Content Script は、いま付けている出現の番号を覚えておく
   /** 検索してヒットをハイライトし、最初のヒットへスクロールする。query が空なら出現のハイライトを消す */
   | { type: "search"; query: string; options: SearchOptions; seq: number }
@@ -68,14 +68,14 @@ export interface PageInfo {
 }
 
 export interface AnalysisResult {
-  /** 抽出の番号。抽出のたびに増える。単語の出現のハイライトの要求に付けて返す（spec 12.7） */
+  /** 抽出の番号。抽出のたびに増える。単語の出現のハイライトの要求に付けて返す（spec 19.2） */
   extractionId: number;
   page: PageInfo;
   /** 数えた範囲。本文を求めて見つからなかったときは all で、mainNotFound が真 */
   scope: AnalysisScope;
   mainNotFound: boolean;
   stats: TextStats;
-  /** 抽出したテキスト（ブロックの境界に改行を入れたもの）。単語の解析に渡す（spec 12.6・12.7） */
+  /** 抽出したテキスト（ブロックの境界に改行を入れたもの）。単語の解析に渡す（spec 3.3・19.2） */
   text: string;
   /** 抽出したテキストノードの数 */
   textNodes: number;
@@ -140,7 +140,7 @@ export type ContentToPanel =
     }
   | { type: "error"; message: string };
 
-/** サイドパネル → 解析 Worker（spec 12.8。wordlytics と同じ） */
+/** サイドパネル → 解析 Worker（spec 19.1。wordlytics と同じ） */
 export type PanelToWorker =
   /** 辞書とモデルを読み込む。dictUrl は辞書のフォルダーの URL（末尾は /） */
   | { type: "init"; dictUrl: string }

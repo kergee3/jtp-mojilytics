@@ -1,5 +1,5 @@
-// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。この中の「spec」は wordlytics の spec を指す（mojilytics の spec 12 章）。
-// Phase 13・18: 単語のタブ（spec 8 章・8.1・8.3）。複合語、複合語・用語の中の出現、用語辞書の編集・保存、「用語に登録」、辞書が残ること。
+// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。
+// Phase 13・18: 単語のタブ（spec 13 章・13.1・13.3）。複合語、複合語・用語の中の出現、用語辞書の編集・保存、「用語に登録」、辞書が残ること。
 
 import type { Page } from "@playwright/test";
 import { test, expect, countOf, listedWords, showWords } from "../fixtures";

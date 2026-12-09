@@ -1,14 +1,14 @@
-// 表記の統合（spec 8.4）。見出し語の番号を「まとめた先の番号」に対応づける表を作る。
+// 表記の統合（spec 13.4）。見出し語の番号を「まとめた先の番号」に対応づける表を作る。
 // 集計（terms.ts・aggregate.ts）はこの表で番号を置き換えて数えるので、設定を変えても解析し直さない。
 //
-// 見出し語の表記ゆれ（設定「表記ゆれをまとめる」。spec 8.4）
+// 見出し語の表記ゆれ（設定「表記ゆれをまとめる」。spec 13.4）
 // - 漢字とかな・送り仮名: 読みと品詞の表示名が同じで、一方の漢字の集まりがもう一方の漢字の集まりに含まれる（子ども・子供、できる・出来る）。
 //   含む側が 1 つに決まらないとき（こども に対して 子供 と 小供）はまとめない。固有名詞・カタカナだけの見出し語・
 //   2 字以下のひらがなだけの名詞は入れない
 // - 長音符: 品詞の表示名が同じカタカナだけの見出し語で、末尾の「ー」を除いた形（3 字以上）が同じ（サーバー・サーバ）
 // - 英語のハイフン: 品詞の表示名が同じで、ハイフンを除いた形が同じ（e-mail・email。大文字・小文字は区別する）
 // どの規則も、品詞の表示名が「機能語」「数」「その他」の見出し語は入れない
-// 表記別の異体字のまとめは、表記別のタブとともに Phase 18 でなくした（spec 13.2）
+// 表記別の異体字のまとめは、表記別のタブとともに Phase 18 でなくした（spec 18.3）
 
 import { POS_ID, POS_LABELS } from "./pos";
 import type { TokenTable } from "./token-table";
@@ -122,7 +122,7 @@ function kanjiKanaEligible(lemma: string, pos: number): boolean {
   return !(pos === POS_ID["名詞"] && HIRAGANA_ONLY.test(lemma) && lemma.length < MIN_KANA_NOUN);
 }
 
-/** 見出し語の番号 → 表記ゆれでまとめた先の見出し語の番号（spec 8.4） */
+/** 見出し語の番号 → 表記ゆれでまとめた先の見出し語の番号（spec 13.4） */
 export function spellingMerge(table: TokenTable): Int32Array {
   const { lemmas, lemmaReadings } = table;
   const { lang, pos } = lemmaAttributes(table);

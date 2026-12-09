@@ -1,5 +1,5 @@
-// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。この中の「spec」は wordlytics の spec を指す（mojilytics の spec 12 章）。
-// Phase 5: 選択部分の分析（spec 3.4）、設定（spec 13 章）。
+// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。
+// Phase 5: 選択部分の分析（spec 3.4）、設定（spec 18 章）。
 
 import type { Page } from "@playwright/test";
 import { test, expect, listedWords, countOf, showWords } from "../fixtures";

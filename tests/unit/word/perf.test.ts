@@ -44,7 +44,7 @@ it("10 万文字の解析と集計が 1 秒以内", async () => {
   expect(aggregateMs).toBeLessThan(100);
   expect(cooccurMs).toBeLessThan(50);
 
-  // Phase 13 の完了条件: 用語辞書 1,000 表記と 10 万文字の照合が 100 ms 以内（spec 15 章）。
+  // Phase 13 の完了条件: 用語辞書 1,000 表記と 10 万文字の照合が 100 ms 以内（spec 20 章）。
   // 辞書は、本文の見出し語 500 個と、本文にない作った表記 500 個（半分は本文の語で始まる）
   const lemmas = lemmaRows.slice(0, 500).map((r) => r.key);
   const made = Array.from({ length: 500 }, (_, i) => (i % 2 ? `${lemmas[i]} 拡張${i}` : `用語${i} term${i}`));

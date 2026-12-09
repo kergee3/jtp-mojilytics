@@ -1,4 +1,4 @@
-// 設定（spec 9 章・12.9）。chrome.storage.sync に保存する。
+// 設定（spec 18 章・18.3）。chrome.storage.sync に保存する。
 // 2.0.0 で wordlytics の単語の項目を足した。項目を足しただけなので、1.3.0 で保存した設定はそのまま読める（足した項目は既定の値になる）
 
 import { DEFAULT_HIGHLIGHT_COLORS, HIGHLIGHT_CLASS_IDS, type HighlightClassId } from "@/src/core/highlight-classes";
@@ -11,7 +11,7 @@ export interface Settings {
   includeRuby: boolean;
   /** visibility:hidden のテキストを分析に含める */
   includeHidden: boolean;
-  /** サイドパネルの文字の大きさ（spec 9 章）。標準・一回り大きい・二回り大きい */
+  /** サイドパネルの文字の大きさ（spec 18 章）。標準・一回り大きい・二回り大きい */
   panelSize: PanelSize;
 
   // 文字

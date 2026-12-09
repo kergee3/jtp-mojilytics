@@ -82,7 +82,7 @@ describe("性能", () => {
     const ms = performance.now() - t0;
     console.log(`analyzeText: ${text.length.toLocaleString()} UTF-16 単位 / ${s.total.toLocaleString()} 文字 → ${ms.toFixed(1)} ms`);
     expect(s.total).toBeGreaterThan(90_000);
-    // 目標は 100ms（spec 10 章）。テスト環境の揺れを考えて上限は緩くする
+    // 目標は 100ms（spec 20 章）。テスト環境の揺れを考えて上限は緩くする
     expect(ms).toBeLessThan(1000);
   });
 });

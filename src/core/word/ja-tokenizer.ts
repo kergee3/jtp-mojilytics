@@ -1,6 +1,6 @@
-// 日本語の区間の解析（spec 4.3）。kuromoji.js（@patdx/kuromoji）のラッパー。
+// 日本語の区間の解析（spec 9.3）。kuromoji.js（@patdx/kuromoji）のラッパー。
 //
-// kuromoji.js に渡す前に、次の置き換えをして、位置の対応表で元の位置に戻す（spec 4.3.1）。
+// kuromoji.js に渡す前に、次の置き換えをして、位置の対応表で元の位置に戻す（spec 9.3.1）。
 // - 異体字セレクタ（IVS・VS）は取り除く。取り除いたセレクタは直前の文字を含む単語の範囲に入れる（表記は IVS 付きのまま、見出し語はセレクタなし）
 // - 異体字は代表の字にする（髙→高、𠮷→吉、國→国）。IPADIC の辞書は JIS X 0208 の字で書かれているので、その外の字を含む語は辞書に当たらない。
 //   対応表は mojilytics の「日本の異体字」の対応表（src/data/ja-variants.json）で、代表の字はまとまりの中の JIS X 0208 の字
@@ -57,7 +57,7 @@ export interface Prepared {
 }
 
 /**
- * kuromoji.js に渡す文字列と、その位置 → src 上の位置の対応表を作る（spec 4.3.1）。置き換えがなければ null
+ * kuromoji.js に渡す文字列と、その位置 → src 上の位置の対応表を作る（spec 9.3.1）。置き換えがなければ null
  */
 export function prepare(src: string): Prepared | null {
   if (!NEEDS_MAP.test(src)) return null;
@@ -107,12 +107,12 @@ export function prepare(src: string): Prepared | null {
   return changed ? { input: parts.join(""), srcStart, srcEnd, placeholder, norm } : null;
 }
 
-/** 名詞の細分類のうち、複合語のどこにでも置けるもの（spec 4.10） */
+/** 名詞の細分類のうち、複合語のどこにでも置けるもの（spec 9.10） */
 const JOIN_NOUNS = new Set(["一般", "固有名詞", "サ変接続", "形容動詞語幹"]);
 /** 名詞・接尾の細分類のうち、複合語の先頭以外に置けるもの（化・性・的・者・区）。人名（さん）・助数詞（個）・副詞可能（中）は入れない */
 const JOIN_SUFFIXES = new Set(["一般", "サ変接続", "形容動詞語幹", "地域"]);
 
-/** 複合語での役割（spec 4.10）。rescued は、BMP の外の漢字が「記号」から名詞に直された語 */
+/** 複合語での役割（spec 9.10）。rescued は、BMP の外の漢字が「記号」から名詞に直された語 */
 function joinRole(pos: string, d1: string, d2: string, rescued: boolean): JoinRole {
   if (rescued) return 2;
   if (pos === "接頭詞") return d1 === "名詞接続" ? 1 : 0;
@@ -170,12 +170,12 @@ export function tokenizeJa(tokenizer: JaTokenizer, text: string, start: number, 
 const KANA_ONLY = /^[ぁ-ゖゝゞァ-ヺー-ヾ]+$/;
 
 /**
- * 見出し語の読み（カタカナ。spec 4.11）。かなだけの見出し語はそのままカタカナにし、それ以外は kuromoji.js で解析して
+ * 見出し語の読み（カタカナ。spec 9.11）。かなだけの見出し語はそのままカタカナにし、それ以外は kuromoji.js で解析して
  * 各語の reading をつなげる。読みの分からない語（未知語）を含むときは ""
  */
 export function readingOf(tokenizer: JaTokenizer, lemma: string): string {
   if (KANA_ONLY.test(lemma)) return lemma.replace(/[ぁ-ゖゝゞ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
-  // BMP の外の字は kuromoji.js が正しく扱えない（spec 4.3）
+  // BMP の外の字は kuromoji.js が正しく扱えない（spec 9.3）
   if (/[\uD800-\uDFFF]/.test(lemma)) return "";
   let reading = "";
   for (const t of tokenizer.tokenize(lemma)) {

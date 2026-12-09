@@ -1,4 +1,4 @@
-// Phase 10: 表記の統合（spec 8.4）。表記ゆれ・異体字のまとめと、まとめた行の集計・絞り込み・出現の位置・コピーの列。
+// Phase 10: 表記の統合（spec 13.4）。表記ゆれ・異体字のまとめと、まとめた行の集計・絞り込み・出現の位置・コピーの列。
 
 import { beforeAll, describe, expect, it } from "vitest";
 import { aggregate, DEFAULT_COUNT_OPTIONS, filterRows, occurrences, type CountOptions, type TokenMode } from "@/src/core/word/aggregate";
@@ -22,7 +22,7 @@ function lemmaRows(text: string, opts = DEFAULT_COUNT_OPTIONS): string[] {
   return aggregate(t, "lemma", opts, spellingMerge(t)).rows.map((r) => `${r.key}:${r.count}${r.merged ? `[${r.merged.join(",")}]` : ""}`);
 }
 
-describe("表記ゆれをまとめる（spec 8.4）", () => {
+describe("表記ゆれをまとめる（spec 13.4）", () => {
   it("漢字とかな: 子ども・子供（回数の多いものを行の見出し語にする）", () => {
     expect(lemmaRows("子どもと子供と子供。")).toEqual(["子供:3[子供,子ども]"]);
   });
@@ -60,7 +60,7 @@ describe("表記ゆれをまとめる（spec 8.4）", () => {
     expect(lemmaRows("IT is it. The THE.", ALL).filter((r) => r.includes("["))).toEqual([]);
   });
 
-  it("見出し語別では異体字はいつもまとまる（spec 4.3.1）。表記の内訳に元の表記が出る", () => {
+  it("見出し語別では異体字はいつもまとまる（spec 9.3.1）。表記の内訳に元の表記が出る", () => {
     const t = table("髙橋と高橋");
     const [row] = aggregate(t, "lemma", DEFAULT_COUNT_OPTIONS).rows;
     expect(row).toMatchObject({ key: "高橋", count: 2 });
@@ -80,7 +80,7 @@ describe("表記ゆれをまとめる（spec 8.4）", () => {
   });
 });
 
-describe("設定がオフのとき・絞り込み・コピーの列（spec 8.4）", () => {
+describe("設定がオフのとき・絞り込み・コピーの列（spec 13.4）", () => {
   it("まとめないときは、今までと同じ結果", () => {
     const text = "子どもと子供。葛\u{E0100}飾と葛飾。サーバーとサーバ。e-mail and email.";
     const t = table(text);

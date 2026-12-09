@@ -1,5 +1,5 @@
-// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。この中の「spec」は wordlytics の spec を指す（mojilytics の spec 12 章）。
-// Phase 14: ワードクラウド（spec 12 章）。切り替え、クリック・キーでのハイライト、配色とコントラスト比、画像の保存、幅の変化。
+// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。
+// Phase 14: ワードクラウド（spec 17 章）。切り替え、クリック・キーでのハイライト、配色とコントラスト比、画像の保存、幅の変化。
 // フィクスチャー cloud.html: 単語の上位は 学校 4・授業 2・Students 2・教育政策（複合語）2。名詞・固有名詞・動詞・形容詞・副詞・複合語を含む
 
 import { readFile } from "node:fs/promises";
@@ -35,7 +35,7 @@ test("「クラウド」で一覧の語をワードクラウドに描き、ク�
   // 最も多い語が最も大きい
   const sizes = await panel.getByTestId("cloud-word").evaluateAll((els) => els.map((e) => Number(e.getAttribute("font-size"))));
   expect(sizes[0]).toBe(Math.max(...sizes));
-  // 最も少ない語は 12px 以上で、領域に合わせて大きくする。最も多い語との比は 4 倍まで（spec 12 章、2.0.0）
+  // 最も少ない語は 12px 以上で、領域に合わせて大きくする。最も多い語との比は 4 倍まで（spec 17 章、2.0.0）
   expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12);
   expect(Math.max(...sizes)).toBeLessThanOrEqual(4 * Math.min(...sizes) + 2);
 

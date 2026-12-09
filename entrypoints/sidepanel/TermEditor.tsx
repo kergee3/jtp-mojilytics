@@ -1,4 +1,4 @@
-// 用語辞書の編集画面（spec 9.1）。設定画面の「用語辞書」の「編集」から開く。
+// 用語辞書の編集画面（spec 14.1）。設定画面の「用語辞書」の「編集」から開く。
 // テキスト欄で編集し、「保存」で chrome.storage.local に保存する（保存すると、解析し直さずに単語のタブを数え直す）。
 
 import { useMemo, useRef, useState } from "preact/hooks";

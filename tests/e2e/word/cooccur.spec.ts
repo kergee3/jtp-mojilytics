@@ -1,5 +1,5 @@
-// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。この中の「spec」は wordlytics の spec を指す（mojilytics の spec 12 章）。
-// Phase 12: 共起語（spec 11 章）。開き方、ハイライト、並び順、一覧に戻る、コピー。
+// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。
+// Phase 12: 共起語（spec 16 章）。開き方、ハイライト、並び順、一覧に戻る、コピー。
 // フィクスチャー cooccur.html: 「政策」を含む文 4（#c は 1 つのブロック）、「推進」を含む文 4、両方を含む文 2（#c と #d は別のブロック）
 
 import type { Page } from "@playwright/test";

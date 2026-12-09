@@ -1,4 +1,4 @@
-// 設定画面（spec 9 章・12.9）。「共通」「文字」「単語」「このデータについて」の 4 つに区切る。
+// 設定画面（spec 18 章・18.3）。「共通」「文字」「単語」「このデータについて」の 4 つに区切る。
 // 単語の項目は wordlytics の entrypoints/sidepanel/SettingsView.tsx から持ち込んだ。
 
 import { useEffect, useState } from "preact/hooks";
@@ -8,7 +8,7 @@ import { DATA_VERSION, dataSummary } from "@/src/core/kanji-db";
 import type { AnalyzerStatus } from "./analyzer-client";
 import { fmt } from "./CharTypeView";
 
-/** 解析器の版（ビルドのときに package.json から埋め込む。Worker を起動していなくても出せる。spec 12.5） */
+/** 解析器の版（ビルドのときに package.json から埋め込む。Worker を起動していなくても出せる。spec 9.8） */
 declare const __ANALYZER_VERSIONS__: Record<string, string>;
 
 const ALL_SITES = { origins: ["<all_urls>"] };
@@ -189,7 +189,7 @@ export function SettingsView({ settings, analyzerStatus, onChange, onClose, term
   );
 }
 
-/** 「このデータについて」: 拡張機能・文字のデータ・解析器の版と、ライセンス表記（spec 5.1・12.9） */
+/** 「このデータについて」: 拡張機能・文字のデータ・解析器の版と、ライセンス表記（spec 5.1・18.3） */
 function AboutData({ analyzerStatus }: { analyzerStatus: AnalyzerStatus }) {
   const summary = dataSummary();
   const versions = __ANALYZER_VERSIONS__;

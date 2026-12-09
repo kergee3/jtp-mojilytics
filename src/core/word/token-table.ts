@@ -1,15 +1,15 @@
-// 単語の表（spec 4.7）。Worker からパネルへ、列ごとの型付き配列で渡す。
+// 単語の表（spec 9.7）。Worker からパネルへ、列ごとの型付き配列で渡す。
 
 import { KIND, POS_ID, type PosLabel } from "./pos";
 import { toHalfWidthAlnum } from "./text-utils";
 
 /**
- * 複合語での役割（spec 4.10）。0: 入れない 1: 先頭だけ（接頭詞・名詞接続、英語の ADJ）
+ * 複合語での役割（spec 9.10）。0: 入れない 1: 先頭だけ（接頭詞・名詞接続、英語の ADJ）
  * 2: どこでも（名詞・一般・固有名詞・サ変接続・形容動詞語幹、英語の NOUN・PROPN） 3: 先頭以外（名詞・接尾の一般・サ変接続・形容動詞語幹・地域）
  */
 export type JoinRole = 0 | 1 | 2 | 3;
 
-/** 前の語との間の区切り（spec 4.9） */
+/** 前の語との間の区切り（spec 9.9） */
 export const BRK = { joined: 0, phrase: 1, sentence: 2, block: 3 } as const;
 
 /** 解析器が返した 1 語（記号は含めない）。単語の表を作る前の中間の形 */
@@ -26,7 +26,7 @@ export interface RawToken {
   /** 0: 日本語 1: 英語 */
   lang: 0 | 1;
   /**
-   * 先頭だけ大文字の固有名詞の見直しの対象（spec 4.4.1）。lower は表記（半角にそろえたもの）を小文字にしたもの、
+   * 先頭だけ大文字の固有名詞の見直しの対象（spec 9.4.1）。lower は表記（半角にそろえたもの）を小文字にしたもの、
    * alt は文の最初の単語のとき、1 字目を小文字にして解析し直した結果（文の途中の語は null）
    */
   review?: { lower: string; alt: { lemma: string; label: PosLabel; kind: RawToken["kind"] } | null };
@@ -49,13 +49,13 @@ export interface TokenTable {
   lang: Uint8Array;
   /** 0: 内容語 1: 機能語 2: 数 */
   kind: Uint8Array;
-  /** 前の語との間の区切り（spec 4.9）。0: 続いている 1: 句 2: 文 3: ブロック（BRK） */
+  /** 前の語との間の区切り（spec 9.9）。0: 続いている 1: 句 2: 文 3: ブロック（BRK） */
   brk: Uint8Array;
-  /** 複合語での役割（spec 4.10。JoinRole） */
+  /** 複合語での役割（spec 9.10。JoinRole） */
   join: Uint8Array;
   surfaces: string[];
   lemmas: string[];
-  /** lemmas と同じ並びの、見出し語の読み（カタカナ。英語と、読みが分からない語は ""。spec 4.11） */
+  /** lemmas と同じ並びの、見出し語の読み（カタカナ。英語と、読みが分からない語は ""。spec 9.11） */
   lemmaReadings: string[];
 }
 
@@ -65,7 +65,7 @@ export function transferables(t: TokenTable): ArrayBuffer[] {
 }
 
 /**
- * 先頭だけ大文字の固有名詞を見直す（spec 4.4.1）。
+ * 先頭だけ大文字の固有名詞を見直す（spec 9.4.1）。
  * 1. 同じページに、小文字にした表記が固有名詞以外として出ていれば、その中で最も多い見出し語・品詞を使う
  * 2. （文の最初の単語だけ）1 字目を小文字にして解析し直した見出し語が、小文字にした表記と違えば、解析し直した結果を使う
  * 3. どちらでもなければ、固有名詞のまま
@@ -97,14 +97,14 @@ export function reviewProperNouns(tokens: RawToken[]): void {
   }
 }
 
-/** 文末の記号（spec 4.9）。英語のピリオドは、略語と小数を winkNLP が 1 語にするので、語の外に残ったものは文末とみなす */
+/** 文末の記号（spec 9.9）。英語のピリオドは、略語と小数を winkNLP が 1 語にするので、語の外に残ったものは文末とみなす */
 const SENTENCE_END = /[。．！？!?.]/;
 /** 改行（ブロックの境界・<br>・pre の改行） */
 const LINE_BREAK = /[\n\r]/;
 /** 空白以外の文字 */
 const NON_SPACE = /\S/;
 
-/** 前の語の終わりから次の語の始まりまでの文字列 gap から、区切りの強さを決める（spec 4.9） */
+/** 前の語の終わりから次の語の始まりまでの文字列 gap から、区切りの強さを決める（spec 9.9） */
 export function breakOf(gap: string): number {
   if (gap === "") return BRK.joined;
   if (LINE_BREAK.test(gap)) return BRK.block;
@@ -112,19 +112,19 @@ export function breakOf(gap: string): number {
   return NON_SPACE.test(gap) ? BRK.phrase : BRK.joined;
 }
 
-/** 英語の語の複合語での役割（spec 4.10）。先頭が大文字の固有名詞の見直し（spec 4.4.1）で品詞が変わるので、見直しの後に決める */
+/** 英語の語の複合語での役割（spec 9.10）。先頭が大文字の固有名詞の見直し（spec 9.4.1）で品詞が変わるので、見直しの後に決める */
 function enJoin(t: RawToken): JoinRole {
   if (t.kind !== KIND.content) return 0;
   if (t.label === "名詞" || t.label === "固有名詞") return 2;
-  // 比較級・最上級（見出し語が表記と違う形容詞。higher → high、largest → large）は複合語に入れない（spec 4.5）
+  // 比較級・最上級（見出し語が表記と違う形容詞。higher → high、largest → large）は複合語に入れない（spec 9.5）
   return t.label === "形容詞" && t.lemma === toHalfWidthAlnum(t.surface).toLowerCase() ? 1 : 0;
 }
 
-/** 数の後に続く単位（spec 4.5）。「°」の直後の C・F（文末で winkNLP がピリオドを付けた C. も） */
+/** 数の後に続く単位（spec 9.5）。「°」の直後の C・F（文末で winkNLP がピリオドを付けた C. も） */
 const DEGREE_UNIT = /^[CF]\.?$/;
 
 /**
- * 上位に来るノイズを機能語にする（spec 4.5）。tokens は位置の昇順、text は解析した文字列。
+ * 上位に来るノイズを機能語にする（spec 9.5）。tokens は位置の昇順、text は解析した文字列。
  * - 数の直後に続く「月」（2023年4月）: 「年」「日」と同じく助数詞として扱う（IPADIC は「月」だけを名詞・一般にする）
  * - 「°」の直後の C・F（1.5 °C）: winkNLP は固有名詞にする
  */

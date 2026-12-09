@@ -1,7 +1,19 @@
 # mojilytics
-Chrome Extension for Kanji analysis and variation characters
+Chrome Extension for Kanji analysis, variation characters and word frequency
 
-Webページ内の文字種・漢字分類（教育漢字・常用漢字・JIS X 0213・Adobe-Japan1 異体字）を分析し、異体字を選んでコピーできる Chrome 拡張機能です。
+Webページの日本語テキストを、文字と単語の両面から分析する Chrome 拡張機能です。
+
+- **文字種**: ひらがな・カタカナ・漢字・英字・記号などの文字数と割合を表示します
+- **漢字分類**: 教育漢字（学年別）・常用漢字・JIS X 0213 の水準・Adobe-Japan1 異体字で漢字を分類し、選んだ分類の字をページ上でハイライトします
+- **単語**: 日本語・英語のテキストを単語に分け、活用や単数・複数をまとめた形（進めた → 進める、dogs → dog）で、出現頻度順に一覧します。続けて出る名詞の並び（地球温暖化、climate change）は 1 語として数えます。単語をクリックすると、ページ上の出現箇所をハイライトします
+- **フレーズ**: 助詞や前置詞を含む 2〜3 語の言い回し（気温の上昇、影響を受ける、effects of climate change）を数えます
+- **検索と異体字**: ページ内を検索し、異体字（葛 と 葛󠄀 など）の字形を見比べて、選んだ字をコピーできます
+- **共起語・ワードクラウド・用語辞書**: ハイライトしている単語と同じ文に出る単語、上位 100 語のワードクラウド（PNG で保存できます）、登録した用語（AI = artificial intelligence = 人工知能）を 1 語として数える用語辞書があります。単語の一覧はコピーや CSV ファイルへの保存ができます
+- **分析する範囲**: 既定ではページの本文を自動で見つけて数えます。ページ全体や、選択した部分だけも数えられます
+
+分析はすべてブラウザーの中で行い、ページの内容を外部に送りません。
+
+2.0.0 で、単語の出現頻度を分析する姉妹版の jtp-wordlytics を統合しました。
 
 ## インストール
 
@@ -9,12 +21,12 @@ Webページ内の文字種・漢字分類（教育漢字・常用漢字・JIS X
 
 ## ドキュメント
 
-- [動かし方](docs/development.md#動かし方) — Chrome への読み込み、単体テストの実行、文字データの再生成
+- [動かし方](docs/development.md#動かし方) — Chrome への読み込み、単体テスト・E2E テストの実行、文字データの再生成
 - [仕様書](docs/spec.md)
 - [開発手順](docs/development.md)
 - [Chrome ウェブストアの掲載情報](docs/store/listing.md)
 - [プライバシーポリシー](PRIVACY.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md) — 文字のデータ、同梱しているソフトウェアと辞書（mecab-ipadic）のライセンス
 
 ## 不具合の報告・要望
 

@@ -1,6 +1,6 @@
-// 共起語の一覧（spec 11.2）。一覧の場所に、対象の語と同じ文に出る語を出す。
+// 共起語の一覧（spec 16.2）。一覧の場所に、対象の語と同じ文に出る語を出す。
 // 言語の絞り込みはパネル（App）と共有し、文字列の絞り込みはこの一覧だけで持つ（開くたびに空に戻す）。
-// 行の語をクリックすると、両方の語を含む文の中の、両方の出現をハイライトする（spec 11.3。処理は App）。
+// 行の語をクリックすると、両方の語を含む文の中の、両方の出現をハイライトする（spec 16.3。処理は App）。
 
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { LangFilter, ListMode } from "@/src/core/word/aggregate";

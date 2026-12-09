@@ -1,4 +1,4 @@
-// 一覧のコピー（TSV）と CSV 保存（spec 7 章）。
+// 一覧のコピー（TSV）と CSV 保存（spec 12 章）。
 
 import { describe, expect, it } from "vitest";
 import type { Row } from "@/src/core/word/aggregate";
@@ -113,7 +113,7 @@ describe("csvFileName", () => {
   it("フレーズは語数をファイル名に入れる", () => {
     expect(csvFileName("https://example.com/", csvTabLabel("phrases", 2), date)).toBe("mojilytics-example.com-フレーズ2語-20261203-0905.csv");
   });
-  it("ワードクラウドの画像は拡張子 png（spec 12 章）", () => {
+  it("ワードクラウドの画像は拡張子 png（spec 17 章）", () => {
     expect(csvFileName("https://example.com/", csvTabLabel("words"), date, "png")).toBe("mojilytics-example.com-単語-20261203-0905.png");
   });
 });

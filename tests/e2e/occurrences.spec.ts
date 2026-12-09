@@ -1,4 +1,4 @@
-// 出現のハイライト（spec 12.4・12.8）を Content Script のメッセージで確かめる。
+// 出現のハイライト（spec 11.3・19.1）を Content Script のメッセージで確かめる。
 // サイドパネルから単語の出現を付けるのは Phase 13 なので、ここでは Service Worker からポートをつないで直接送る。
 
 import type { Page, Worker } from "@playwright/test";
@@ -51,7 +51,7 @@ test("分析の応答に抽出の番号とテキストを入れる。単語の�
   const analysis = await port.receive("analysis");
   expect(analysis.extractionId).toBe(1);
   const text = analysis.text as string;
-  // ブロックの境界に改行を入れたテキスト（spec 12.6）
+  // ブロックの境界に改行を入れたテキスト（spec 3.3）
   expect(text.startsWith("長崎と長崎\n葛飾の葛")).toBe(true);
 
   // 漢字分類のハイライト（出現とは別の系統）

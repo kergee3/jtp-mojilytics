@@ -1,6 +1,7 @@
 // Chrome ウェブストアのスクリーンショット（1280×800）と小さいプロモーション タイル（440×280）を作る。通常のテストでは実行しない。
 //   $env:STORE_SHOTS = "1"; npx playwright test tests/e2e/store-screenshots.spec.ts
 // 出力先は docs/store/。左にページ、右にサイドパネルを並べた画像にする（実際の Chrome の画面に近い配置）。
+// スクリーンショットはタブごとに 1 枚。文字のタブは store-demo.html、単語・フレーズのタブは word/store-demo.html を使う。
 // 字形の表示に Google Fonts を使うので、インターネットへの接続が必要。
 
 import type { Page } from "@playwright/test";
@@ -54,7 +55,10 @@ function charCenter(target: Page, text: string, offset = 0) {
   );
 }
 
-test("ストアの画像", async ({ openPanel, context }) => {
+/** 単語・フレーズの一覧の行の単語（クリックすると出現をハイライトする） */
+const word = (panel: Page, key: string) => panel.locator(`#tabpanel tr[data-key="${key}"]`).getByTestId("word");
+
+test("ストアの画像", async ({ openPanel, openWords, context }) => {
   // 1. 文字種の割合と、出現回数の多い文字。ボックスのクリックでページ内を検索
   {
     const { target, panel } = await openPanel("store-demo.html");
@@ -83,19 +87,45 @@ test("ストアの画像", async ({ openPanel, context }) => {
     await p.close();
   }
 
-  // 3. 検索して、異体字の字形を確かめる
+  // 3. 単語のタブ。単語をクリックするとページの出現をハイライトする。行を開くと、表記の内訳と複合語の中の出現を出す
+  {
+    const { target, panel } = await openWords("word/store-demo.html");
+    await target.setViewportSize({ width: W - PANEL_W - 1, height: H });
+    await panel.locator('#tabpanel tr[data-key="学習"]').getByTestId("expand").click();
+    await expect(panel.getByTestId("inside")).toBeVisible();
+    await word(panel, "学校").click();
+    await expect(panel.getByTestId("pick-status")).toContainText("件");
+    await target.evaluate(() => scrollTo(0, 0));
+    await compose(target, panel, "screenshot-3-words.png");
+    await target.close();
+    await panel.close();
+  }
+
+  // 4. フレーズのタブ。助詞を含む言い回し（学習の記録）を数え、ハイライトする
+  {
+    const { target, panel } = await openWords("word/store-demo.html");
+    await target.setViewportSize({ width: W - PANEL_W - 1, height: H });
+    await panel.getByTestId("tab-phrases").click();
+    await panel.getByTestId("phrase-all").check();
+    await word(panel, "学習の記録").click();
+    await expect(panel.getByTestId("pick-status")).toContainText("件");
+    await target.evaluate(() => scrollTo(0, 0));
+    await compose(target, panel, "screenshot-4-phrases.png");
+    await target.close();
+    await panel.close();
+  }
+
+  // 5. 検索して異体字の字形を確かめ、ページ上の字をクリックして、異体字を選んでコピーする
   {
     const { target, panel } = await openPanel("store-demo.html");
     const p = panel.page;
+    await target.setViewportSize({ width: W - PANEL_W - 1, height: H });
     await p.getByTestId("tab-search").click();
     await p.getByTestId("search-input").fill("葛");
     await expect(p.getByTestId("search-count")).toHaveText("1 / 4 件"); // 葛飾・葛󠄀城・葛飾・「葛」
     await p.getByTestId("hit-list").locator("li").nth(1).click();
     await expect(p.getByTestId("variant-panel")).toBeVisible();
     await p.evaluate(() => document.fonts.ready);
-
-    // 4. ページ上の字をクリックして、異体字を選んでコピーする
-    await compose(target, p, "screenshot-3-search-variants.png");
     await target.bringToFront();
     const { x, y } = await charCenter(target, "葛\u{E0100}城");
     await target.mouse.click(x, y);
@@ -103,25 +133,7 @@ test("ストアの画像", async ({ openPanel, context }) => {
     await expect(popup).toBeVisible();
     await target.frameLocator('[data-testid="mojilytics-popup"]').locator("body").evaluate(() => document.fonts.ready);
     await target.waitForTimeout(500);
-    await compose(target, p, "screenshot-4-popup.png");
-    await target.close();
-    await p.close();
-  }
-
-  // 5. 日本の異体字も同じ字とみなして検索（設定でオン）
-  {
-    const { target, panel } = await openPanel("store-demo.html");
-    const p = panel.page;
-    await p.getByTestId("open-settings").click();
-    await p.getByLabel("「異体字を同一視」で、日本の異体字も同じ字とみなす", { exact: false }).check();
-    await p.getByRole("button", { name: "閉じる" }).click();
-    await p.getByTestId("tab-search").click();
-    await p.getByTestId("search-input").fill("高橋");
-    await expect(p.getByTestId("search-count")).toHaveText("1 / 2 件");
-    await compose(target, p, "screenshot-5-jp-variants.png");
-    // 次の実行に残さないよう、設定を戻す
-    await p.getByTestId("open-settings").click();
-    await p.getByLabel("「異体字を同一視」で、日本の異体字も同じ字とみなす", { exact: false }).uncheck();
+    await compose(target, p, "screenshot-5-search-variants.png");
     await target.close();
     await p.close();
   }
@@ -136,7 +148,7 @@ test("ストアの画像", async ({ openPanel, context }) => {
         background:linear-gradient(135deg,#234e70,#0072b2);color:#fff;font-family:'Meiryo','Yu Gothic',sans-serif">
         <img src="data:image/png;base64,${icon}" width="128" height="128" style="flex:none;margin-left:-16px">
         <div><div style="font-size:34px;font-weight:bold;letter-spacing:0.02em">mojilytics</div>
-          <div style="font-size:16px;line-height:1.6;margin-top:6px">文字種・漢字分類の分析と<br>異体字の確認・コピー</div></div>
+          <div style="font-size:16px;line-height:1.6;margin-top:6px">文字種・漢字分類と<br>単語の出現頻度の分析<br>異体字の確認・コピー</div></div>
       </body>`);
     await tile.screenshot({ path: join(OUT, "promo-small-440x280.png") });
     await tile.close();

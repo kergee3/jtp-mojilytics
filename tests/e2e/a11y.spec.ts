@@ -57,7 +57,7 @@ test("設定の「このデータについて」に版を表示し、ライセ�
   await expect(notices.getByRole("heading", { name: "mojilytics のライセンス表記" })).toBeVisible();
   await expect(notices.locator("#notices")).toContainText("文字データは、次の資料から");
   await expect(notices.locator("#notices table").first()).toContainText("Ideographic Variation Database");
-  // 単語の解析器と辞書（spec 12 章）、異体字の対応表（Unihan から作ったもの）の Unicode License v3
+  // 単語の解析器と辞書（spec 9 章）、異体字の対応表（Unihan から作ったもの）の Unicode License v3
   await expect(notices.locator("#notices")).toContainText("@patdx/kuromoji");
   await expect(notices.locator("#notices")).toContainText("Nara Institute of Science");
   await expect(notices.locator("#notices")).toContainText("UNICODE LICENSE V3");

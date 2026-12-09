@@ -17,7 +17,7 @@ describe("blocks", () => {
   });
 });
 
-describe("splitBlock（spec 4.2）", () => {
+describe("splitBlock（spec 9.2）", () => {
   it.each([
     [
       "教育DXでは learning analytics を活用する。Schools use learning analytics.",
@@ -43,7 +43,7 @@ describe("splitBlock（spec 4.2）", () => {
     expect(spans(text)).toEqual(expected);
   });
 
-  it("URL とメールアドレスはどちらの区間にも入れない（spec 3.1）", () => {
+  it("URL とメールアドレスはどちらの区間にも入れない（spec 9.2）", () => {
     expect(spans("詳細は https://example.com/a?b=c を参照。foo@example.com まで")).toEqual(["ja:詳細は ", "ja: を参照。", "ja: まで"]);
     expect(spans("See https://example.com/docs). Thanks")).toEqual(["en:See", "ja:). ", "en:Thanks"]);
   });

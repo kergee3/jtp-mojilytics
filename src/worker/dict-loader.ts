@@ -1,4 +1,4 @@
-// kuromoji.js の辞書の読み込み（spec 4.3）。パッケージに入れた gzip 済みの辞書を fetch で読み、DecompressionStream で展開する。
+// kuromoji.js の辞書の読み込み（spec 9.3）。パッケージに入れた gzip 済みの辞書を fetch で読み、DecompressionStream で展開する。
 // @patdx/kuromoji の BrowserDictionaryLoader は使わない（README でも独自の loader を勧めている）。
 
 import type { LoaderConfig } from "@patdx/kuromoji";

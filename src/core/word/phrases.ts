@@ -1,4 +1,4 @@
-// フレーズ（spec 10 章。もとの N-gram）。区切りなく続く n 要素の並びを、要素のキーの並びでまとめて数える。
+// フレーズ（spec 15 章。もとの N-gram）。区切りなく続く n 要素の並びを、要素のキーの並びでまとめて数える。
 //
 // - 要素は、単語のタブの単位（辞書の用語・複合語・1 語。terms.ts の buildTerms）。機能語・数も 1 語の要素にする。
 //   複合語・用語は 1 つの要素なので、その途中で始まる・終わる並び（地球温暖、ガスの排出）はできない
@@ -18,7 +18,7 @@ import { matchesLangFilter, type UnitList } from "./units";
 
 export type PhraseSize = 2 | 3;
 
-/** フレーズの語数の既定（spec 10 章） */
+/** フレーズの語数の既定（spec 15 章） */
 export const DEFAULT_PHRASE_SIZE: PhraseSize = 3;
 
 /** 日本語の動詞・形容詞の後ろで、表記の内訳とハイライトの範囲に含める助動詞（見出し語） */

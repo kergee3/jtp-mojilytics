@@ -1,4 +1,4 @@
-// Phase 12: 共起語（spec 11 章）。
+// Phase 12: 共起語（spec 16 章）。
 
 import { beforeAll, describe, expect, it } from "vitest";
 import { aggregate, DEFAULT_COUNT_OPTIONS, type CountOptions, type TokenMode } from "@/src/core/word/aggregate";
@@ -38,7 +38,7 @@ describe("文の分け方", () => {
   });
 });
 
-describe("共起回数と関連度（spec 11.1）", () => {
+describe("共起回数と関連度（spec 16.1）", () => {
   it("同じ文に何回出ても 1 と数える（対象の語も相手の語も）", () => {
     const { targetSentences, rows } = cooccur("政策と政策で推進と推進。政策を見直す。", "政策");
     expect(targetSentences).toBe(2);
@@ -88,7 +88,7 @@ describe("共起回数と関連度（spec 11.1）", () => {
   });
 });
 
-describe("共起語のハイライト（spec 11.3）", () => {
+describe("共起語のハイライト（spec 16.3）", () => {
   it("両方の語を含む文の中の、両方の語の出現（位置の昇順）と、その文の数", () => {
     const text = "政策と政策で推進。政策だけ。推進だけ。推進と政策。";
     const t = table(text);
@@ -102,7 +102,7 @@ describe("共起語のハイライト（spec 11.3）", () => {
   });
 });
 
-describe("共起語のコピー・CSV（spec 7 章）", () => {
+describe("共起語のコピー・CSV（spec 12 章）", () => {
   it("列: 順位, 語, 品詞, 言語, 共起回数, 関連度, 対象の語", () => {
     const { result } = cooccur("政策を推進する。政策を推進する。政策と予算。", "政策");
     expect(exportCooccur(result.rows, "政策")).toEqual([

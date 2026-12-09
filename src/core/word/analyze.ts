@@ -1,5 +1,5 @@
-// 単語の分割の流れ（spec 4.1）: ブロックに区切り、日本語・英語の区間に分け、それぞれの解析器で単語にし、単語の表を作る。
-// Worker が途中で進捗を送り、新しい要求が来たら打ち切れるよう、ブロックの区切りで止まるジェネレーターにする（spec 4.8）。
+// 単語の分割の流れ（spec 9.1）: ブロックに区切り、日本語・英語の区間に分け、それぞれの解析器で単語にし、単語の表を作る。
+// Worker が途中で進捗を送り、新しい要求が来たら打ち切れるよう、ブロックの区切りで止まるジェネレーターにする（spec 9.8）。
 
 import { blocks, splitBlock } from "./lang-split";
 import { readingOf, tokenizeJa, type JaTokenizer } from "./ja-tokenizer";
@@ -42,7 +42,7 @@ export function* analyzeSteps(text: string, analyzers: Analyzers, extractionId =
   return table;
 }
 
-/** 日本語の見出し語の読みを入れる（spec 4.11）。英語の見出し語は "" のまま */
+/** 日本語の見出し語の読みを入れる（spec 9.11）。英語の見出し語は "" のまま */
 function fillLemmaReadings(table: TokenTable, ja: JaTokenizer): void {
   const done = new Uint8Array(table.lemmas.length);
   for (let i = 0; i < table.lemma.length; i++) {

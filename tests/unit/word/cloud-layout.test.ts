@@ -1,4 +1,4 @@
-// Phase 14: ワードクラウドの配置（spec 12 章）。文字の幅は、決まった幅を返す仮の関数で測る。
+// Phase 14: ワードクラウドの配置（spec 17 章）。文字の幅は、決まった幅を返す仮の関数で測る。
 
 import { describe, expect, it } from "vitest";
 import {

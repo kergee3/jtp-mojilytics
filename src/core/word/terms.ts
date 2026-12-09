@@ -1,6 +1,6 @@
-// 単語のタブ（spec 8 章・8.1。もとの用語別）。用語辞書の読み込み、本文との照合、複合語の自動まとめ、本文を用語の単位に区切る処理。
+// 単語のタブ（spec 13 章・13.1。もとの用語別）。用語辞書の読み込み、本文との照合、複合語の自動まとめ、本文を用語の単位に区切る処理。
 //
-// 1 つの語は、次の順で最初に当てはまる 1 つの単位に入る（spec 8.1）
+// 1 つの語は、次の順で最初に当てはまる 1 つの単位に入る（spec 13.1）
 //   1. 用語辞書に一致した部分（文字列で照合する。辞書を変えても解析し直さない）
 //   2. 自動でまとめた複合語（区切りなく続く、複合語に入れられる語の並び。ページに 2 回以上出るものだけ）
 //   3. それ以外の語（見出し語。見出し語別と同じ）
@@ -11,7 +11,7 @@ import { BRK, type TokenTable } from "./token-table";
 import { matchesLangFilter, type UnitList } from "./units";
 
 // ---------------------------------------------------------------------------
-// 用語辞書（spec 9.1）
+// 用語辞書（spec 14.1）
 
 /** 用語辞書の上限 */
 export const TERM_LIMITS = { lines: 2000, bytes: 200_000 } as const;
@@ -101,7 +101,7 @@ export function appendTerm(text: string, form: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// 照合（spec 9.2）
+// 照合（spec 14.2）
 
 export interface TermMatch {
   /** dict.terms の番号 */
@@ -211,7 +211,7 @@ export function matchTerms(table: TokenTable, text: string, dict: TermDictionary
 }
 
 // ---------------------------------------------------------------------------
-// 複合語の自動まとめ（spec 8.2）と、用語の単位への区切り（spec 8.1）
+// 複合語の自動まとめ（spec 13.2）と、用語の単位への区切り（spec 13.1）
 
 /** 複合語の語数 */
 export const COMPOUND_MIN = 2;
@@ -219,11 +219,11 @@ export const COMPOUND_MAX = 6;
 /** 複合語にする、同じ見出し語の並びの回数 */
 export const COMPOUND_MIN_COUNT = 2;
 
-/** 役割（spec 4.10）。0: 入れない 1: 先頭だけ 2: どこでも 3: 先頭以外 */
+/** 役割（spec 9.10）。0: 入れない 1: 先頭だけ 2: どこでも 3: 先頭以外 */
 const ROLE = { none: 0, prefix: 1, any: 2, suffix: 3 } as const;
 
 export interface TermOptions {
-  /** 複合語を自動でまとめる（設定。spec 8.2） */
+  /** 複合語を自動でまとめる（設定。spec 13.2） */
   autoCompounds: boolean;
   /** 表記ゆれの対応表（見出し語の番号 → まとめた先。spelling.ts） */
   lemmaMerge?: KeyMerge;
@@ -384,7 +384,7 @@ export function buildTerms(table: TokenTable, dict: TermDictionary, matches: Ter
     else summary.en++;
   }
   // 表記ゆれをまとめた単語の行の名前は、まとめた見出し語のうち最も多いもの（同じならページで先に出たもの）。
-  // 2 つ以上をまとめた行には、まとめた見出し語を付ける（「ゆれ」の印。spec 8.1）
+  // 2 つ以上をまとめた行には、まとめた見出し語を付ける（「ゆれ」の印。spec 13.1）
   const merged: (string[] | undefined)[] = [];
   if (merge) {
     for (const [k, mm] of wordMembers) {
@@ -394,7 +394,7 @@ export function buildTerms(table: TokenTable, dict: TermDictionary, matches: Ter
     }
   }
 
-  // 複合語・用語の中の出現（spec 8.3）: 1 語の行の語と、ほかの複合語の見出し語の並びが、複合語・辞書の用語の中に出た回数
+  // 複合語・用語の中の出現（spec 13.3）: 1 語の行の語と、ほかの複合語の見出し語の並びが、複合語・辞書の用語の中に出た回数
   const inside = new Map<number, Map<number, number>>();
   const addInside = (k: number | undefined, container: number) => {
     if (k === undefined || k === container) return;
@@ -437,7 +437,7 @@ export function buildTerms(table: TokenTable, dict: TermDictionary, matches: Ter
   };
 }
 
-/** 単語のタブの行の種類（コピー・CSV の列。spec 8.1） */
+/** 単語のタブの行の種類（コピー・CSV の列。spec 13.1） */
 export function termKind(pos: string): "辞書" | "複合語" | "単語" {
   return pos === "用語" ? "辞書" : pos === "複合語" ? "複合語" : "単語";
 }

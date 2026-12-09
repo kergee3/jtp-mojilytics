@@ -1,5 +1,5 @@
-// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。この中の「spec」は wordlytics の spec を指す（mojilytics の spec 12 章）。
-// Phase 10: 表記の統合（spec 8.4）。設定で一覧が変わること、まとめた行のハイライト、「ゆれ」の印、絞り込み、コピーの列。
+// 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。
+// Phase 10: 表記の統合（spec 13.4）。設定で一覧が変わること、まとめた行のハイライト、「ゆれ」の印、絞り込み、コピーの列。
 
 import type { Page } from "@playwright/test";
 import { test, expect, countOf, listedWords } from "../fixtures";

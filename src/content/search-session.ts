@@ -1,6 +1,6 @@
 // ページ上の検索（spec 7 章）: 検索、ヒットのハイライト、選んだヒットへのスクロール。
 // ヒットの中の AJ1 異体字グループの文字には特別ハイライトを付け、クリックされた文字を判定する（spec 8.1・8.2）。
-// 2.0.0 から、単語・フレーズの出現も同じハイライトで付ける（spec 12.4。検索のヒットと出現のどちらか 1 つだけ）。
+// 2.0.0 から、単語・フレーズの出現も同じハイライトで付ける（spec 11.3。検索のヒットと出現のどちらか 1 つだけ）。
 
 import { contextOf, normalizeText, search, SearchError, type Normalized, type SearchHit, type SearchOptions } from "@/src/core/search";
 import { graphemes } from "@/src/core/segment";
@@ -93,7 +93,7 @@ export class SearchSession {
       if (e instanceof SearchError) return { ...empty, error: e.message };
       throw e;
     }
-    // ブロックの境界の改行にかかる端は内側に寄せ、改行だけの一致は数えない（正規表現の \s などで起きる。spec 12.6）
+    // ブロックの境界の改行にかかる端は内側に寄せ、改行だけの一致は数えない（正規表現の \s などで起きる。spec 3.3）
     this.hits = result.hits.flatMap((h) => {
       const r = trimToSegments(ex, h.start, h.end);
       return r ? [{ ...h, start: r[0], end: r[1] }] : [];
@@ -116,7 +116,7 @@ export class SearchSession {
   }
 
   /**
-   * 単語・フレーズ・共起語の出現をハイライトし、focus 番目を選ぶ（spec 12.4）。検索のヒットと同じハイライトで付け、
+   * 単語・フレーズ・共起語の出現をハイライトし、focus 番目を選ぶ（spec 11.3）。検索のヒットと同じハイライトで付け、
    * 前の検索のヒットと異体字の特別ハイライトは消す（出現は 1 つだけ）。intervals は [start0, end0, start1, end1, …]
    */
   showOccurrences(intervals: number[], focus: number, scroll: boolean): { total: number; ranges: number; truncated: boolean } {

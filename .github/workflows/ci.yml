@@ -1,4 +1,4 @@
-# 型チェック・単体テスト・ビルドと、E2E テスト（docs/development.md の Phase 8）
+# 型チェック・単体テスト・ビルドと、E2E テスト（docs/development.md の Phase 8。2.0.0 で actions を v7 にし、zip がアップロードされるようにした）
 name: CI
 
 on:
@@ -20,8 +20,8 @@ jobs:
     name: 型チェック・単体テスト・ビルド
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -32,18 +32,21 @@ jobs:
         run: npm test
       - name: パッケージ（Chrome ウェブストアに上げる zip）
         run: npm run zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: extension-zip
           path: .output/*-chrome.zip
+          # .output は . で始まるフォルダーなので、既定では対象から外れる（upload-artifact v4.4 以降）
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 14
 
   e2e:
     name: E2E テスト
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -54,7 +57,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
       - name: E2E テスト
         run: npm run test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-results

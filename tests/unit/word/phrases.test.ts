@@ -1,4 +1,4 @@
-// Phase 11・18: フレーズ（spec 10 章。もとの N-gram）と、複数の語で 1 つの単位の集計（units.ts）。
+// Phase 11・18: フレーズ（spec 15 章。もとの N-gram）と、複数の語で 1 つの単位の集計（units.ts）。
 
 import { beforeAll, describe, expect, it } from "vitest";
 import { aggregate, DEFAULT_COUNT_OPTIONS, type CountOptions, type TokenMode } from "@/src/core/word/aggregate";
@@ -48,7 +48,7 @@ describe("複数の語で 1 つの単位の集計（units.ts）", () => {
   });
 });
 
-describe("フレーズの数え方（spec 10 章）", () => {
+describe("フレーズの数え方（spec 15 章）", () => {
   it("区切りなく続く n 要素を数える。記号・句点・改行をまたがない", () => {
     expect(phrases("政策の推進。政策の推進、政策の\n推進")).toEqual(["政策の推進:2"]);
   });
@@ -141,7 +141,7 @@ describe("フレーズの数え方（spec 10 章）", () => {
   });
 });
 
-describe("出現の位置とコピー（spec 10 章）", () => {
+describe("出現の位置とコピー（spec 15 章）", () => {
   it("出現の位置は、最初の要素の先頭から最後の要素の末尾まで", () => {
     const text = "政策の推進を進めた。growth of revenue と政策の推進。";
     const t = table(text);

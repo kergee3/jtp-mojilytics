@@ -1,4 +1,4 @@
-// 一覧のコピー（TSV）と CSV 保存（spec 7 章）。
+// 一覧のコピー（TSV）と CSV 保存（spec 12 章）。
 // 対象は表示中のタブの、絞り込み（言語・文字列）後のすべての行（「さらに表示」で出していない行を含む）。
 
 import type { ListMode, Row } from "./aggregate";
@@ -14,18 +14,18 @@ export function percentText(count: number, total: number): string {
 
 /**
  * 表（1 行目は列の見出し）。total は割合の分母（一覧の延べ数）。
- * merged は「表記ゆれをまとめる」（spec 8.4）が有効か。有効なら、単語のタブに「まとめた見出し語」の列を加える
+ * merged は「表記ゆれをまとめる」（spec 13.4）が有効か。有効なら、単語のタブに「まとめた見出し語」の列を加える
  */
 export function exportRows(rows: Row[], mode: ListMode, total: number, merged = false): string[][] {
   const breakdown = (r: Row) => (r.breakdown ?? []).map((b) => `${b.surface}:${b.count}`).join(" ");
   if (mode === "phrases") {
-    // フレーズ（spec 10 章）: 品詞の列はなく、見出し語の並びを加える
+    // フレーズ（spec 15 章）: 品詞の列はなく、見出し語の並びを加える
     return [
       ["順位", "フレーズ", "見出し語の並び", "言語", "回数", "割合", "表記の内訳"],
       ...rows.map((r) => [String(r.rank), r.key, r.keyText ?? "", LANG_NAMES[r.lang], String(r.count), percentText(r.count, total), breakdown(r)]),
     ];
   }
-  // 単語（spec 8.1）: 種類（辞書・複合語・単語）と、複合語・用語の中の出現（spec 8.3）の列を加える
+  // 単語（spec 13.1）: 種類（辞書・複合語・単語）と、複合語・用語の中の出現（spec 13.3）の列を加える
   return [
     ["順位", "単語", "種類", "品詞", "言語", "回数", "割合", "表記の内訳", "複合語・用語の中の回数", "複合語・用語の中の内訳", ...(merged ? ["まとめた見出し語"] : [])],
     ...rows.map((r) => [
@@ -44,7 +44,7 @@ export function exportRows(rows: Row[], mode: ListMode, total: number, merged = 
   ];
 }
 
-/** 共起語の表（spec 7 章）。target は対象の語 */
+/** 共起語の表（spec 12 章）。target は対象の語 */
 export function exportCooccur(rows: CooccurRow[], target: string): string[][] {
   return [
     ["順位", "語", "品詞", "言語", "共起回数", "関連度", "対象の語"],
@@ -86,7 +86,7 @@ export function csvCooccurLabel(target: string): string {
 
 /**
  * CSV のファイル名: mojilytics-<ホスト名>-<単語|フレーズ2語|フレーズ3語|共起語-<対象の語>>-<YYYYMMDD-HHmm>.csv。
- * label は csvTabLabel・csvCooccurLabel の値。ext を渡すと拡張子を変える（ワードクラウドの画像は png。spec 12 章）
+ * label は csvTabLabel・csvCooccurLabel の値。ext を渡すと拡張子を変える（ワードクラウドの画像は png。spec 17 章）
  */
 export function csvFileName(pageUrl: string, label: string, date: Date, ext = "csv"): string {
   let host = "page";

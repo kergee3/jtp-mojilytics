@@ -1,4 +1,4 @@
-// ページのテキストを抽出する（spec 3 章）。2.0.0 で wordlytics の抽出と 1 つにした（spec 12.6）。
+// ページのテキストを抽出する（spec 3 章）。2.0.0 で wordlytics の抽出と 1 つにした（spec 3.3）。
 //
 // ブロックの境界: テキストノードごとに「ブロックの入れ物」（display が inline・contents・ruby 系以外の、いちばん近い祖先要素）を求め、
 // 前のテキストノードと入れ物が違えば、連結文字列に改行を 1 字入れる。<br> や置換要素（<img> など）を通ったときも入れる。
@@ -312,7 +312,7 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
 
 /**
  * セグメントの範囲の文字だけをつなげたもの。ブロックの境界の改行（どのセグメントにも属さない）を除く。
- * 文字の集計に使う（spec 12.6。1.3.0 の抽出の text と同じ文字になる）
+ * 文字の集計に使う（spec 3.3。1.3.0 の抽出の text と同じ文字になる）
  */
 export function segmentText(ex: Extracted): string {
   return ex.segments.map((s) => ex.text.slice(s.start, s.end)).join("");
@@ -382,7 +382,7 @@ export function rangeOf(extracted: Extracted, start: number, end: number): Range
 
 /**
  * [start, end) の両端が、ブロックの境界の改行（どのセグメントにも属さない）にかかっていれば、その分だけ内側に寄せる。
- * 境界の改行だけなら null（検索の一致として数えない。spec 12.6）。境界の改行は、セグメントの間に多くても 1 字
+ * 境界の改行だけなら null（検索の一致として数えない。spec 3.3）。境界の改行は、セグメントの間に多くても 1 字
  */
 export function trimToSegments(extracted: Extracted, start: number, end: number): [number, number] | null {
   if (start < end && !findSegment(extracted.segments, start, false)) start++;
