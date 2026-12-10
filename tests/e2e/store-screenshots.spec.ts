@@ -55,8 +55,8 @@ function charCenter(target: Page, text: string, offset = 0) {
   );
 }
 
-/** 単語・フレーズの一覧の行の単語（クリックすると出現をハイライトする） */
-const word = (panel: Page, key: string) => panel.locator(`#tabpanel tr[data-key="${key}"]`).getByTestId("word");
+/** 単語・フレーズのワードクラウドの語（クリックすると出現をハイライトする） */
+const cloudWord = (panel: Page, key: string) => panel.locator(`[data-testid="cloud-word"][data-key="${key}"]`);
 
 test("ストアの画像", async ({ openPanel, openWords, context }) => {
   // 1. 文字種の割合と、出現回数の多い文字。ボックスのクリックでページ内を検索
@@ -87,13 +87,17 @@ test("ストアの画像", async ({ openPanel, openWords, context }) => {
     await p.close();
   }
 
-  // 3. 単語のタブ。単語をクリックするとページの出現をハイライトする。行を開くと、表記の内訳と複合語の中の出現を出す
+  // 3. 単語のタブ（ワードクラウド。既定の表示）。クラウドの語をクリックするとページの出現をハイライトする
   {
-    const { target, panel } = await openWords("word/store-demo.html");
+    const { target, panel } = await openWords("word/store-demo.html", { keepView: true });
     await target.setViewportSize({ width: W - PANEL_W - 1, height: H });
-    await panel.locator('#tabpanel tr[data-key="学習"]').getByTestId("expand").click();
-    await expect(panel.getByTestId("inside")).toBeVisible();
-    await word(panel, "学校").click();
+    await panel.setViewportSize({ width: PANEL_W, height: H }); // クラウドはパネルの幅で配置するので、撮る幅にしてから描き直しを待つ
+    await expect(panel.getByTestId("view-cloud")).toBeChecked();
+    await expect(panel.getByTestId("cloud-svg")).toBeVisible();
+    await panel.waitForTimeout(600);
+    await cloudWord(panel, "学校").click();
+    await expect(panel.getByTestId("cloud-current")).toHaveCount(1);
+    await panel.mouse.move(0, 0); // ホバーの点線の下線を出さない
     await expect(panel.getByTestId("pick-status")).toContainText("件");
     await target.evaluate(() => scrollTo(0, 0));
     await compose(target, panel, "screenshot-3-words.png");
@@ -101,14 +105,19 @@ test("ストアの画像", async ({ openPanel, openWords, context }) => {
     await panel.close();
   }
 
-  // 4. フレーズのタブ。助詞を含む言い回し（学習の記録）を数え、ハイライトする
+  // 4. フレーズのタブ（ワードクラウド。表示は単語のタブと共有）。助詞を含む言い回し（学習の記録）を数え、ハイライトする
   {
-    const { target, panel } = await openWords("word/store-demo.html");
+    const { target, panel } = await openWords("word/store-demo.html", { keepView: true });
     await target.setViewportSize({ width: W - PANEL_W - 1, height: H });
+    await panel.setViewportSize({ width: PANEL_W, height: H });
     await panel.getByTestId("tab-phrases").click();
     await panel.getByTestId("phrase-all").check();
-    await word(panel, "学習の記録").click();
-    await expect(panel.getByTestId("pick-status")).toContainText("件");
+    await expect(panel.getByTestId("view-cloud")).toBeChecked();
+    await expect(panel.getByTestId("cloud-svg")).toBeVisible();
+    await panel.waitForTimeout(600);
+    await cloudWord(panel, "学習の記録").click();
+    await expect(panel.getByTestId("cloud-current")).toHaveCount(1);
+    await panel.mouse.move(0, 0);
     await target.evaluate(() => scrollTo(0, 0));
     await compose(target, panel, "screenshot-4-phrases.png");
     await target.close();
