@@ -1,4 +1,4 @@
-// wordlytics の統合で決めた動き（spec 12.2〜12.5・12.10）: タブ、解析 Worker の起動、出現のハイライトの入れ替わり、
+// wordlytics の統合で決めた動き（spec 12.2〜12.5・12.10）: タブ（最後に表示していたタブから始める。spec 18.2）、解析 Worker の起動、出現のハイライトの入れ替わり、
 // 漢字分類のハイライトとの重ね表示、「再分析」で戻すもの。
 
 import type { Page } from "@playwright/test";
@@ -48,7 +48,24 @@ test("既定は文字種のタブ。解析 Worker は単語かフレーズのタ
   await expect(panel.getByTestId("total")).toBeVisible();
   expect(panel.workers()).toHaveLength(1);
   await panel.getByTestId("tab-words").click();
+  await panel.getByTestId("view-list").check();
   await expect(panel.locator('#tabpanel tr[data-key="教育"]')).toHaveAttribute("data-count", "3");
+});
+
+test("パネルを開き直すと、最後に表示していたタブから始める。単語かフレーズのタブなら、解析 Worker を起動して単語に分ける", async ({ openWords }) => {
+  const { panel } = await openWords("word/basic.html");
+  await panel.getByTestId("tab-phrases").click();
+  await panel.reload();
+  await expect(panel.getByTestId("tab-phrases")).toHaveAttribute("aria-selected", "true");
+  await expect(panel.getByTestId("total-words")).toBeVisible({ timeout: 20_000 });
+  expect(panel.workers()).toHaveLength(1);
+
+  // 文字のタブなら Worker を起動しない
+  await panel.getByTestId("tab-kanji").click();
+  await panel.reload();
+  await expect(panel.getByTestId("tab-kanji")).toHaveAttribute("aria-selected", "true");
+  await expect(panel.getByTestId("total")).toBeVisible();
+  expect(panel.workers()).toHaveLength(0);
 });
 
 test("単語の出現と検索の出現は入れ替わる。出現の行はその出現を始めたタブにだけ出し、漢字分類のハイライトとは重ねて表示する", async ({ openWords }) => {

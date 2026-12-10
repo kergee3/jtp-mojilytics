@@ -35,7 +35,12 @@ export interface Settings {
   autoCompounds: boolean;
   /** ワードクラウドの配色（クラウドの上の「配色」で選ぶ。設定画面には出さない） */
   cloudPalette: CloudPalette;
+  /** 単語・フレーズのタブの「クラウド｜一覧」（spec 17 章。最後に選んだ表示。設定画面には出さない） */
+  listView: ListView;
 }
+
+/** 単語・フレーズのタブの表示のしかた（spec 17 章）。cloud: ワードクラウド / list: 表 */
+export type ListView = "cloud" | "list";
 
 export type PanelSize = "normal" | "large" | "xlarge";
 
@@ -62,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mergeSpellingVariants: false,
   autoCompounds: true,
   cloudPalette: DEFAULT_CLOUD_PALETTE,
+  listView: "cloud",
 };
 
 /** 設定と対象ページの body の font-family から、字形表示の書体を決める */

@@ -1,5 +1,5 @@
 // 2.0.0 で wordlytics（d616fbe）の tests/e2e/ から移した。
-// Phase 14: ワードクラウド（spec 17 章）。切り替え、クリック・キーでのハイライト、配色とコントラスト比、画像の保存、幅の変化。
+// Phase 14: ワードクラウド（spec 17 章）。切り替え（既定はクラウド。選んだ表示は保存する）、クリック・キーでのハイライト、配色とコントラスト比、画像の保存、幅の変化。
 // フィクスチャー cloud.html: 単語の上位は 学校 4・授業 2・Students 2・教育政策（複合語）2。名詞・固有名詞・動詞・形容詞・副詞・複合語を含む
 
 import { readFile } from "node:fs/promises";
@@ -18,19 +18,34 @@ async function cloudWords(panel: Page): Promise<string[]> {
 
 const word = (panel: Page, key: string) => panel.locator(`[data-testid="cloud-word"][data-key="${key}"]`);
 
-test("「クラウド」で一覧の語をワードクラウドに描き、クリックすると一覧と同じようにハイライトする。タブを切り替えてもクラウドのまま", async ({
+/** 語の下線（hover: ホバーの点線、current: ハイライト中の実線）が見えていて、字の下半分より下にあるか */
+async function underlineBelow(panel: Page, key: string, kind: "hover" | "current"): Promise<boolean> {
+  return word(panel, key).evaluate((text, kind) => {
+    const line = [...text.parentElement!.querySelectorAll<SVGLineElement>(`.cloud-underline.${kind}`)][0];
+    if (!line || getComputedStyle(line).visibility !== "visible") return false;
+    const box = (text as SVGTextElement).getBBox();
+    return Number(line.getAttribute("y1")) > box.y + box.height * 0.75;
+  }, kind);
+}
+
+test("表示の既定はクラウドで、一覧の語をワードクラウドに描き、クリックすると一覧と同じようにハイライトする。タブを切り替えてもクラウドのまま", async ({
   openWords,
 }) => {
-  const { target, panel } = await openWords("word/cloud.html");
-  const listed = await listedWords(panel);
-  await expect(panel.getByTestId("view-list")).toBeChecked();
-  await panel.getByTestId("view-cloud").check();
+  const { target, panel } = await openWords("word/cloud.html", { keepView: true });
+  await expect(panel.getByTestId("view-cloud")).toBeChecked();
   await expect(panel.getByTestId("cloud-svg")).toBeVisible();
   // 一覧の表と「さらに表示」は出さない
   await expect(panel.locator(".words-table")).toHaveCount(0);
-  await expect(panel.getByTestId("cloud-note")).toHaveText(`${listed.length} 語を表示`);
+  // 「クラウド｜一覧」は操作の行の左端（言語の絞り込みより前）
+  const controls = await panel.locator(".list-controls input").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.testid));
+  expect(controls.slice(0, 5)).toEqual(["view-cloud", "view-list", "lang-all", "lang-ja", "lang-en"]);
   // DOM の順（Tab キーの順）は順位の順
-  expect(await cloudWords(panel)).toEqual(listed);
+  const inCloud = await cloudWords(panel);
+  await panel.getByTestId("view-list").check();
+  const listed = await listedWords(panel);
+  expect(inCloud).toEqual(listed);
+  await panel.getByTestId("view-cloud").check();
+  await expect(panel.getByTestId("cloud-note")).toHaveText(`${listed.length} 語を表示`);
 
   // 最も多い語が最も大きい
   const sizes = await panel.getByTestId("cloud-word").evaluateAll((els) => els.map((e) => Number(e.getAttribute("font-size"))));
@@ -46,8 +61,18 @@ test("「クラウド」で一覧の語をワードクラウドに描き、ク�
   // 語はすべて太字。ハイライト中の語は下線と枠（色だけに頼らない）
   const weights = await panel.getByTestId("cloud-word").evaluateAll((els) => [...new Set(els.map((e) => getComputedStyle(e).fontWeight))]);
   expect(weights).toEqual(["700"]);
-  expect(await word(panel, "学校").evaluate((e) => getComputedStyle(e).textDecorationLine)).toBe("underline");
+  // 下線は CSS の text-decoration ではなく線で描く（Chrome は日本語の SVG の文字では下線を字の上に描くため）
+  await expect(panel.getByTestId("cloud-current-underline")).toHaveCount(1);
+  expect(await underlineBelow(panel, "学校", "current")).toBe(true);
   await expect(panel.getByTestId("cloud-current")).toHaveCount(1);
+  // ホバーすると点線の下線を出す。日本語の語も英語の語も、字の下に引く
+  for (const lang of ["ja", "en"]) {
+    const key = (await panel.locator(`[data-testid="cloud-word"][lang="${lang}"]`).last().getAttribute("data-key"))!;
+    await word(panel, key).hover();
+    expect(await underlineBelow(panel, key, "hover")).toBe(true);
+  }
+  await panel.mouse.move(0, 0);
+  expect(await panel.locator(".cloud-underline.hover").evaluateAll((ls) => ls.filter((l) => getComputedStyle(l).visibility === "visible").length)).toBe(0);
   // もう一度クリックすると次の出現へ
   await word(panel, "学校").click();
   await expect(panel.getByTestId("pick-status")).toHaveText("「学校」の出現（2 / 4 件）");
@@ -90,6 +115,20 @@ test("Tab キーで順位の順に語を移り、Enter・Space でハイライ�
   await expect(panel.getByTestId("pick-status")).toHaveText(`「${listed[2]}」の出現（2 / 2 件）`);
   await panel.keyboard.press("Escape");
   await expect(panel.getByTestId("pick-bar")).toHaveCount(0);
+});
+
+test("選んだ表示（クラウド｜一覧）は設定に保存し、パネルを開き直しても同じ表示にする", async ({ openWords }) => {
+  const { panel } = await openWords("word/cloud.html", { keepView: true });
+  await expect(panel.getByTestId("view-cloud")).toBeChecked();
+  await panel.getByTestId("view-list").check();
+  await panel.reload();
+  await showWords(panel, { keepView: true });
+  await expect(panel.getByTestId("view-list")).toBeChecked();
+  await expect(panel.locator(".words-table")).toBeVisible();
+  await panel.getByTestId("view-cloud").check();
+  await panel.reload();
+  await showWords(panel, { keepView: true });
+  await expect(panel.getByTestId("cloud-svg")).toBeVisible();
 });
 
 /** クラウドの背景（svg の計算済みスタイル）と、語の色ごとのコントラスト比 */

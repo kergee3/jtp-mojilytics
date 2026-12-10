@@ -20,7 +20,8 @@ import { aggregateUnits, unitOccurrences, type UnitList } from "@/src/core/word/
 import { spellingMerge } from "@/src/core/word/spelling";
 import { DEFAULT_CLOUD_PALETTE } from "@/src/core/word/cloud-style";
 import type { TokenTable } from "@/src/core/word/token-table";
-import { loadSettings, panelZoom, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
+import { DEFAULT_TAB, loadLastTab, saveLastTab, type PanelTab } from "@/src/shared/last-tab";
+import { DEFAULT_SETTINGS, loadSettings, panelZoom, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
 import { loadTermText, saveTermText, watchTermText } from "@/src/shared/term-store";
 import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
 import { INJECT_FAILURE_MESSAGES } from "@/src/shared/inject-error";
@@ -30,7 +31,7 @@ import { CharTypeView } from "./CharTypeView";
 import { KanjiView, type HighlightState } from "./KanjiView";
 import { SettingsView } from "./SettingsView";
 import { SearchView, type SearchResult } from "./SearchView";
-import { WordList, type ListView, type PickState, type PickTarget } from "./WordList";
+import { WordList, type PickState, type PickTarget } from "./WordList";
 import { CooccurList } from "./CooccurList";
 import { TermEditor } from "./TermEditor";
 
@@ -57,7 +58,7 @@ type WordState =
   | { status: "ready"; table: TokenTable; tokenizeMs: number }
   | { status: "error"; message: string };
 
-type Tab = "charTypes" | "kanji" | ListMode | "search";
+type Tab = PanelTab;
 
 /** タブの名前と、ホバーで出す説明（単語・フレーズは spec 10.1） */
 const TABS: [Tab, string, string?][] = [
@@ -116,7 +117,9 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [state, setState] = useState<State>({ status: "analyzing" });
-  const [tab, setTab] = useState<Tab>("charTypes");
+  /** 表示中のタブ。最後に表示していたタブを保存し、パネルを開いたときにそのタブから始める（spec 18.2） */
+  const [tab, setTab] = useState<Tab>(DEFAULT_TAB);
+  const tabRestored = useRef(false);
   /** 分析する範囲。保存しない（サイドパネルを開くたびに「本文」に戻る。spec 3.5） */
   const [scope, setScope] = useState<AnalysisScope>(DEFAULT_SCOPE);
   const scopeRef = useRef<AnalysisScope>(DEFAULT_SCOPE);
@@ -155,8 +158,6 @@ export function App() {
   const [phraseAll, setPhraseAll] = useState(false);
   /** 単語のタブの「複合語・用語だけ」。保存しない */
   const [termsOnly, setTermsOnly] = useState(false);
-  /** 「一覧｜クラウド」。単語・フレーズのタブで共有する。保存しない */
-  const [view, setView] = useState<ListView>("list");
   /** 用語辞書のテキストと、編集画面を開いているか */
   const [termText, setTermText] = useState("");
   const [showTermEditor, setShowTermEditor] = useState(false);
@@ -295,11 +296,20 @@ export function App() {
     }
   }, [tokenize]);
 
-  // 設定を読み込んでから最初の分析をする
+  // 設定と最後に表示していたタブを読み込んでから最初の分析をする。単語かフレーズのタブから始めるときは、
+  // 分析の前に解析 Worker を起動しておく（分析の結果が届いたら、そのまま単語に分ける）
   useEffect(() => {
-    loadSettings().then((s) => {
+    Promise.all([loadSettings(), loadLastTab()]).then(([s, lastTab]) => {
       settingsRef.current = s;
       setSettings(s);
+      if (!tabRestored.current) {
+        tabRestored.current = true;
+        setTab(lastTab);
+        if (isListTab(lastTab)) {
+          setListMode(lastTab);
+          startAnalyzer();
+        }
+      }
       void analyze();
     });
   }, [analyze]);
@@ -636,11 +646,12 @@ export function App() {
   };
 
   /**
-   * タブの切り替え。単語かフレーズのタブを開くと解析 Worker を起動する。
+   * タブの切り替え。単語かフレーズのタブを開くと解析 Worker を起動する。切り替えたタブは保存する（spec 18.2）。
    * 単語とフレーズのタブを切り替えるときは、共起語の一覧を出していたら元の一覧に戻してから切り替える
    */
   const openTab = (id: Tab) => {
     setTab(id);
+    void saveLastTab(id);
     if (!isListTab(id)) return;
     startAnalyzer();
     if (id === listMode) return;
@@ -874,8 +885,9 @@ export function App() {
             onRegister={canRegister ? registerTerm : undefined}
             termsOnly={termsOnly}
             onTermsOnly={setTermsOnly}
-            view={view}
-            onView={setView}
+            // 「クラウド｜一覧」は単語・フレーズのタブで共有し、最後に選んだ表示を設定に保存する（spec 17 章）
+            view={settings?.listView ?? DEFAULT_SETTINGS.listView}
+            onView={(listView) => settings && changeSettings({ ...settings, listView })}
             palette={settings?.cloudPalette ?? DEFAULT_CLOUD_PALETTE}
             onPalette={(cloudPalette) => settings && changeSettings({ ...settings, cloudPalette })}
             pageUrl={result?.page.url ?? ""}

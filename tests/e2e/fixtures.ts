@@ -56,7 +56,8 @@ type Fixtures = {
   /** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開く（文字種のタブの結果が出るまで待つ） */
   openPanel: (fixture: string) => Promise<{ target: Page; panel: Panel }>;
   /** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開いて、単語のタブの一覧が出るまで待つ */
-  openWords: (fixture: string) => Promise<{ target: Page; panel: Page }>;
+  /** keepView を付けると、表示（クラウド｜一覧）を切り替えない（showWords） */
+  openWords: (fixture: string, options?: { keepView?: boolean }) => Promise<{ target: Page; panel: Page }>;
 };
 
 /** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開く（結果は待たない） */
@@ -71,11 +72,16 @@ async function openTarget(context: BrowserContext, extensionId: string, url: str
   return { target, panel };
 }
 
-/** サイドパネルの単語のタブを開き（解析 Worker が起動する）、延べ語数が出るまで待つ */
-export async function showWords(panel: Page, timeout = 20_000) {
+/**
+ * サイドパネルの単語のタブを開き（解析 Worker が起動する）、延べ語数が出るまで待つ。
+ * 表示の既定はクラウド（spec 17 章）だが、一覧を確かめるテストが多いので「一覧」に切り替える
+ * （選んだ表示は設定に保存するので、パネルを開き直しても一覧のまま）。keepView を付けると切り替えない
+ */
+export async function showWords(panel: Page, { timeout = 20_000, keepView = false }: { timeout?: number; keepView?: boolean } = {}) {
   await expect(panel.getByTestId("tab-words")).toBeVisible({ timeout });
   await panel.getByTestId("tab-words").click();
   await expect(panel.getByTestId("total-words")).toBeVisible({ timeout });
+  if (!keepView) await panel.getByTestId("view-list").check();
 }
 
 /** 単語・フレーズの一覧の行の語（表示順） */
@@ -132,9 +138,9 @@ export const test = base.extend<Fixtures, { serverInfo: { origin: string } }>({
     });
   },
   openWords: async ({ context, extensionId, origin }, use) => {
-    await use(async (fixture) => {
+    await use(async (fixture, options) => {
       const opened = await openTarget(context, extensionId, `${origin}/${fixture}`);
-      await showWords(opened.panel);
+      await showWords(opened.panel, options);
       return opened;
     });
   },

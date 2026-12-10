@@ -88,11 +88,17 @@ const topRows = (panel: Page) =>
  * 一覧の切り替え、ハイライト、共起語、フレーズ、タブの切り替え、ワードクラウド
  */
 async function measureWords(panel: Page, report: Report) {
-  // 解析 Worker は単語のタブを初めて開いたときに起動する（spec 9.8）
-  await time(report, "単語のタブの初回（辞書の読み込みを含む）", async () => {
-    await panel.getByTestId("tab-words").click({ timeout: 120_000 });
-    await expect(panel.getByTestId("total-words")).toBeVisible({ timeout: 120_000 });
-  });
+  // 解析 Worker は単語のタブを初めて開いたときに起動する（spec 9.8）。表示の既定はクラウドなので（spec 17 章）、
+  // 語数が出るまでと、クラウドを描き終えるまでを分けて記録する
+  const t0 = Date.now();
+  await panel.getByTestId("tab-words").click({ timeout: 120_000 });
+  await expect(panel.getByTestId("total-words")).toBeVisible({ timeout: 120_000 });
+  report["単語のタブの初回（辞書の読み込みを含む）"] = `${Date.now() - t0} ms`;
+  await expect(panel.getByTestId("cloud-word").first()).toBeVisible({ timeout: 120_000 });
+  report["単語のタブの初回（クラウドを描き終えるまで）"] =
+    `${Date.now() - t0} ms（配置 ${await panel.getByTestId("cloud").getAttribute("data-layout-ms")} ms）`;
+  // ここからは一覧で測る（選んだ表示は設定に保存する）
+  await panel.getByTestId("view-list").check();
   const timing = panel.getByTestId("word-timing");
   report["抽出したテキストの長さ"] = Number(await timing.getAttribute("data-chars"));
   report["解析（Worker 内）"] = `${await timing.getAttribute("data-tokenize-ms")} ms`;

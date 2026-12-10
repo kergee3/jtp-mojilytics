@@ -41,12 +41,12 @@ mojilytics は、Web ページの日本語テキストを、文字と単語の�
 
 「単語」のタブでは、活用や単数・複数をまとめた形（進めた → 進める、dogs → dog）で数えます。続けて出る名詞の並び（地球温暖化、climate change）は 1 語として数えます。行を開くと、どの表記が何回出てきたか（dog 2・dogs 3）と、その語が複合語の中に何回出てきたか（気候 → 気候変動 51 など）を表示します。「フレーズ」のタブでは、助詞や前置詞を含む 2〜3 語の言い回し（気温の上昇、影響を受ける、effects of climate change）を数えます。
 
-一覧の単語をクリックすると、ページの中の出現をすべてハイライトし、最初の出現へスクロールします。◀ ▶ ボタンや ← → キーで、前後の出現へ移れます。
+単語をクリックすると、ページの中の出現をすべてハイライトし、最初の出現へスクロールします。◀ ▶ ボタンや ← → キーで、前後の出現へ移れます。
 
 既定では、名詞・動詞・形容詞などの内容語だけを数えます。「する」「also」のように、どのページでも上位に来る語も除きます。設定で、助詞・助動詞や冠詞・前置詞などの機能語、数字も含められます。
 
 ■ 共起語・ワードクラウド
-ハイライトしている単語の「共起語」で、その単語と同じ文に出てくる単語を、回数と関連度の順に一覧します。一覧の上位 100 語は、回数に応じた大きさで並べたワードクラウドでも表示できます。配色は 4 種類から選べ、PNG 画像として保存できます。
+単語とフレーズのタブは、上位 100 語を回数に応じた大きさで並べたワードクラウドで表示します。「一覧」に切り替えると、すべての語を回数の多い順に表で見られます（選んだ表示は次に開いたときも使います）。ワードクラウドの配色は 4 種類から選べ、PNG 画像として保存できます。ハイライトしている単語の「共起語」で、その単語と同じ文に出てくる単語を、回数と関連度の順に一覧します。
 
 ■ 用語辞書と表記ゆれ
 略語と正式名（AI と artificial intelligence と 人工知能）や、分野の用語を登録すると、1 つの単語として数えます。フレーズの行から登録することもできます。設定で、表記ゆれ（子ども・子供、サーバー・サーバ）をまとめて数えることもできます。
@@ -120,13 +120,13 @@ No. All executed code is included in the package, as are the dictionary and mode
 
 ## テスト手順
 
-「アクセス › テスト手順」に入れる、審査の担当者向けの手順（500 文字まで。この文面は改行を含めて 472 文字）。
+「アクセス › テスト手順」に入れる、審査の担当者向けの手順（500 文字まで。この文面は改行を含めて 490 文字）。
 
 ```
 No login needed.
 1. Open https://ja.wikipedia.org/wiki/葛飾区 and click the toolbar icon. The side panel shows character type counts.
 2. 漢字分類 tab: check 常用外 to highlight those kanji.
-3. 単語 tab: words by frequency (loads in ~1 s). Click a word to highlight it; ◀ ▶ move. フレーズ tab: phrases.
+3. 単語 tab: a word cloud by frequency (loads in ~1 s). Click a word to highlight it; ◀ ▶ move. 一覧: table. フレーズ tab: phrases.
 4. 検索 tab: type 葛, select a hit, click a variant to copy it.
 5. Optional all-sites permission: 設定 > 自動分析 > grant. Used only to re-analyze on tab switch/page load. Not granted by default.
 ```

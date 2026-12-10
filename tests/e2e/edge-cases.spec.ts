@@ -103,5 +103,6 @@ test("辞書を読み込めなかったときは知らせ、「再読み込み�
   await expect(panel.getByTestId("total-words")).toBeVisible({ timeout: 20_000 });
   await expect(panel.getByTestId("analyzer-status")).toHaveCount(0);
   await expect(panel.getByTestId("error")).toHaveCount(0);
+  await panel.getByTestId("view-list").check();
   expect(await countOf(panel, "教育")).toBe(2);
 });

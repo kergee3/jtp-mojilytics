@@ -704,6 +704,35 @@ button {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* 「クラウド｜一覧」（spec 17 章）。アイコンと文字を並べ、太字の幅の確保は文字の部分（.view-label）だけでする */
+.view-switch label > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.view-switch label > span::after {
+  content: none;
+}
+.view-switch .view-label {
+  padding: 0;
+}
+.view-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 表示の切り替えと、絞り込み（言語・文字列・チェック）の区切り */
+.controls-sep {
+  align-self: stretch;
+  width: 1px;
+  margin: 2px 2px;
+  background: var(--border);
+}
 .filter {
   flex: 1 1 8em;
   min-width: 6em;
@@ -995,8 +1024,17 @@ button.word.merged::after {
   user-select: none;
   font-weight: bold;
 }
-.cloud-word:hover {
-  text-decoration: underline dotted;
+/* 語の下線（WordCloud.tsx の Underline）。CSS の text-decoration は、日本語の語では字の上に描かれるので使わない。
+   線の色は語の色（ハイライト中の実線とホバーの点線）。ホバーの点線は語にポインターがあるときだけ出す */
+.cloud-underline {
+  pointer-events: none;
+}
+.cloud-underline.hover {
+  visibility: hidden;
+  stroke-linecap: round;
+}
+.cloud-word:hover + .cloud-underline.hover {
+  visibility: visible;
 }
 .cloud-word:focus {
   outline: none;
@@ -1006,9 +1044,6 @@ button.word.merged::after {
   outline-offset: 1px;
 }
 /* ハイライトしている語は下線と枠で示す（色だけに頼らない）。枠とキーボードの位置の色は、配色の背景で見える色にする */
-.cloud-word[aria-current="true"] {
-  text-decoration: underline;
-}
 .cloud-current {
   fill: none;
   stroke: #1f2328;

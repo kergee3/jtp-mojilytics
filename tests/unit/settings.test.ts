@@ -43,6 +43,7 @@ describe("loadSettings", () => {
       mergeSpellingVariants: false,
       autoCompounds: true,
       cloudPalette: DEFAULT_SETTINGS.cloudPalette,
+      listView: "cloud",
     });
   });
 
@@ -53,7 +54,7 @@ describe("loadSettings", () => {
 
   it("保存して読み込むと、単語の項目も同じ値に戻る", async () => {
     stubStorage(undefined);
-    const next = { ...DEFAULT_SETTINGS, includeFunction: true, mergeSpellingVariants: true, autoCompounds: false, cloudPalette: "night" as const };
+    const next = { ...DEFAULT_SETTINGS, includeFunction: true, mergeSpellingVariants: true, autoCompounds: false, cloudPalette: "night" as const, listView: "list" as const };
     await saveSettings(next);
     expect(await loadSettings()).toEqual(next);
   });

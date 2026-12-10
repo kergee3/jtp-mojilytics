@@ -3,15 +3,17 @@
 // 単語（表記の内訳も）をクリックすると、ページ上の出現をハイライトする（spec 11 章。処理は App）。
 // 単語の行を開くと、表記の内訳と、複合語・用語の中の出現（spec 13.3）を表示する。
 // 「コピー」「CSV を保存」は、絞り込み後のすべての行が対象（spec 12 章）。
-// 「一覧｜クラウド」で、絞り込み後の上位の行をワードクラウドで表示する（spec 17 章。WordCloud.tsx）。
+// 「クラウド｜一覧」で、絞り込み後の上位の行をワードクラウドで表示する（spec 17 章。WordCloud.tsx）。既定はクラウド
 // ハイライトの行（◀ ▶ 解除）とコピー・CSV は、共起語の一覧（CooccurList.tsx）でも使う。
 
+import type { JSX } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { filterRows, hasBreakdown, isExpandable, type CountOptions, type LangFilter, type ListMode, type Row, type Summary } from "@/src/core/word/aggregate";
 import { csvFileName, csvTabLabel, exportRows, percentText, toCsv, toTsv } from "@/src/core/word/export";
 import type { PhraseSize } from "@/src/core/word/phrases";
 import { WordCloud } from "./WordCloud";
 import type { CloudPalette } from "@/src/core/word/cloud-style";
+import type { ListView } from "@/src/shared/settings";
 
 /** コピーの結果の表示を消すまでの時間（ms） */
 const TOAST_MS = 2000;
@@ -27,12 +29,17 @@ const LANG_FILTERS: [LangFilter, string][] = [
 
 const LANG_LABEL = { ja: "日", en: "英" } as const;
 
-/** 一覧の表示のしかた（spec 17 章）。list: 表 / cloud: ワードクラウド */
-export type ListView = "list" | "cloud";
-
-const VIEWS: [ListView, string][] = [
-  ["list", "一覧"],
-  ["cloud", "クラウド"],
+/**
+ * 表示のしかた（spec 17 章）。タブの中身の全体を決めるので、操作の行の左端に置き、絞り込みとの間に区切りを入れる。
+ * 2 つの切り替え（表示と言語）を見分けやすいように、アイコンを付ける
+ */
+const VIEWS: [ListView, string, JSX.Element][] = [
+  [
+    "cloud",
+    "クラウド",
+    <path d="M4.5 12.5h7.25a3 3 0 0 0 .4-5.97 4 4 0 0 0-7.6-.9A3.5 3.5 0 0 0 4.5 12.5z" />,
+  ],
+  ["list", "一覧", <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />],
 ];
 
 /**
@@ -238,7 +245,7 @@ interface Props extends PickHandlers {
   /** 単語のタブの「複合語・用語だけ」（spec 13.1） */
   termsOnly: boolean;
   onTermsOnly: (v: boolean) => void;
-  /** 「一覧｜クラウド」（spec 17 章） */
+  /** 「クラウド｜一覧」（spec 17 章。設定に保存する） */
   view: ListView;
   onView: (v: ListView) => void;
   /** ワードクラウドの配色（設定に保存する） */
@@ -303,6 +310,22 @@ export function WordList(props: Props) {
   return (
     <div class="word-list">
       <div class="list-controls">
+        <div class="lang-switch view-switch" role="radiogroup" aria-label="表示のしかた">
+          {VIEWS.map(([value, label, icon]) => (
+            <label key={value}>
+              <input type="radio" name="list-view" checked={view === value} onChange={() => onView(value)} data-testid={`view-${value}`} />
+              <span>
+                <svg class="view-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  {icon}
+                </svg>
+                <span class="view-label" data-label={label}>
+                  {label}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <span class="controls-sep" aria-hidden="true" />
         <LangSwitch lang={options.lang} onLang={onLang} />
         <input
           type="search"
@@ -349,14 +372,6 @@ export function WordList(props: Props) {
             )}
           </>
         )}
-        <div class="lang-switch" role="radiogroup" aria-label="表示のしかた">
-          {VIEWS.map(([value, label]) => (
-            <label key={value}>
-              <input type="radio" name="list-view" checked={view === value} onChange={() => onView(value)} data-testid={`view-${value}`} />
-              <span data-label={label}>{label}</span>
-            </label>
-          ))}
-        </div>
         {merging && (
           <label class="merged-only">
             <input type="checkbox" checked={mergedOnly} onChange={(e) => onMergedOnly(e.currentTarget.checked)} data-testid="merged-only" />

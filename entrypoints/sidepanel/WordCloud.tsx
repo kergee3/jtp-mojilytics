@@ -1,4 +1,4 @@
-// ワードクラウド（spec 17 章）。一覧（WordList）の「一覧｜クラウド」で切り替え、絞り込み後の上位 100 行を描く。
+// ワードクラウド（spec 17 章）。一覧（WordList）の「クラウド｜一覧」で切り替え、絞り込み後の上位 100 行を描く。
 // 描く領域は、パネルの幅と、パネルで見えている高さ（2.0.0 で、見えている高さを埋めるようにした）。
 // 配置の計算は src/core/word/cloud-layout.ts、配色と画像の SVG は src/core/word/cloud-style.ts。文字の幅は canvas の measureText() で測る。
 // 語は太字のボタン（SVG の <text> に role="button"・tabindex）で、クリック・Enter で一覧と同じようにハイライトする。
@@ -35,6 +35,35 @@ const TOAST_MS = 2000;
 const PNG_SCALE = 2;
 /** ハイライト中の語を囲む枠の、語の外接矩形からの広がり（px。配置での語の間の余白と同じ） */
 const FRAME = 2;
+
+/**
+ * 語の下線（ホバーの点線・ハイライト中の実線）の位置（語の中心からの下への距離。文字の大きさに対する比）。
+ * 語の箱は文字の大きさの 1.1 倍の高さで中心に置くので、0.52 なら箱の下端（0.55）より少し上で、和文の字の下端と英字の下に伸びる部分より下になる
+ */
+const UNDERLINE_OFFSET = 0.52;
+
+/**
+ * 語の下線。CSS の text-decoration は使わない: Chrome は日本語（lang="ja"）の SVG の <text> では、下線を字の上に描く
+ * （text-underline-position でも変えられない）ので、英語と日本語で下線の位置がそろわない（2026-12-10）
+ */
+function Underline({ w, kind, color }: { w: { x: number; y: number; width: number; fontSize: number }; kind: "hover" | "current"; color: string }) {
+  const y = w.y + w.fontSize * UNDERLINE_OFFSET;
+  const thickness = Math.max(1, Math.round((w.fontSize / 16) * 2) / 2);
+  return (
+    <line
+      class={`cloud-underline ${kind}`}
+      x1={w.x - w.width / 2}
+      x2={w.x + w.width / 2}
+      y1={y}
+      y2={y}
+      stroke={color}
+      stroke-width={thickness}
+      stroke-dasharray={kind === "hover" ? `${thickness} ${thickness * 1.5}` : undefined}
+      aria-hidden="true"
+      data-testid={kind === "current" ? "cloud-current-underline" : undefined}
+    />
+  );
+}
 /** クラウドの下に残す高さ（px。パネルの下の余白・凡例・枠の線） */
 const BOTTOM_SPACE = 40;
 
@@ -227,7 +256,7 @@ export function WordCloud({ rows, mode, phraseSize, pageUrl, palette, onPalette,
               return (
                 <g key={r.keyId}>
                   <title>{`${label}。クリックするとページ内の出現をハイライトします`}</title>
-                  {/* ハイライト中の語は、下線と枠で示す（色だけに頼らない） */}
+                  {/* ハイライト中の語は、下線（Underline）と枠で示す（色だけに頼らない） */}
                   {current && (
                     <rect
                       class="cloud-current"
@@ -264,6 +293,9 @@ export function WordCloud({ rows, mode, phraseSize, pageUrl, palette, onPalette,
                   >
                     {w.text}
                   </text>
+                  {/* 下線は語の後ろに置き、ホバーの点線は CSS（.cloud-word:hover + .hover）で出す */}
+                  <Underline w={w} kind="hover" color={fills[w.index]!} />
+                  {current && <Underline w={w} kind="current" color={fills[w.index]!} />}
                 </g>
               );
             })}
