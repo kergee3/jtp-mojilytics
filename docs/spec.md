@@ -1447,3 +1447,4 @@ Q1〜Q15 は mojilytics、Q16〜Q47 は wordlytics の決定（wordlytics の sp
 - **英語の -ing の語を含む複合語**: machine learning・developing countries は、winkNLP が learning・developing を動詞にするので複合語にならない（13.2）。「名詞＋-ing の動詞」をまとめると、problems using のような誤りも増える。今はフレーズの「用語に登録」で補い、実際のページで誤りの割合を見てから決める
 - **表記別のタブを設定で戻すか**: 要望が出たら検討する
 - **英語 UI**: 要望があれば改めて検討する（Q38）
+- **Web 上の PDF の分析**: Chrome の PDF ビューアーで開いた PDF を、Content Script で読み直し、サイドパネルの pdf.js でテキストを取り出して分析する。ページの中のハイライトと移動はできない。2.1.0 で入れる計画（`docs/development.md` の Phase 17。試作で、権限を足さずに取り込めることを確かめた）
