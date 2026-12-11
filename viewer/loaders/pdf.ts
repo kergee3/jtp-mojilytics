@@ -41,8 +41,10 @@ export async function loadPdf(
   onProgress: (done: number, total: number) => void,
   isCancelled: () => boolean,
 ): Promise<PdfView | null> {
-  // pdf.js は渡した ArrayBuffer を Worker に移す（元のバイト列が使えなくなる）ので、写しを渡す
-  const doc = await readPdfText(bytes.slice().buffer, assets(), onProgress, isCancelled);
+  // pdf.js は渡した ArrayBuffer を Worker に移す（元のバイト列は使えなくなる）。ビューアーは PDF のバイト列を後で使わないので、
+  // 写さずに渡す（大きな PDF でメモリーを倍にしない）。バイト列が ArrayBuffer の一部のときだけ写す
+  const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
+  const doc = await readPdfText((whole ? bytes : bytes.slice()).buffer as ArrayBuffer, assets(), onProgress, isCancelled);
   if (!doc) return null;
   const built = buildPdfText(doc.pages, { includeHeaderFooter: false });
   const pages = built.pageStarts.map((start, i) => {

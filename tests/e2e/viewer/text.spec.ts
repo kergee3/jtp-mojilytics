@@ -60,3 +60,20 @@ test("ファイルをドロップして開く", async ({ context, origin }) => {
   await expect(viewer.getByTestId("content")).toHaveText(text);
   await expect(viewer.getByTestId("file-name")).toHaveText("drop.txt");
 });
+
+test("フッターのライセンス表記のページに、含めているソフトウェアのライセンスの全文がある。フッターは数えない", async ({ context, extensionId, origin }) => {
+  const viewer = await openViewer(context, origin, { name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("短い文章です。") });
+  const footer = viewer.locator(".site-footer");
+  await expect(footer).toHaveAttribute("data-mojilytics-ui", "");
+  const [licenses] = await Promise.all([context.waitForEvent("page"), footer.getByRole("link", { name: "ライセンス表記" }).click()]);
+  await expect(licenses).toHaveTitle("mojilytics ビューアーのライセンス表記");
+  for (const name of ["PDF.js", "Adobe CMap", "marked", "DOMPurify", "Preact"]) {
+    await expect(licenses.locator("#texts h3", { hasText: name })).toHaveCount(1);
+  }
+  await expect(licenses.locator("#license")).toContainText("MIT License");
+  await licenses.close();
+
+  const panel = await openPanelFor(context, extensionId, viewer);
+  await panel.getByTestId("scope-all").check();
+  await expect.poll(() => num(panel, '[data-testid="total"]')).toBe(7);
+});

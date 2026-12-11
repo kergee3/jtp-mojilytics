@@ -16,6 +16,16 @@ Webページの日本語テキストを、文字と単語の両面から分析�
 
 2.0.0 で、単語の出現頻度を分析する姉妹版の jtp-wordlytics を統合しました。2.1.0 で PDF の分析を加えました。
 
+## mojilytics ビューアー
+
+[mojilytics ビューアー](https://kergee3.github.io/jtp-mojilytics/) は、Chrome がそのままでは分析しにくいファイルを、普通の Web ページとして表示する Web アプリです。表示したページで mojilytics のアイコンを押すと、Web ページと同じく 5 つのタブ・ハイライト・出現への移動・選択部分の分析が使えます。
+
+- **テキスト**（`.txt` など）: 文字コード（UTF-8・Shift_JIS・EUC-JP・UTF-16）を自動で判定します。手動でも選び直せます
+- **Markdown**（`.md`）: 整形して表示するので、`#` や `*` などの記号を数えません。元の文字のままの表示にも切り替えられます
+- **PDF**: ページごとのテキストにして表示します。見た目の行で切れた文をつなぎ直し、ヘッダー・フッター・ページ番号は本文とは別の欄に置きます（mojilytics の「本文」では数えず、「すべて」では数えます）
+
+ファイルは画面にドロップするか、「ファイルを開く」で選びます。URL を入力して開くこともできます（ほかのサイトからの読み込みを許しているサーバーのファイルだけ）。ファイルはブラウザーの中で表示するだけで、どこにも送りません。
+
 ## インストール
 
 [Chrome ウェブストア](https://chromewebstore.google.com/detail/mojilytics/epcmppfebmjfkbknhhleepkcfelpglmf) からインストールできます。
@@ -23,11 +33,11 @@ Webページの日本語テキストを、文字と単語の両面から分析�
 ## ドキュメント
 
 - [動かし方](docs/development.md#動かし方) — Chrome への読み込み、単体テスト・E2E テストの実行、文字データの再生成
-- [仕様書](docs/spec.md)
+- [仕様書](docs/spec.md)・[ビューアーの仕様書](docs/viewer-spec.md)
 - [開発手順](docs/development.md)
 - [Chrome ウェブストアの掲載情報](docs/store/listing.md)
 - [プライバシーポリシー](PRIVACY.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md) — 文字のデータ、同梱しているソフトウェア（PDF.js など）と辞書（mecab-ipadic）のライセンス
+- [Third-party notices](THIRD_PARTY_NOTICES.md) — 文字のデータ、同梱しているソフトウェア（PDF.js など）と辞書（mecab-ipadic）のライセンス。ビューアーのものは [viewer/NOTICES.md](viewer/NOTICES.md)
 
 ## 不具合の報告・要望
 

@@ -3,7 +3,7 @@ import preact from "@preact/preset-vite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { licensesPage, type LicenseText } from "./scripts/licenses-page";
-import { pdfjsAssets } from "./scripts/pdfjs-assets";
+import { cmapLicenseText, pdfjsAssets, pdfjsLicenseText } from "./scripts/pdfjs-assets";
 
 /** kuromoji.js の辞書（gzip 済みの 12 ファイル）。パッケージの dict/ に入れ、解析 Worker が fetch で読む（spec 9.8） */
 const DICT_DIR = resolve("node_modules/@patdx/kuromoji/dict");
@@ -28,12 +28,8 @@ function licenseTexts(): LicenseText[] {
     { name: "@patdx/kuromoji（kuromoji.js）— Apache License 2.0", text: read("node_modules/@patdx/kuromoji/LICENSE-2.0.txt") },
     { name: "winkNLP（wink-nlp）— MIT License", text: read("node_modules/wink-nlp/LICENSE") },
     { name: "wink-eng-lite-web-model — MIT License", text: read("node_modules/wink-eng-lite-web-model/LICENSE") },
-    { name: "PDF.js（pdfjs-dist）— Apache License 2.0", text: read("node_modules/pdfjs-dist/LICENSE") },
-    // CMap の LICENSE は PostScript のコメント（%%Copyright:）の形なので、印を除いて本文にする
-    {
-      name: "Adobe CMap（cmap-resources。pdfjs-dist に含まれるもの）— BSD 3-Clause License",
-      text: read("node_modules/pdfjs-dist/cmaps/LICENSE").replace(/^%%Copyright: ?/gm, "").replace(/^-+$/gm, "").trim(),
-    },
+    { name: "PDF.js（pdfjs-dist）— Apache License 2.0", text: pdfjsLicenseText() },
+    { name: "Adobe CMap（cmap-resources。pdfjs-dist に含まれるもの）— BSD 3-Clause License", text: cmapLicenseText() },
     { name: "Preact — MIT License", text: read("node_modules/preact/LICENSE") },
     { name: "WXT — MIT License", text: mit },
   ];

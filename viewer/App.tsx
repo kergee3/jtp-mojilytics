@@ -6,8 +6,12 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from "./loaders/text";
 import { isMarkdownName, renderMarkdown } from "./loaders/markdown";
 import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
+import { fetchFile, UrlLoadError, urlFailureMessage } from "./loaders/url";
 
 const APP_TITLE = "mojilytics ビューアー";
+const REPO_URL = "https://github.com/kergee3/jtp-mojilytics";
+const PRIVACY_URL = `${REPO_URL}/blob/main/PRIVACY.md#ファイルビューアー`;
+const STORE_URL = "https://chromewebstore.google.com/detail/mojilytics/epcmppfebmjfkbknhhleepkcfelpglmf";
 
 interface TextDocument {
   kind: "text";
@@ -41,14 +45,24 @@ export function App() {
   /** 開いた回数。PDF の読み込みの途中で別のファイルを開いたら、前の読み込みをやめる */
   const generation = useRef(0);
 
-  const open = async (file: File) => {
+  const [loadingUrl, setLoadingUrl] = useState(false);
+  const urlInput = useRef<HTMLInputElement>(null);
+
+  /** ファイル（ドロップ・選択）か URL を開く。形式は名前・MIME タイプ・中身の先頭で決める */
+  const open = async (source: File | string) => {
     const gen = ++generation.current;
     const current = () => gen === generation.current;
     setError(null);
+    setLoadingUrl(typeof source === "string");
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      const file =
+        typeof source === "string"
+          ? await fetchFile(source)
+          : { name: source.name, bytes: new Uint8Array(await source.arrayBuffer()), mimeType: source.type.toLowerCase() };
       if (!current()) return;
-      if (isPdfName(file.name) || isPdfBytes(bytes)) {
+      setLoadingUrl(false);
+      const { bytes } = file;
+      if (isPdfName(file.name) || file.mimeType === "application/pdf" || isPdfBytes(bytes)) {
         setDoc({ kind: "pdf", name: file.name, progress: { done: 0, total: 0 } });
         const view = await loadPdf(
           bytes,
@@ -69,10 +83,16 @@ export function App() {
         name: file.name,
         bytes,
         decoded: decodeText(bytes),
-        ...(isMarkdownName(file.name) && { markdown: { view: "rendered" as const } }),
+        ...((isMarkdownName(file.name) || file.mimeType === "text/markdown") && { markdown: { view: "rendered" as const } }),
       });
     } catch (e) {
       if (!current()) return;
+      setLoadingUrl(false);
+      // URL が読めなかったときは、表示中のファイルを残す（入力を直して開き直せる）
+      if (e instanceof UrlLoadError) {
+        setError(urlFailureMessage(e.failure));
+        return;
+      }
       setDoc(null);
       setError(e instanceof PdfReadError ? PDF_MESSAGES[e.kind] : `ファイルを読み込めませんでした（${e instanceof Error ? e.message : String(e)}）。`);
     }
@@ -148,6 +168,27 @@ export function App() {
           }}
           data-testid="file-input"
         />
+        <form
+          class="url-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const value = urlInput.current?.value ?? "";
+            if (value.trim()) void open(value);
+          }}
+        >
+          <input
+            ref={urlInput}
+            type="text"
+            inputMode="url"
+            placeholder="または URL を入力"
+            aria-label="開くファイルの URL"
+            spellcheck={false}
+            data-testid="url-input"
+          />
+          <button type="submit" disabled={loadingUrl} data-testid="open-url">
+            開く
+          </button>
+        </form>
         {doc && (
           <span class="file-name" title={doc.name} data-testid="file-name">
             {doc.name}
@@ -196,6 +237,11 @@ export function App() {
           {ENCODING_LABELS[text.decoded.encoding]} として読めない文字があります（� で表示しています）。文字コードを選び直してください。
         </p>
       )}
+      {loadingUrl && (
+        <p class="progress" role="status" data-mojilytics-ui="" data-testid="url-loading">
+          URL のファイルを読み込んでいます…
+        </p>
+      )}
       {pdf?.progress && (
         <p class="progress" role="status" data-mojilytics-ui="" data-testid="pdf-progress">
           PDF を読み込んでいます…{pdf.progress.total > 0 && `（${fmt(pdf.progress.done)} / ${fmt(pdf.progress.total)} ページ）`}
@@ -222,6 +268,9 @@ export function App() {
         ) : pdf ? null : (
           <section class="welcome" data-mojilytics-ui="">
             <p>テキスト・Markdown・PDF のファイルをこの画面にドロップするか、「ファイルを開く」で選んでください。</p>
+            <p>
+              URL を入力しても開けます。ただし、読めるのはほかのサイトからの読み込みを許しているサーバーのファイルだけです。読めないときは、ダウンロードしてドロップしてください。
+            </p>
             <p class="note">
               ファイルはこのブラウザーの中で表示するだけで、どこにも送りません。表示したら、mojilytics
               のアイコンをクリックすると、普通の Web ページと同じく分析・ハイライト・検索ができます。
@@ -253,6 +302,20 @@ export function App() {
           )}
         </aside>
       )}
+      <footer class="site-footer" data-mojilytics-ui="">
+        <a href="./licenses.html" target="_blank" rel="noopener">
+          ライセンス表記
+        </a>
+        <a href={PRIVACY_URL} target="_blank" rel="noopener">
+          プライバシーポリシー
+        </a>
+        <a href={STORE_URL} target="_blank" rel="noopener">
+          mojilytics（Chrome ウェブストア）
+        </a>
+        <a href={REPO_URL} target="_blank" rel="noopener">
+          ソースコード（GitHub）
+        </a>
+      </footer>
       {dragging && (
         <div class="drop-overlay" data-mojilytics-ui="">
           ここにドロップして開く

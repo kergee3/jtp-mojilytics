@@ -3,10 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- ファイルは端末の中で読むだけで、どこにも送らない。外部のスクリプト・フォント・画像は読み込まない（docs/viewer-spec.md） -->
+    <!-- ファイルは端末の中で読むだけで、どこにも送らない。外部のスクリプト・フォント・画像は読み込まない（docs/viewer-spec.md）。
+         connect-src の https: http: は URL を入力して開くため（Pages は https なので、http の URL はブラウザーが読ませない。http: は手元のサーバーで動かすときのため） -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https: data: blob:; object-src 'none'; base-uri 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https: http: data: blob:; object-src 'none'; base-uri 'none'"
     />
     <title>mojilytics ビューアー</title>
     <link rel="icon" href="/icon/32.png" />

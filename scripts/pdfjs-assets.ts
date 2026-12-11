@@ -2,7 +2,7 @@
 // 自分のファイルとして置く（リモートのコードを読み込まない。ビューアーも外部の CDN を使わない）。
 // CMap は Adobe-Japan1 と JIS・Shift_JIS・EUC-JP の文字コードのものだけ。中国語・韓国語のものは入れない（約 0.4MB 減る）
 
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const PDFJS_DIR = resolve("node_modules/pdfjs-dist");
@@ -17,3 +17,13 @@ export function pdfjsAssets(): { src: string; dest: string }[] {
       .map((name) => ({ src: join(PDFJS_DIR, "cmaps", name), dest: `pdf/cmaps/${name}` })),
   ];
 }
+
+/** pdf.js（pdfjs-dist）のライセンスの全文 */
+export const pdfjsLicenseText = () => readFileSync(join(PDFJS_DIR, "LICENSE"), "utf8");
+
+/** CMap のライセンスの全文。LICENSE は PostScript のコメント（%%Copyright:）の形なので、印を除いて本文にする */
+export const cmapLicenseText = () =>
+  readFileSync(join(PDFJS_DIR, "cmaps/LICENSE"), "utf8")
+    .replace(/^%%Copyright: ?/gm, "")
+    .replace(/^-+$/gm, "")
+    .trim();

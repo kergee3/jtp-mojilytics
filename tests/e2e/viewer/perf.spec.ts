@@ -1,0 +1,135 @@
+// ファイルビューアーの性能の計測（docs/viewer-spec.md 5 章。Phase 18 の手順 8）。通常のテストでは実行しない。
+//   $env:PERF = "1"; npx playwright test tests/e2e/viewer/perf.spec.ts --reporter=line
+// ファイルを開いてから表示されるまでの時間・DOM の大きさ・メモリーと、そのタブを mojilytics で分析する時間
+// （拡張機能の計測の部品 perf-helpers.ts）を測る。大きなファイルの上限は、この結果で決める
+
+import type { BrowserContext, Page } from "@playwright/test";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, expect } from "../fixtures";
+import { measureChars, measureWords, type Report } from "../perf-helpers";
+
+test.skip(!process.env.PERF, "PERF=1 のときだけ実行する");
+test.setTimeout(600_000);
+
+const heapMb = (page: Page) =>
+  page.evaluate(() => Math.round((performance as unknown as { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize / 1024 / 1024));
+
+/** ビューアーでファイルを開き、表示されるまでの時間と、DOM の大きさ・メモリーを記録する */
+async function openInViewer(
+  context: BrowserContext,
+  origin: string,
+  file: { name: string; mimeType: string; buffer: Buffer },
+  shown: (viewer: Page) => Promise<void>,
+  report: Report,
+): Promise<Page> {
+  const viewer = await context.newPage();
+  await viewer.goto(`${origin}/viewer/index.html`);
+  report["ファイルの大きさ"] = `${(file.buffer.length / 1024 / 1024).toFixed(1)} MB`;
+  // 中身を渡すと Playwright が base64 の文字列にしてページに送り、ページのメモリーに残る（50 MB を超えると渡せない）ので、
+  // 一時ファイルに書いて、そのパスを選ぶ（利用者がファイルを選ぶのと同じ）
+  const path = join(await mkdtemp(join(tmpdir(), "mojilytics-viewer-perf-")), file.name);
+  await writeFile(path, file.buffer);
+  const t0 = Date.now();
+  await viewer.getByTestId("file-input").setInputFiles(path);
+  await shown(viewer);
+  // 表示を描き終えるまで（次のフレーム）
+  await viewer.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  report["開いてから表示されるまで"] = `${Date.now() - t0} ms`;
+  const dom = await viewer.evaluate(() => ({ elements: document.getElementsByTagName("*").length, chars: document.querySelector("main")!.textContent!.length }));
+  report["DOM"] = `要素 ${dom.elements.toLocaleString()}・本文の文字（空白を含む） ${dom.chars.toLocaleString()}`;
+  report["ビューアーの JS ヒープ"] = `${await heapMb(viewer)} MB`;
+  return viewer;
+}
+
+/** ビューアーのタブを対象にしたサイドパネルを開き、文字種のタブの結果が出るまでの時間を記録する */
+async function openPanel(context: BrowserContext, extensionId: string, viewer: Page, report: Report): Promise<Page> {
+  const [sw] = context.serviceWorkers();
+  const tabId = await sw!.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id, viewer.url());
+  const panel = await context.newPage();
+  const t0 = Date.now();
+  await panel.goto(`chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`);
+  await expect(panel.getByTestId("total")).toBeVisible({ timeout: 300_000 });
+  report["パネルを開いてから結果が出るまで（mojilytics）"] = `${Date.now() - t0} ms`;
+  report["mojilytics の範囲"] = (await panel.getByTestId("scope-main").isChecked()) ? "本文" : "すべて";
+  return panel;
+}
+
+const pdfFile = async (origin: string, name: string) => ({
+  name: `${name}.pdf`,
+  mimeType: "application/pdf",
+  buffer: Buffer.from(await (await fetch(`${origin}/pdf/${name}.pdf`, { signal: AbortSignal.timeout(600_000) })).arrayBuffer()),
+});
+
+const pdfShown = (viewer: Page) => expect(viewer.getByTestId("pdf-info")).toBeVisible({ timeout: 300_000 });
+
+// 生成した PDF（1 ページに約 1,500 字。拡張機能の PDF の計測と同じもの）。初回は PDF を印刷して作るので、時間がかかる
+for (const pages of [14, 100, 500, 1000]) {
+  test(`ビューアー: 生成した PDF（${pages} ページ）`, async ({ context, extensionId, origin }) => {
+    const report: Report = { file: `pdf/large-${pages}.pdf` };
+    const viewer = await openInViewer(context, origin, await pdfFile(origin, `large-${pages}`), pdfShown, report);
+    const panel = await openPanel(context, extensionId, viewer, report);
+    await measureChars(panel, report);
+    console.log(JSON.stringify(report, null, 2));
+    if (pages === 100 || pages === 500) {
+      const words: Report = { file: `pdf/large-${pages}.pdf` };
+      await measureWords(panel, words);
+      console.log(JSON.stringify(words, null, 2));
+    }
+  });
+}
+
+// 大きな PDF（中身は 1 行だけで、ほかは乱数のバイト列。29 MB は拡張機能の上限の近く）。読み込みと pdf.js の時間・メモリーを見る
+for (const mb of [29, 60, 100]) {
+  test(`ビューアー: ${mb} MB の PDF`, async ({ context, origin }) => {
+    const report: Report = { file: `pdf/padded-${mb}.pdf` };
+    await openInViewer(context, origin, await pdfFile(origin, `padded-${mb}`), pdfShown, report);
+    console.log(JSON.stringify(report, null, 2));
+  });
+}
+
+/** 生成したテキスト（日本語の段落を chars 文字まで。常用外の漢字・異体字を含む） */
+function largeText(chars: number): string {
+  const sentences = [
+    "教育のデジタル化を進めるために、学校の通信環境と端末の整備を計画的に行います。",
+    "葛飾区の図書館では、地域の歴史に関する資料を集めて公開しています。",
+    "鬱蒼とした森の中を歩くと、季節ごとに違う植物や鳥に出会えます。",
+    "データの利活用にあたっては、個人情報の保護と安全管理を徹底します。",
+    "髙橋さんは、駅前の商店街で毎月一回の朝市を開いています。",
+    "The committee will review the proposal and report its findings next month.",
+  ];
+  const lines: string[] = [];
+  let length = 0;
+  for (let i = 0; length < chars; i++) {
+    const line = `${i + 1}. ${sentences[i % sentences.length]}${sentences[(i * 7 + 3) % sentences.length]}`;
+    lines.push(line);
+    length += line.length + 1;
+  }
+  return lines.join("\n");
+}
+
+for (const chars of [1_000_000, 3_000_000]) {
+  test(`ビューアー: 生成したテキスト（${chars.toLocaleString()} 文字）`, async ({ context, extensionId, origin }) => {
+    const report: Report = { file: `text ${chars.toLocaleString()} 文字` };
+    const file = { name: "large.txt", mimeType: "text/plain", buffer: Buffer.from(largeText(chars)) };
+    const viewer = await openInViewer(context, origin, file, (v) => expect(v.locator("main pre")).toBeVisible({ timeout: 300_000 }), report);
+    const panel = await openPanel(context, extensionId, viewer, report);
+    await measureChars(panel, report);
+    console.log(JSON.stringify(report, null, 2));
+  });
+}
+
+test("ビューアー: 生成した Markdown（100 万文字）", async ({ context, extensionId, origin }) => {
+  const report: Report = { file: "markdown 1,000,000 文字" };
+  // 段落ごとに空行を入れ、20 段落ごとに見出しを入れる
+  const md = largeText(1_000_000)
+    .split("\n")
+    .map((l, i) => (i % 20 === 0 ? `## 第${i / 20 + 1}節\n\n${l}` : l))
+    .join("\n\n");
+  const file = { name: "large.md", mimeType: "text/markdown", buffer: Buffer.from(md) };
+  const viewer = await openInViewer(context, origin, file, (v) => expect(v.locator("main h2").first()).toBeVisible({ timeout: 300_000 }), report);
+  const panel = await openPanel(context, extensionId, viewer, report);
+  await measureChars(panel, report);
+  console.log(JSON.stringify(report, null, 2));
+});

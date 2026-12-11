@@ -611,11 +611,11 @@ Chrome の PDF ビューアーで開いた PDF を、パネルを開くだけで
 | 端末の中で処理する | ファイルはサーバーに送らない。アクセス解析・外部のフォントや CDN を使わない（pdf.js の Worker・CMap もビューアーと同じ出どころに置く） | mojilytics のプライバシーポリシーと同じ約束にする |
 | 依存 | `pdfjs-dist`（Phase 17 と同じ版）、Markdown の整形の部品、DOMPurify | |
 
-**決めること**（2026-12-11 に決めた。大きなファイルの上限だけは手順 8 の計測で決める）
+**決めること**（2026-12-11 に決めた）
 - ビューアーの名前と見た目 → 「mojilytics ビューアー」。拡張機能と同じアイコンと色を使い、mojilytics の一部と分かるようにする
 - Markdown の整形の部品 → marked（MIT）。HTML は DOMPurify（Apache-2.0 と MPL-2.0 の選択）で無害化する
 - PDF のヘッダー・フッターの置き方 → 本文（`<main>`）の外に置く。mojilytics の「本文」では数えず、「すべて」では数える（Phase 17 のパネルの既定と同じく、本文の数はヘッダー・フッターを含まない）
-- 大きなファイルの上限 → 手順 8 の計測で決める
+- 大きなファイルの上限 → 設けない（手順 8 の計測で決めた。viewer-spec 5 章）
 - spec の置き場所 → `docs/viewer-spec.md` に分ける（拡張機能の spec.md とは別のものとして公開・更新するため）
 
 **手順**
@@ -637,6 +637,9 @@ Chrome の PDF ビューアーで開いた PDF を、パネルを開くだけで
 - 手順 2（テキスト）: `viewer/loaders/text.ts` の文字コードの判定（BOM → 厳密な UTF-8 → Shift_JIS・EUC-JP の日本語らしさで選ぶ）と、ツールバーでの手動の切り替え・読めない文字の警告。単体テスト 5 件（`tests/unit/viewer-text.test.ts`）、E2E 3 件（`tests/e2e/viewer/text.spec.ts`: Shift_JIS のファイルを選んで自動判定し、mojilytics で本文 15 文字・検索のハイライト・単語を確かめる。文字コードの切り替えと警告。ドロップ）
 - 手順 4（Markdown）: `viewer/loaders/markdown.ts`。marked 18.4.1（MIT）と DOMPurify 3.5.1（MPL-2.0 か Apache-2.0）を dependencies に足した（拡張機能のパッケージには入らない。ビューアーの JS は 18KB から 109KB、gzip で 39KB）。日本語の文字どうしの間のソフト改行を取り除き（`pdf-text.ts` の `JA` を export した）、外部・相対パスの画像は「［画像: …］」（数えない）にする。単体テスト 5 件（`tests/unit/viewer-markdown.test.ts`）、E2E 2 件（`tests/e2e/viewer/markdown.spec.ts`: 整形・無害化・改行・コード・「元の文字」、mojilytics で語がつながり記号を数えないこと、切り替えの後の再分析）
 - 手順 5（PDF）: `viewer/loaders/pdf.ts`。pdf.js での取り出しを `entrypoints/sidepanel/pdf-reader.ts` から `src/shared/pdf-read.ts` に移して共有し（Worker と CMap の URL を引数で渡す。パネルの `pdf-reader.ts` は `chrome.runtime.getURL` を渡すだけにした）、Worker と日本語の CMap の一覧を `scripts/pdfjs-assets.ts` にして `wxt.config.ts` と `viewer/vite.config.ts` で共有した。`buildPdfText` がページごとのヘッダー・フッターの行（`headerFooter`）も返すようにした。mojilytics の本文は `<main>` ではなく文章の重みで決まる（spec 3.5）ので、ヘッダー・フッターはページの中ではなく `<main>` の後ろの欄にまとめた。E2E 4 件（`tests/e2e/viewer/pdf.spec.ts`: 「本文」の数がパネルの PDF の分析と同じで、「すべて」はヘッダー・フッターの 39 字を足した数。出現の ◀ ▶ とハイライト、検索、文字のない PDF・パスワード付きの PDF、拡張子が違う PDF）。テスト用の PDF に、本文の長い `long-header-footer` を足した（`header-footer` は本文が 200 字未満で、mojilytics が本文を見つけられない）
+- 手順 6（URL）: `viewer/loaders/url.ts`。ツールバーの入力欄から `fetch`（Cookie は送らない）で読み、形式は拡張子・`Content-Type`・中身で決める。CORS で断られたときは、ダウンロードしてドロップする案内を出し、表示中のファイルは残す。Web ページ（`text/html`）は、そのページを mojilytics で分析するよう案内する。手元で動かすために CSP の `connect-src` に `http:` を足した。テスト用サーバーは `?cors=1` で CORS を許すヘッダーを付け、`.md`・`.txt` を `text/markdown`・`text/plain` で返す（`tests/fixtures/files/`）。単体テスト 2 件（`tests/unit/viewer-url.test.ts`）、E2E 2 件（`tests/e2e/viewer/url.spec.ts`）。手元のビルドで、GitHub の raw ファイルの README.md は開け、文部科学省のトップ（CORS を許さない）は案内が出ることを確かめた
+- 手順 8（性能）: `tests/e2e/viewer/perf.spec.ts`（`PERF=1` のときだけ動く。拡張機能の計測の部品は `tests/e2e/perf-helpers.ts` に分けた）。PDF 1,000 ページ（約 141 万字）は表示まで 2.7 秒、mojilytics のパネルは 0.9 秒。テキスト 300 万字は表示まで 1.8 秒、パネルは 1.0 秒。100MB の PDF でもビューアーのメモリーは 4MB（中身を写さずに pdf.js の Worker に移すようにした）。結果から、ファイルの大きさの上限は設けないことにした（viewer-spec 5 章・V-Q7）。最初の計測で 29MB の PDF のメモリーが 418MB と出たのは、Playwright の `setInputFiles` に中身を渡すと base64 の文字列でページに送るためで、一時ファイルを選ぶ形に直した
+- 手順 9（文書）: README に「mojilytics ビューアー」の節、PRIVACY に「ファイルビューアー」の節（ファイルを送らない・保存しない、URL の読み込みは直接で Cookie を送らない、外部と通信しない、GitHub Pages のアクセスの記録は GitHub が扱う）を足した。ライセンス表記は `viewer/NOTICES.md` と各ライセンスの全文から、ビルドのときにビューアーの `licenses.html` を作る（`scripts/licenses-page.ts` に題名と目次の文言を渡せるようにし、pdf.js と CMap のライセンスの読み込みを `scripts/pdfjs-assets.ts` で拡張機能と共有した）。ビューアーの下にフッター（ライセンス表記・プライバシーポリシー・ストア・GitHub）を置いた。THIRD_PARTY_NOTICES.md からは `viewer/NOTICES.md` を指す
 
 ### Phase 19: ビューアーとのつなぎ込み（2.2.0）
 Chrome で開いた PDF を、パネルのボタンからビューアーで開き直せるようにする。PDF の中身は Phase 17 で元のタブの Content Script が読んだものを渡すので、ログインが要るサイトの PDF も開ける。

@@ -79,6 +79,8 @@ authorization of the copyright holder.
 
 MIT License の全文: https://opensource.org/license/mit
 
+ファイルビューアー（`viewer/`。GitHub Pages に置く Web アプリで、拡張機能のパッケージには入らない）に含めているソフトウェア（PDF.js・CMap・marked・DOMPurify・Preact）は [viewer/NOTICES.md](viewer/NOTICES.md) にまとめ、ビューアーの `licenses.html` に載せています。
+
 ## 辞書のデータ
 
 日本語の解析には、kuromoji.js に含まれる mecab-ipadic-2.7.0-20070801 の辞書（`dict/*.dat.gz`）を使っています。mecab-ipadic の著作権表示と許諾の条件は次のとおりです（kuromoji.js の `NOTICE.md` から転記）。

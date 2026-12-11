@@ -4,7 +4,8 @@ import { defineConfig, type Plugin } from "vite";
 import preact from "@preact/preset-vite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { pdfjsAssets } from "../scripts/pdfjs-assets";
+import { cmapLicenseText, pdfjsAssets, pdfjsLicenseText } from "../scripts/pdfjs-assets.ts";
+import { licensesPage } from "../scripts/licenses-page.ts";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const repo = fileURLToPath(new URL("..", import.meta.url));
@@ -32,10 +33,47 @@ function pdfjsFiles(): Plugin {
   };
 }
 
+const read = (file: string) => readFileSync(`${repo}${file}`, "utf8");
+
+/**
+ * ライセンス表記のページ（licenses.html）。viewer/NOTICES.md と、含めているソフトウェアのライセンスの全文、
+ * このビューアーのライセンス（リポジトリの MIT License）を 1 ページにする（拡張機能の licenses.html と同じ部品）
+ */
+function licensesHtml(): string {
+  return licensesPage(
+    read("viewer/NOTICES.md"),
+    read("LICENSE"),
+    [
+      { name: "PDF.js（pdfjs-dist）— Apache License 2.0", text: pdfjsLicenseText() },
+      { name: "Adobe CMap（cmap-resources。pdfjs-dist に含まれるもの）— BSD 3-Clause License", text: cmapLicenseText() },
+      { name: "marked — MIT License（Markdown.pl の BSD License を含む）", text: read("node_modules/marked/LICENSE") },
+      { name: "DOMPurify — Apache License 2.0（Mozilla Public License 2.0 との選択）", text: read("node_modules/dompurify/LICENSE") },
+      { name: "Preact — MIT License", text: read("node_modules/preact/LICENSE") },
+    ],
+    { title: "mojilytics ビューアーのライセンス表記", notices: "ビューアーに含めているソフトウェア", license: "このビューアーのライセンス（MIT License）" },
+  );
+}
+
+function licensesFile(): Plugin {
+  return {
+    name: "mojilytics-viewer-licenses",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if ((req.url ?? "").split("?")[0] !== "/licenses.html") return next();
+        res.setHeader("content-type", "text/html; charset=utf-8");
+        res.end(licensesHtml());
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "licenses.html", source: licensesHtml() });
+    },
+  };
+}
+
 export default defineConfig({
   root,
   base: "./",
-  plugins: [preact(), pdfjsFiles()],
+  plugins: [preact(), pdfjsFiles(), licensesFile()],
   // アイコンは拡張機能と同じもの（public/icon/）を使う
   publicDir: `${repo}public`,
   resolve: { alias: { "@": repo } },

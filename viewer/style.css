@@ -222,3 +222,26 @@ main {
 .margin-page p {
   margin: 0;
 }
+.url-form {
+  display: flex;
+  gap: 4px;
+}
+.url-form input {
+  width: 22em;
+  max-width: 50vw;
+  font: inherit;
+}
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 20px;
+  max-width: 48em;
+  margin: 0 auto;
+  padding: 16px 24px 32px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.site-footer a {
+  color: var(--muted);
+}

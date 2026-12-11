@@ -101,8 +101,21 @@ export interface LicenseText {
   text: string;
 }
 
+/** ページの題名と目次の文言（ファイルビューアーのページでは変える） */
+export interface LicensesPageLabels {
+  title: string;
+  notices: string;
+  license: string;
+}
+
+const EXTENSION_LABELS: LicensesPageLabels = {
+  title: "mojilytics のライセンス表記",
+  notices: "データと、拡張機能に含めているソフトウェア・辞書",
+  license: "この拡張機能のライセンス（MIT License）",
+};
+
 /** licenses.html の中身 */
-export function licensesPage(notices: string, license: string, texts: LicenseText[] = []): string {
+export function licensesPage(notices: string, license: string, texts: LicenseText[] = [], labels: LicensesPageLabels = EXTENSION_LABELS): string {
   const fullTexts = texts
     .map((t) => `<h3>${escapeHtml(t.name)}</h3>\n<pre>${escapeHtml(t.text.replace(/\r\n?/g, "\n").trim())}</pre>`)
     .join("\n");
@@ -111,16 +124,16 @@ export function licensesPage(notices: string, license: string, texts: LicenseTex
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mojilytics のライセンス表記</title>
+<title>${escapeHtml(labels.title)}</title>
 <style>${STYLE}</style>
 </head>
 <body>
 <main>
-<h1>mojilytics のライセンス表記</h1>
+<h1>${escapeHtml(labels.title)}</h1>
 <ul>
-<li><a href="#notices">データと、拡張機能に含めているソフトウェア・辞書</a></li>
+<li><a href="#notices">${escapeHtml(labels.notices)}</a></li>
 <li><a href="#texts">ソフトウェアのライセンスの全文</a></li>
-<li><a href="#license">この拡張機能のライセンス（MIT License）</a></li>
+<li><a href="#license">${escapeHtml(labels.license)}</a></li>
 </ul>
 <section id="notices">
 ${markdownToHtml(notices, 1)}
@@ -130,7 +143,7 @@ ${markdownToHtml(notices, 1)}
 ${fullTexts}
 </section>
 <section id="license">
-<h2>この拡張機能のライセンス（MIT License）</h2>
+<h2>${escapeHtml(labels.license)}</h2>
 ${markdownToHtml(license, 1)}
 </section>
 </main>
