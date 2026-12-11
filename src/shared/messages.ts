@@ -21,9 +21,11 @@ export type AnalysisScope = "all" | "main" | "selection";
 export type PanelToContent =
   /**
    * scope が selection のときは、いま選択している範囲を数える。選択がなければ、前回分析した範囲がまだあればそれを数える。
-   * main のときは本文を見つけて数える。見つからなければページ全体を数える
+   * main のときは本文を見つけて数える。見つからなければページ全体を数える。
+   * PDF のタブでは、範囲によらず PDF の中身を返す（spec 3.6）。pdfCachedUrl が今の URL と同じなら、読み直さずに pdfCached を返す
+   * （パネルが同じ PDF を持っている。自動の再分析で読み直さないため。spec 3.6・Q53）
    */
-  | { type: "analyze"; options: ExtractOptions; scope: AnalysisScope }
+  | { type: "analyze"; options: ExtractOptions; scope: AnalysisScope; pdfCachedUrl?: string }
   /**
    * 漢字分類のハイライトを置き換える。requests が空ならハイライトを消す。seq は応答にそのまま返す（古い応答を捨てるため）。
    * scrollTo を指定すると、その分類の最初の文字が画面に見えていなければ、そこへスクロールする
@@ -60,6 +62,12 @@ export interface SearchHitView {
 /** サイドパネルへ送るヒットの数の上限（ハイライトはすべてのヒットに付ける） */
 export const MAX_LISTED_HITS = 1000;
 
+/**
+ * 分析する PDF の大きさの上限（バイト。spec 3.6）。Content Script からパネルへは base64（4/3 倍）にして 1 つのメッセージで送る。
+ * 拡張機能のメッセージの上限（64MB）に収まり、読み込みと取り出しが待てる時間で終わる大きさ
+ */
+export const MAX_PDF_BYTES = 30 * 1024 * 1024;
+
 export interface PageInfo {
   url: string;
   title: string;
@@ -81,6 +89,21 @@ export interface AnalysisResult {
   textNodes: number;
   /** 抽出と集計にかかった時間（ms。本文を見つける時間を含む） */
   elapsedMs: number;
+  /** PDF を分析したとき（spec 3.6）。パネルが組み立てて付ける */
+  pdf?: PdfInfo;
+}
+
+/** 分析した PDF の情報（spec 3.6・18.1） */
+export interface PdfInfo {
+  pages: number;
+  bytes: number;
+  /** ヘッダー・フッター・ページ番号と見なした行の数と、それを数えたか */
+  headerFooterLines: number;
+  headerFooterIncluded: boolean;
+  /** 読み込み（Content Script）・パネルへ送る・テキストの取り出し（pdf.js）にかかった時間（ms） */
+  fetchMs: number;
+  transferMs: number;
+  extractMs: number;
 }
 
 /** Service Worker → サイドパネル（chrome.runtime.sendMessage） */
@@ -119,6 +142,14 @@ export type ContentToPanel =
   | { type: "pageChanged"; reason: PageChangeReason }
   /** 選択部分を分析しようとしたが、数えられない。none: 選択がない / empty: 選択した部分に数える文字がない */
   | { type: "noSelection"; reason: "none" | "empty" }
+  /** PDF の中身（spec 3.6）。data は base64。fetchMs は読み込みと base64 への変換の時間 */
+  | { type: "pdf"; url: string; bytes: number; data: string; fetchMs: number }
+  /** パソコンの中の PDF（file://）。Content Script からは読めないので、パネルが URL から読む */
+  | { type: "pdfLocal"; url: string }
+  /** PDF の URL がパネルの持っているものと同じ（読み直していない） */
+  | { type: "pdfCached"; url: string }
+  /** PDF を読み込めなかった。tooLarge: 大きさの上限を超えた / http: 状態コードが 200 番台でない / network: 読み込みに失敗した */
+  | { type: "pdfError"; reason: "tooLarge" | "http" | "network"; bytes?: number; status?: number; message?: string }
   /** 漢字分類のハイライトの結果。ranges はハイライトした Range の数。truncated は上限（MAX_RANGES）で打ち切ったか */
   | { type: "highlighted"; seq: number; ranges: number; truncated: boolean; elapsedMs: number }
   /** 単語の出現のハイライトの結果（highlightWord への応答）。total は出現の数 */

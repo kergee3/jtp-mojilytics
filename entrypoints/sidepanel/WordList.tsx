@@ -67,6 +67,8 @@ export interface PickState extends PickTarget {
   total: number;
   /** Range の数の上限で、ハイライトを打ち切った */
   truncated: boolean;
+  /** ページにハイライトしていない（PDF。spec 3.6）。件数だけを出し、前後への移動のボタンは出さない */
+  pageless?: boolean;
 }
 
 export interface PickHandlers {
@@ -105,17 +107,25 @@ export function PickBar({
     <div class="pick-bar" data-testid="pick-bar">
       <span role="status" data-testid="pick-status">
         {pickLabel(pick)}の出現
-        {pick.total === 0 ? "（見つかりません）" : `（${(pick.current + 1).toLocaleString("ja-JP")} / ${pick.total.toLocaleString("ja-JP")} 件）`}
+        {pick.total === 0
+          ? "（見つかりません）"
+          : pick.pageless
+            ? ` ${pick.total.toLocaleString("ja-JP")} 件`
+            : `（${(pick.current + 1).toLocaleString("ja-JP")} / ${pick.total.toLocaleString("ja-JP")} 件）`}
       </span>
       {/* ボタンは折り返すときもひとまとまりにする（◀ と ▶ が別の行に分かれないように） */}
       <span class="pick-buttons">
-        <button onClick={() => onMove(-1)} disabled={pick.total === 0} aria-label="前の出現" title="前の出現（←）" data-testid="pick-prev">
-          ◀
-        </button>
-        <button onClick={() => onMove(1)} disabled={pick.total === 0} aria-label="次の出現" title="次の出現（→）" data-testid="pick-next">
-          ▶
-        </button>
-        <button onClick={onClear} title="ハイライトを消します（Esc）" data-testid="pick-clear">
+        {!pick.pageless && (
+          <>
+            <button onClick={() => onMove(-1)} disabled={pick.total === 0} aria-label="前の出現" title="前の出現（←）" data-testid="pick-prev">
+              ◀
+            </button>
+            <button onClick={() => onMove(1)} disabled={pick.total === 0} aria-label="次の出現" title="次の出現（→）" data-testid="pick-next">
+              ▶
+            </button>
+          </>
+        )}
+        <button onClick={onClear} title={pick.pageless ? "選択を外します（Esc）" : "ハイライトを消します（Esc）"} data-testid="pick-clear">
           解除
         </button>
         {onCooccur && (

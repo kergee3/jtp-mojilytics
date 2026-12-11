@@ -8,6 +8,7 @@ import { Highlighter, type HighlightLayer } from "@/src/content/highlight";
 import { SearchSession } from "@/src/content/search-session";
 import { VariantPopup } from "@/src/content/variant-popup";
 import { currentSelectionRange, isUsableRange, watchSelection } from "@/src/content/selection";
+import { isPdfDocument, readPdf } from "@/src/content/pdf";
 import { analyzeText } from "@/src/core/stats";
 import { graphemes } from "@/src/core/segment";
 import { charTypeOf } from "@/src/core/char-type";
@@ -79,6 +80,8 @@ export default defineContentScript({
     let scopeRange: Range | null = null;
     let stopSelectionWatch: (() => void) | null = null;
     const variantPopup = new VariantPopup(searchSession, () => bodyFontFamily);
+    /** Chrome の PDF ビューアーで開いた PDF のタブ（spec 3.6） */
+    const pdfTab = isPdfDocument();
 
     chrome.runtime.onConnect.addListener((port) => {
       if (port.name !== PORT_NAME) return;
@@ -155,6 +158,14 @@ export default defineContentScript({
       };
 
       port.onMessage.addListener((msg: PanelToContent) => {
+        // PDF のタブ（spec 3.6）: 分析の要求に PDF の中身を返す。ページの中のハイライト・検索・変更の検知はしない
+        if (pdfTab) {
+          if (msg.type !== "analyze") return;
+          // # 以降（ページの位置）だけの違いは同じ PDF とみなす
+          if (msg.pdfCachedUrl !== undefined && msg.pdfCachedUrl.replace(/#.*$/, "") === urlKey()) send({ type: "pdfCached", url: location.href });
+          else void readPdf().then(send, sendError);
+          return;
+        }
         try {
           switch (msg.type) {
             case "analyze": {

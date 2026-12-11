@@ -1,6 +1,6 @@
 {
   "name": "mojilytics",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Chrome extension for Japanese character analysis and Adobe-Japan1 variant selection",
   "private": true,
   "type": "module",
@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@patdx/kuromoji": "^1.0.4",
+    "pdfjs-dist": "^6.5.438",
     "preact": "^11.2.0",
     "wink-eng-lite-web-model": "^1.8.1",
     "wink-nlp": "^2.4.0"

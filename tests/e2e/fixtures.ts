@@ -3,9 +3,10 @@
 // テスト用 HTML は tests/fixtures/ にある。単語・フレーズのタブのテスト用（wordlytics から移したもの）は tests/fixtures/word/ にあり、
 // "word/basic.html" のように指定する。openPanel は文字種のタブ、openWords は単語のタブを開いて結果を待つ。
 
-import { test as base, chromium, expect, type BrowserContext, type Page } from "@playwright/test";
+import { test as base, chromium, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import { readFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 
@@ -14,16 +15,127 @@ const EXTENSION_DIR = join(ROOT, ".output/chrome-mv3-e2e");
 const FIXTURES_DIR = join(ROOT, "tests/fixtures");
 
 /**
+ * PDF のフィクスチャー（spec 3.6）の作り方。tests/fixtures/pdf/<名前>.html を、Chromium の印刷（page.pdf()）で PDF にする。
+ * バイナリをコミットしないため。ここに書いた名前は、印刷の設定を変える
+ */
+const PDF_OPTIONS: Record<string, Parameters<Page["pdf"]>[0]> = {
+  // 上に題名、下にページ番号を付ける（ヘッダー・フッターの判定を確かめる）
+  "header-footer": {
+    displayHeaderFooter: true,
+    headerTemplate: '<div style="font-size:10px;width:100%;text-align:center;font-family:sans-serif">みなと町だより　特集号</div>',
+    footerTemplate: '<div style="font-size:10px;width:100%;text-align:center;font-family:sans-serif">- <span class="pageNumber"></span> -</div>',
+    margin: { top: "60px", bottom: "60px", left: "50px", right: "50px" },
+  },
+};
+
+/** PDF の大きさの上限（MAX_PDF_BYTES）を少し超える大きさ（31MB） */
+const TOO_LARGE_PDF_BYTES = 31 * 1024 * 1024;
+
+/**
+ * パスワード付きの PDF。暗号化の辞書の O・U を適当な値にすると、空のパスワードでは開けず、pdf.js はパスワードを求める
+ * （ページの中身はないので、暗号化する文字列もない）
+ */
+function passwordPdf(): Buffer {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
+    `<< /Filter /Standard /V 1 /R 2 /O <${"ab".repeat(32)}> /U <${"cd".repeat(32)}> /P -4 >>`,
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((o, i) => {
+    offsets.push(body.length);
+    body += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Encrypt 4 0 R /ID [<${"01".repeat(16)}> <${"01".repeat(16)}>] >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, "latin1");
+}
+
+/**
+ * 1 ページに英語の 1 行だけがあり、ほかは乱数のバイト列（圧縮できない、どこからも使わないストリーム）で大きさを増やした PDF。
+ * PDF の大きさの上限の近くでも、Content Script からパネルへ送れるか（メッセージの大きさ）を確かめる（性能の計測用）
+ */
+function paddedPdf(bytes: number): Buffer {
+  const text = "BT /F1 24 Tf 72 720 Td (Padded PDF for the size limit) Tj ET";
+  const objects: Buffer[] = [
+    Buffer.from("<< /Type /Catalog /Pages 2 0 R >>"),
+    Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+    Buffer.from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"),
+    Buffer.from(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`),
+    Buffer.from("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),
+  ];
+  const padding = randomBytes(Math.max(0, bytes - 1024));
+  objects.push(Buffer.concat([Buffer.from(`<< /Length ${padding.length} >>\nstream\n`), padding, Buffer.from("\nendstream")]));
+  const parts: Buffer[] = [Buffer.from("%PDF-1.4\n")];
+  let length = parts[0]!.length;
+  const offsets: number[] = [];
+  objects.forEach((o, i) => {
+    offsets.push(length);
+    const part = Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), o, Buffer.from("\nendobj\n")]);
+    parts.push(part);
+    length += part.length;
+  });
+  const xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+  parts.push(Buffer.from(`${xref}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`));
+  return Buffer.concat(parts);
+}
+
+/** PDF のフィクスチャーを作るブラウザー（拡張機能を読み込んだものとは別。最初に PDF を求められたときに起動する） */
+let pdfBrowser: Promise<Browser> | null = null;
+const pdfCache = new Map<string, Promise<Buffer>>();
+
+/**
+ * tests/fixtures/pdf/<name>.html を PDF にする（同じ名前は 1 回だけ作る）。
+ * large-<ページ数> は、large.html?pages=<ページ数> を印刷する（性能の計測用）
+ */
+function pdfFixture(origin: string, name: string): Promise<Buffer> {
+  let pdf = pdfCache.get(name);
+  if (!pdf) {
+    pdf = (async () => {
+      pdfBrowser ??= chromium.launch(process.env.E2E_CHROMIUM_PATH ? { executablePath: process.env.E2E_CHROMIUM_PATH } : { channel: "chromium" });
+      const page = await (await pdfBrowser).newPage();
+      const large = /^large-(\d+)$/.exec(name);
+      await page.goto(large ? `${origin}/pdf/large.html?pages=${large[1]}` : `${origin}/pdf/${name}.html`, { timeout: 120_000 });
+      await page.evaluate(() => document.fonts.ready);
+      const buffer = await page.pdf({ format: "A4", margin: { top: "50px", bottom: "50px", left: "50px", right: "50px" }, ...PDF_OPTIONS[name] });
+      await page.close();
+      return buffer;
+    })();
+    pdfCache.set(name, pdf);
+  }
+  return pdf;
+}
+
+/**
  * テスト用 HTML を返すサーバー。127.0.0.1 と localhost は別オリジンになるので、
  * HTML 内の {{CROSS_ORIGIN}} を http://localhost:<port> に置き換えてクロスオリジンの iframe を作る。
  * パスのクエリ文字列は無視する（?q=… を付けて URL の表示を確かめられる）。
+ * pdf/<名前>.pdf は PDF のフィクスチャー（上の pdfFixture。password・too-large・padded-<MB> は、ここで作る）。requests はパスごとの要求の数（PDF を読み直したかを確かめる）
  */
-async function startServer(): Promise<{ server: Server; origin: string }> {
+async function startServer(): Promise<{ server: Server; origin: string; requests: Map<string, number> }> {
+  const requests = new Map<string, number>();
   const server = createServer(async (req, res) => {
     try {
       const name = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname).replace(/^\/+/, "");
       if (name.includes("..")) throw new Error("bad path");
+      requests.set(name, (requests.get(name) ?? 0) + 1);
       const port = (server.address() as AddressInfo).port;
+      if (name.endsWith(".pdf")) {
+        const base = name.replace(/^pdf\//, "").replace(/\.pdf$/, "");
+        const pdf =
+          base === "password"
+            ? passwordPdf()
+            : base === "too-large"
+              ? Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(TOO_LARGE_PDF_BYTES, 0x20)])
+              : /^padded-\d+$/.test(base)
+                ? paddedPdf(Number(base.slice(7)) * 1024 * 1024)
+                : await pdfFixture(`http://127.0.0.1:${port}`, base);
+        res.writeHead(200, { "content-type": "application/pdf", "content-length": String(pdf.length) }).end(pdf);
+        return;
+      }
       const body = (await readFile(join(FIXTURES_DIR, name), "utf8")).replaceAll("{{CROSS_ORIGIN}}", `http://localhost:${port}`);
       const headers: Record<string, string> = {
         "content-type": name.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8",
@@ -38,7 +150,7 @@ async function startServer(): Promise<{ server: Server; origin: string }> {
     }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { server, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { server, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests };
 }
 
 export interface Panel {
@@ -53,6 +165,8 @@ type Fixtures = {
   context: BrowserContext;
   extensionId: string;
   origin: string;
+  /** テスト用サーバーへの、パスごとの要求の数（"pdf/basic.pdf" など） */
+  requests: Map<string, number>;
   /** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開く（文字種のタブの結果が出るまで待つ） */
   openPanel: (fixture: string) => Promise<{ target: Page; panel: Panel }>;
   /** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開いて、単語のタブの一覧が出るまで待つ */
@@ -61,7 +175,7 @@ type Fixtures = {
 };
 
 /** テスト用 HTML を開き、そのタブを対象にしたサイドパネルを開く（結果は待たない） */
-async function openTarget(context: BrowserContext, extensionId: string, url: string): Promise<{ target: Page; panel: Page }> {
+export async function openTarget(context: BrowserContext, extensionId: string, url: string): Promise<{ target: Page; panel: Page }> {
   const target = await context.newPage();
   await target.goto(url);
   const [sw] = context.serviceWorkers();
@@ -95,16 +209,20 @@ export async function countOf(panel: Page, key: string): Promise<number> {
   return (await row.count()) ? Number(await row.getAttribute("data-count")) : 0;
 }
 
-export const test = base.extend<Fixtures, { serverInfo: { origin: string } }>({
+export const test = base.extend<Fixtures, { serverInfo: { origin: string; requests: Map<string, number> } }>({
   serverInfo: [
     async ({}, use) => {
-      const { server, origin } = await startServer();
-      await use({ origin });
+      const { server, origin, requests } = await startServer();
+      await use({ origin, requests });
       server.close();
+      await (await pdfBrowser)?.close();
+      pdfBrowser = null;
+      pdfCache.clear();
     },
     { scope: "worker" },
   ],
   origin: async ({ serverInfo }, use) => use(serverInfo.origin),
+  requests: async ({ serverInfo }, use) => use(serverInfo.requests),
   context: async ({}, use) => {
     const context = await chromium.launchPersistentContext("", {
       headless: true,

@@ -2,11 +2,11 @@
 
 デベロッパー ダッシュボード（https://chrome.google.com/webstore/devconsole ）に入力する内容の下書き。画像はこのフォルダーにある（作り直し方は `docs/development.md` の G）。
 
-2.0.0 は、公開中のアイテム（`epcmppfebmjfkbknhhleepkcfelpglmf`）の更新として出す（新しいアイテムにはしない。development.md の「wordlytics の統合」）。
+2.0.0 は、公開中のアイテム（`epcmppfebmjfkbknhhleepkcfelpglmf`）の更新として出した（新しいアイテムにはしない。development.md の「wordlytics の統合」）。2.1.0 も同じアイテムの更新で、PDF の分析を加える（development.md の Phase 17）。
 
 ## パッケージ
 
-- `npm run zip` で `.output/mojilytics-<version>-chrome.zip` を作り、ダッシュボードの「パッケージ」にアップロードする（2.0.0 から約 17MB。ほとんどが単語の解析の辞書）
+- `npm run zip` で `.output/mojilytics-<version>-chrome.zip` を作り、ダッシュボードの「パッケージ」にアップロードする（2.0.0 から約 17MB。ほとんどが単語の解析の辞書。2.1.0 は pdf.js の分 0.9MB 増えて 17.59MB）
 - 版を上げるときは `package.json` の `version` を変える（manifest の `version` になる）
 
 ## ストアの掲載情報
@@ -14,7 +14,7 @@
 | 項目 | 内容 |
 |---|---|
 | 名前 | mojilytics - 文字・単語の分析（manifest の `name`。1.3.0 で「mojilytics」から「mojilytics - 文字種・漢字分類の分析」に、2.0.0 で今の名前に変更） |
-| 概要（132 文字まで） | ページの文字種・漢字分類と、日本語・英語の単語の出現頻度を分析します。異体字のコピー、フレーズ・共起語・ワードクラウドにも対応（manifest の `description`） |
+| 概要（132 文字まで） | ページや PDF の文字種・漢字分類と、日本語・英語の単語の出現頻度を分析します。異体字のコピー、フレーズ・共起語・ワードクラウドにも対応（manifest の `description`。2.1.0 で「ページや PDF の」にした） |
 | カテゴリ | 仕事効率化 › ツール |
 | 言語 | 日本語 |
 | アイコン | `public/icon/128.png`（パッケージに入っているもの） |
@@ -62,14 +62,23 @@ mojilytics は、Web ページの日本語テキストを、文字と単語の�
 ■ 分析する範囲（本文・選択部分）
 パネルの上の「すべて／本文／選択部分」で、分析する範囲を切り替えられます。既定の「本文」では、ページの中で文章が集まっている部分を自動で見つけ、メニューや目次、フッターを除いて数えます。「範囲を表示」を押すと、数えた部分に色を付けます。「選択部分」にすると、ページで選択した部分だけを数えます。文字の分類やハイライト、検索、単語の一覧も、選んだ範囲だけが対象になります。画面に出ない読み上げ専用の文字は数えません。
 
+■ PDF の分析
+Chrome で開いた PDF も、アイコンをクリックするだけで分析できます。文字種・漢字分類・単語・フレーズ・検索のタブが使えます。PDF の見た目の行で切れた文や語（「シス／テム」）はつなぎ直して数え、表のセルの中で折り返した行もつなぎます。多くのページの上下の端にあるヘッダー・フッター・ページ番号は、既定では数えません（設定で数えられます）。PDF では、ページの中のハイライトと出現への移動はできません。画像だけの PDF やパスワード付きの PDF は分析できません。大きさの上限は 30MB です。
+
 ■ プライバシー
-ページの内容は、ブラウザーの中で分析するだけで、外部に送ることも保存することもありません。単語の分割に使う辞書と解析のプログラムは拡張機能に含めています。保存するのは設定と、利用者が登録した用語辞書だけです（用語辞書はパソコンの中にだけ保存し、同期しません）。異体字の字形を表示するときだけ、Google Fonts から候補の漢字（数文字）のフォントを読み込みます。
+ページや PDF の内容は、ブラウザーの中で分析するだけで、外部に送ることも保存することもありません。PDF を分析するときは、表示している PDF を同じ URL から読み込み直し、拡張機能の中で文字を取り出します。単語の分割に使う辞書と解析のプログラム、PDF の読み取り（PDF.js）は拡張機能に含めています。保存するのは設定と、利用者が登録した用語辞書だけです（用語辞書はパソコンの中にだけ保存し、同期しません）。異体字の字形を表示するときだけ、Google Fonts から候補の漢字（数文字）のフォントを読み込みます。
 
 ■ 自動分析（任意）
 設定画面ですべてのサイトへのアクセスを許可すると、アイコンをクリックしなくても、タブの切り替えやページの読み込みのたびに分析します。許可はいつでも取り消せます。
 ```
 
-### 2.0.0 の変更点（「新機能」などに書く場合）
+### 2.1.0 の変更点（「新機能」などに書く場合）
+
+```
+2.1.0 で、PDF の分析を加えました。Chrome で開いた PDF でアイコンをクリックすると、文字種・漢字分類・単語・フレーズ・検索のタブで分析できます。見た目の行で切れた文や表のセルの中の語はつなぎ直して数え、ヘッダー・フッター・ページ番号は既定では数えません。PDF では、ページの中のハイライトと出現への移動はできません。
+```
+
+### 2.0.0 の変更点
 
 ```
 2.0.0 で、単語の出現頻度の分析を加えました。「単語」「フレーズ」のタブで、日本語と英語の単語を数えて一覧し、ページの中の出現をハイライトします。共起語、ワードクラウド、用語辞書、一覧のコピーと CSV 保存にも対応しています。単語の解析は「単語」か「フレーズ」のタブを開いたときに始まるので、文字の分析だけを使う場合の動作は今までと変わりません。
@@ -88,25 +97,25 @@ Analyze the text of a web page: count characters by type and kanji class and Jap
 
 ### 権限が必要な理由
 
-ダッシュボードには、manifest の `permissions` の 6 つの欄が表示される。任意のホストの権限（`optional_host_permissions`）の欄は、2026年11月の時点では表示されなかった（テスト手順の 5 で説明している）。2.0.0 で権限は変えていない（storage の理由に用語辞書を加えた）。
+ダッシュボードには、manifest の `permissions` の 6 つの欄が表示される。任意のホストの権限（`optional_host_permissions`）の欄は、2026年11月の時点では表示されなかった（テスト手順の 5 で説明している）。2.0.0 で権限は変えていない（storage の理由に用語辞書を加えた）。2.1.0 でも変えていない（activeTab の理由に PDF を加えた）。
 
 | 権限 | 理由 |
 |---|---|
 | sidePanel | 分析の結果と操作をサイドパネルに表示するため。 / To show the analysis results and controls in the side panel. |
-| activeTab | ツールバーのアイコンをクリックしたタブのテキストを読み取り、分析するため。利用者が操作したタブだけに一時的にアクセスする。 / To read and analyze the text of the tab where the user clicked the toolbar icon. Access is temporary and limited to that tab. |
+| activeTab | ツールバーのアイコンをクリックしたタブのテキストを読み取り、分析するため。PDF のタブでは、表示している PDF を読み込み直して分析する。利用者が操作したタブだけに一時的にアクセスする。 / To read and analyze the text of the tab where the user clicked the toolbar icon. On a PDF tab, to re-read the displayed PDF and analyze it. Access is temporary and limited to that tab. |
 | scripting | 分析の対象のタブに、テキストを読み取ってハイライトを付けるスクリプトを注入するため。 / To inject the script that reads the page text and draws highlights into the tab being analyzed. |
 | storage | 設定（文字の大きさ、ハイライトの色、検索のオプションなど）と、利用者が登録した用語辞書を保存するため。 / To save the user's settings (text size, highlight colors, search options) and the user's term dictionary. |
 | clipboardWrite | 選んだ異体字をクリップボードにコピーするため。 / To copy the kanji variant the user selected to the clipboard. |
 | offscreen | サイドパネルやページの中からクリップボードに書き込めないとき、オフスクリーン ドキュメントでコピーするため。 / To copy to the clipboard through an offscreen document when the side panel or page cannot write to it directly. |
-| ホストの権限（任意: `<all_urls>`） | 利用者が設定画面で許可したときだけ、アイコンをクリックしなくても、タブの切り替えやページの読み込みのたびに分析するため。既定では許可していない。 / Optional. Only when the user grants it in the settings, to analyze pages automatically on tab switches and page loads without clicking the icon. Not granted by default. |
+| ホストの権限（任意: `<all_urls>`） | 利用者が設定画面で許可したときだけ、アイコンをクリックしなくても、タブの切り替えやページの読み込みのたびに分析するため。2.1.0 から、その一部の `file:///*` を、パソコンの中の PDF を読めなかったときに、利用者がパネルのボタンで許可したときだけ使う。既定では許可していない。 / Optional. Only when the user grants it in the settings, to analyze pages automatically on tab switches and page loads without clicking the icon. Since 2.1.0, its subset `file:///*` is requested only when the user clicks a button in the panel to read a local PDF file opened in Chrome. Not granted by default. |
 
 ### リモートコード
 
 2026年11月のダッシュボード（プライバシーのタブ）には、この欄が表示されなかった。Manifest V3 の拡張機能はリモートのコードを実行できないためと思われる。欄が表示されたときは、次のように答える（「いいえ、リモートコードを使用していません」を選ぶ）。
 
 ```
-いいえ。実行するコードはすべてパッケージに含めている。単語の解析の辞書とモデルもパッケージに含めている。Google Fonts から読み込むのはフォント（CSS とフォントファイル）だけで、スクリプトは読み込まない。
-No. All executed code is included in the package, as are the dictionary and model for word analysis. Only fonts (CSS and font files) are loaded from Google Fonts; no scripts are loaded remotely.
+いいえ。実行するコードはすべてパッケージに含めている。単語の解析の辞書とモデル、PDF の読み取り（PDF.js とその Worker・CMap）もパッケージに含めている。Google Fonts から読み込むのはフォント（CSS とフォントファイル）だけで、スクリプトは読み込まない。
+No. All executed code is included in the package, as are the dictionary and model for word analysis and PDF.js (with its worker and CMaps) for reading PDFs. Only fonts (CSS and font files) are loaded from Google Fonts; no scripts are loaded remotely.
 ```
 
 ### データの使用
@@ -116,19 +125,20 @@ No. All executed code is included in the package, as are the dictionary and mode
   - 承認されている用途以外で、ユーザーデータを第三者に販売、転送しない
   - アイテムの単一用途と関係のない目的で、ユーザーデータを使用、転送しない
   - 信用力を判断する目的または融資目的で、ユーザーデータを使用、転送しない
-- プライバシー ポリシーの URL: https://github.com/kergee3/jtp-mojilytics/blob/main/PRIVACY.md（2.0.0 の内容は、`integrate-wordlytics` を main にマージすると、この URL に出る。審査に出す前にマージしない場合は、提出の時点では 1.3.0 の内容のまま）
+- プライバシー ポリシーの URL: https://github.com/kergee3/jtp-mojilytics/blob/main/PRIVACY.md（2.1.0 で PDF のことを書き加えた。main に push すると、この URL に出る）
 
 ## テスト手順
 
-「アクセス › テスト手順」に入れる、審査の担当者向けの手順（500 文字まで。この文面は改行を含めて 490 文字）。
+「アクセス › テスト手順」に入れる、審査の担当者向けの手順（500 文字まで。この文面は改行を含めて 499 文字。2.1.0 で PDF の手順を加え、ほかを短くした）。
 
 ```
 No login needed.
-1. Open https://ja.wikipedia.org/wiki/葛飾区 and click the toolbar icon. The side panel shows character type counts.
-2. 漢字分類 tab: check 常用外 to highlight those kanji.
-3. 単語 tab: a word cloud by frequency (loads in ~1 s). Click a word to highlight it; ◀ ▶ move. 一覧: table. フレーズ tab: phrases.
-4. 検索 tab: type 葛, select a hit, click a variant to copy it.
-5. Optional all-sites permission: 設定 > 自動分析 > grant. Used only to re-analyze on tab switch/page load. Not granted by default.
+1. Open https://ja.wikipedia.org/wiki/葛飾区 and click the toolbar icon. The panel shows character counts.
+2. 漢字分類 tab: check 常用外 to highlight kanji.
+3. 単語 tab: word cloud (~1 s). Click a word to highlight; ◀ ▶ move. フレーズ tab: phrases.
+4. 検索 tab: type 葛, click a variant to copy.
+5. Open https://www.scj.go.jp/ja/info/kohyo/pdf2/kohyo-26-k260730.pdf, click the icon: counts and words (no page highlights).
+6. Optional all-sites permission (設定 > 自動分析): auto re-analysis. Off by default.
 ```
 
 ## 配布

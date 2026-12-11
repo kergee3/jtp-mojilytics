@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>性能の計測用の PDF</title>
+<!-- ?pages=N（既定 100）のページ数の PDF にする。性能の計測用（tests/e2e/perf.spec.ts。印刷は tests/e2e/fixtures.ts の pdfFixture）。
+     1 ページに約 1,500 字。改ページで区切り、ページ数をちょうど N にする -->
+<style>
+  body { margin: 0; font-family: "Noto Sans CJK JP", "Yu Gothic", "Hiragino Sans", sans-serif; font-size: 14px; line-height: 1.6; }
+  section { break-after: page; }
+  section:last-child { break-after: auto; }
+  h2 { font-size: 18px; margin: 0 0 8px; }
+  p { margin: 0 0 8px; text-indent: 1em; }
+</style>
+</head>
+<body>
+<script>
+  const pages = Number(new URLSearchParams(location.search).get("pages") || 100);
+  const sentences = [
+    "学校の情報端末とネットワークを一体で更新し、教職員の校務の負担を減らす取り組みを進めています。",
+    "教育データの利活用にあたっては、個人情報の保護と透明性の確保が欠かせません。",
+    "地域の人々とのコミュニケーションを大切にし、行事の準備を協力して行いました。",
+    "The students used tablets to share their research with partner schools overseas.",
+    "令和八年度は、図書館の蔵書を三千冊増やし、閲覧室の開館時間を延長する予定です。",
+    "防災訓練では、避難経路の確認と、非常食の備蓄の点検を行いました。",
+    "AI を補助的な役割として、情報の整理・分析や問題発見に活用することが期待されています。",
+  ];
+  // 見出しは 7 種類を順に使う（同じ見出しが多くのページの同じ位置にあると、ヘッダーとみなされるため）
+  const topics = ["町の取り組み", "学校の様子", "図書館の便り", "防災の備え", "地域の行事", "情報の活用", "これからの計画"];
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < pages; i++) {
+    const section = document.createElement("section");
+    const h = document.createElement("h2");
+    h.textContent = `第${i + 1}節　${topics[i % topics.length]}`;
+    section.append(h);
+    for (let j = 0; j < 4; j++) {
+      const p = document.createElement("p");
+      let text = "";
+      for (let k = 0; text.length < 340; k++) text += sentences[(i * 4 + j + k) % sentences.length];
+      p.textContent = text;
+      section.append(p);
+    }
+    frag.append(section);
+  }
+  document.body.append(frag);
+</script>
+</body>
+</html>

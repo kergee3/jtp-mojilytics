@@ -11,6 +11,8 @@ export interface Settings {
   includeRuby: boolean;
   /** visibility:hidden のテキストを分析に含める */
   includeHidden: boolean;
+  /** PDF のヘッダー・フッター・ページ番号を分析に含める（spec 3.6・Q51。2.1.0 から） */
+  pdfHeaderFooter: boolean;
   /** サイドパネルの文字の大きさ（spec 18 章）。標準・一回り大きい・二回り大きい */
   panelSize: PanelSize;
 
@@ -57,6 +59,7 @@ export function panelZoom(size: PanelSize): number {
 export const DEFAULT_SETTINGS: Settings = {
   includeRuby: false,
   includeHidden: false,
+  pdfHeaderFooter: false,
   spaceInTotal: false,
   colors: { ...DEFAULT_HIGHLIGHT_COLORS },
   glyphStyle: "auto",

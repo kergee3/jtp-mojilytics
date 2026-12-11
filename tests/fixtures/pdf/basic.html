@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>PDF の基本</title>
+<!-- PDF の E2E テスト用（印刷して PDF にする。tests/e2e/fixtures.ts の pdfFixture）。
+     狭い段に 1 行 10 字で並べて、語が行をまたぐようにする -->
+<style>
+  body { margin: 0; font-family: "Noto Sans CJK JP", "Yu Gothic", "Hiragino Sans", sans-serif; font-size: 14px; line-height: 1.6; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .narrow { width: 10em; margin-bottom: 16px; }
+  table { border-collapse: collapse; }
+  td { border: 1px solid #999; padding: 4px; width: 5em; vertical-align: top; }
+</style>
+</head>
+<body>
+<h1>町の便り</h1>
+<div class="narrow">私は、日常のコミュニケーションを大切にしています。今日も町の人と話しました。</div>
+<table>
+  <tr><td>情報セキュリティ対策</td><td>毎月の点検を行う</td></tr>
+  <tr><td>防災訓練の実施</td><td>年に二回行う</td></tr>
+</table>
+</body>
+</html>

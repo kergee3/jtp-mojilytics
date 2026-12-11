@@ -13,6 +13,12 @@ mojilytics には、次のデータ・ソフトウェア・辞書を含めてい
 | Adobe CMap `UniJIS2004-UTF32-H` (Adobe-Japan1-7, [cmap-resources](https://github.com/adobe-type-tools/cmap-resources)) | fbc57bb | BSD-3-Clause, Copyright © Adobe |
 | 文部科学省「学年別漢字配当表」（平成10年告示）と「小学校学習指導要領（平成29年告示）解説 国語編」 | — | 告示（著作権法第13条） |
 
+PDF の文字の組み立て（`src/core/pdf-text.ts`。2.1.0 から）では、CJK 部首補助の文字を漢字に戻す表を、次の資料から作って埋め込んでいます。
+
+| 資料 | 版 | ライセンス |
+|------|----|-----------|
+| Unicode Character Database `EquivalentUnifiedIdeograph.txt`（U+2E80–U+2EFF の行） | Unicode 18.0.0 | Unicode License v3（下記） |
+
 ### Unicode License v3
 
 ```
@@ -66,6 +72,8 @@ authorization of the copyright holder.
 | [@patdx/kuromoji](https://github.com/patdx/kuromoji.js)（[kuromoji.js](https://github.com/takuyaa/kuromoji.js) のフォーク） | 日本語の形態素解析 | Apache License 2.0, Copyright 2014 Takuya Asano, Copyright 2010-2014 Atilika Inc. and contributors |
 | [winkNLP](https://winkjs.org/wink-nlp/)（wink-nlp） | 英語の単語分割・品詞・見出し語 | MIT License, Copyright (c) 2017-25 GRAYPE Systems Private Limited |
 | [wink-eng-lite-web-model](https://github.com/winkjs/wink-eng-lite-web-model) | winkNLP の英語モデル | MIT License, Copyright (c) 2017-20 GRAYPE Systems Private Limited |
+| [PDF.js](https://mozilla.github.io/pdf.js/)（pdfjs-dist） | PDF の文字の取り出し（2.1.0 から） | Apache License 2.0, Copyright 2024 Mozilla Foundation |
+| [Adobe CMap](https://github.com/adobe-type-tools/cmap-resources)（pdfjs-dist に含まれる日本語の CMap、`pdf/cmaps/*.bcmap`） | PDF の日本語の文字コードの変換 | BSD 3-Clause License, Copyright 1990-2009 Adobe Systems Incorporated |
 | [Preact](https://preactjs.com/) | サイドパネルの UI | MIT License, Copyright (c) 2015-present Jason Miller |
 | [WXT](https://wxt.dev/)（実行時の小さな補助コード） | 拡張機能の枠組み | MIT License, Copyright (c) Aaron Klinker |
 

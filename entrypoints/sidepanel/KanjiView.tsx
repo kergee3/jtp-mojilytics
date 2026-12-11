@@ -54,9 +54,11 @@ interface Props {
   onToggleClass: (id: HighlightClassId) => void;
   onGrade: (id: GradedClassId, grade: number) => void;
   onClearHighlight: () => void;
+  /** ページにハイライトできない（PDF。spec 3.6）。ハイライトの枠の代わりに説明を出す */
+  noPageHighlight?: boolean;
 }
 
-export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onGrade, onClearHighlight }: Props) {
+export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onGrade, onClearHighlight, noPageHighlight = false }: Props) {
   const groups = useMemo(() => groupKanji(stats.frequency.kanji), [stats]);
   const [open, setOpen] = useState<string | null>(null);
   const [gradesOpen, setGradesOpen] = useState(false);
@@ -121,7 +123,13 @@ export function KanjiView({ stats, grandTotal, highlight, onToggleClass, onGrade
         <span class="sub">（種類数 {fmt(k.unique)}・全体の {percent(k.total, grandTotal).toFixed(1)}%）</span>
       </p>
 
-      <HighlightControls highlight={highlight} onToggleClass={onToggleClass} onGrade={onGrade} onClear={onClearHighlight} />
+      {noPageHighlight ? (
+        <p class="note" data-testid="no-page-highlight">
+          PDF では、ページ上のハイライトは使えません。
+        </p>
+      ) : (
+        <HighlightControls highlight={highlight} onToggleClass={onToggleClass} onGrade={onGrade} onClear={onClearHighlight} />
+      )}
 
       <Section title="階層別">
       <div class="table-scroll">

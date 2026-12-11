@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe("loadSettings", () => {
-  it("1.3.0 で保存した設定は、値を変えずに読み、足した単語の項目は既定の値にする", async () => {
+  it("1.3.0 で保存した設定は、値を変えずに読み、足した単語の項目（2.0.0）と PDF の項目（2.1.0）は既定の値にする", async () => {
     // 1.3.0 の設定画面で、すべての項目を既定から変えて保存したもの
     const saved = {
       includeRuby: true,
@@ -44,6 +44,7 @@ describe("loadSettings", () => {
       autoCompounds: true,
       cloudPalette: DEFAULT_SETTINGS.cloudPalette,
       listView: "cloud",
+      pdfHeaderFooter: false,
     });
   });
 

@@ -25,7 +25,7 @@ const GLYPH_STYLE_OPTIONS: [Settings["glyphStyle"], string][] = [
   ["sans", "ゴシック（Noto Sans JP）"],
 ];
 
-type BoolKey = "includeRuby" | "includeHidden" | "spaceInTotal" | "includeFunction" | "includeNumbers" | "mergeSpellingVariants";
+type BoolKey = "includeRuby" | "includeHidden" | "pdfHeaderFooter" | "spaceInTotal" | "includeFunction" | "includeNumbers" | "mergeSpellingVariants";
 
 interface Props {
   settings: Settings;
@@ -98,7 +98,8 @@ export function SettingsView({ settings, analyzerStatus, onChange, onClose, term
         <h4>分析の対象</h4>
         {check("includeRuby", "ルビ（ふりがな）を含める")}
         {check("includeHidden", "非表示のテキストを含める", "visibility:hidden と、画面に出ない読み上げ専用の文字。display:none は常に除外")}
-        <p class="note">分析の対象を変えると、開いているタブを分析し直します。</p>
+        {check("pdfHeaderFooter", "PDF のヘッダー・フッター・ページ番号を含める", "多くのページの上下の端の同じ位置にある行")}
+        <p class="note">分析の対象を変えると、開いているタブを分析し直します（PDF は読み直さずに数え直します）。</p>
       </section>
 
       <section class="settings-group" data-testid="settings-chars">
@@ -220,6 +221,8 @@ function AboutData({ analyzerStatus }: { analyzerStatus: AnalyzerStatus }) {
         <dd>
           winkNLP {versions["wink-nlp"] ?? "—"}、英語モデル wink-eng-lite-web-model {versions["wink-eng-lite-web-model"] ?? "—"}
         </dd>
+        <dt>PDF の読み取り</dt>
+        <dd>PDF.js（pdfjs-dist {versions["pdfjs-dist"] ?? "—"}）</dd>
         {analyzerStatus.state === "ready" && (
           <>
             <dt>辞書の読み込み</dt>
@@ -227,7 +230,7 @@ function AboutData({ analyzerStatus }: { analyzerStatus: AnalyzerStatus }) {
           </>
         )}
       </dl>
-      <p class="note">単語の解析はすべてこのパソコンの中で行い、ページの内容を外部に送りません。</p>
+      <p class="note">単語の解析と PDF の読み取りはすべてこのパソコンの中で行い、ページの内容を外部に送りません。</p>
       <p>
         <button class="link" onClick={() => open("licenses.html#notices")} data-testid="open-notices">
           データ・ソフトウェア・辞書のライセンス表記

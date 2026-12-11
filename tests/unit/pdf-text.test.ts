@@ -1,0 +1,245 @@
+// PDF のテキストの組み立て（spec 3.6）。pdf.js の断片を、位置と文字だけの小さなデータで作って確かめる。
+// 座標は PDF と同じく y が上ほど大きい。日本語の字の幅は文字の大きさと同じ、英数字は半分とする。
+
+import { describe, expect, it } from "vitest";
+import { buildPdfText, fileNameOf, type PdfPageText, type PdfTextItem } from "@/src/core/pdf-text";
+
+const SIZE = 10;
+/** A4（595 × 842 pt）。本文は左右 50pt の余白で、幅 495pt（日本語 49 字分） */
+const VIEW: PdfPageText["view"] = [0, 0, 595, 842];
+const LEFT = 50;
+const RIGHT = 545;
+
+const widthOf = (s: string, size = SIZE) => [...s].reduce((w, c) => w + (/[\x20-\x7e]/.test(c) ? size / 2 : size), 0);
+
+/** 1 つの断片。既定では行の終わり（hasEOL） */
+function item(str: string, x: number, y: number, { size = SIZE, eol = true, vertical = false } = {}): PdfTextItem {
+  return { str, x, y, width: widthOf(str, size), height: size, hasEOL: eol, vertical };
+}
+
+/** 左端から、行送り 16pt で行を並べる */
+function lines(texts: string[], { x = LEFT, top = 780, pitch = 16, size = SIZE } = {}): PdfTextItem[] {
+  return texts.map((t, i) => item(t, x, top - i * pitch, { size }));
+}
+
+/** 右端まで詰まった日本語の行（49 字） */
+const FULL_JA = "あ".repeat(48) + "い";
+const page = (items: PdfTextItem[]): PdfPageText => ({ view: VIEW, items });
+const build = (pages: PdfPageText[], includeHeaderFooter = false) => buildPdfText(pages, { includeHeaderFooter });
+
+describe("buildPdfText: 行のつなぎ直し", () => {
+  it("右端まで詰まった日本語の行は、次の行と何も挟まずにつなぐ。短い行（段落の終わり）の後は改行", () => {
+    const items = lines([FULL_JA, "システムの導入を進める。", "　次の段落です。"]);
+    expect(build([page(items)]).text).toBe(`${FULL_JA}システムの導入を進める。\n　次の段落です。`);
+  });
+
+  it("行の途中で切れた語（シス／テム）がつながる", () => {
+    const first = "あ".repeat(47) + "シス";
+    expect(build([page(lines([first, "テムを使う。"]))]).text).toBe(`${first}テムを使う。`);
+  });
+
+  it("英語の行は空白を挟んでつなぐ。右端の余裕は単語 1 つ分まで", () => {
+    // 半角 99 字 = 495pt。右端から 20pt 足りない行も、単語が収まらなかった行としてつなぐ
+    const a = "The students in the partner school asked many questions about our festivals and our town in";
+    expect(widthOf(a)).toBeGreaterThan(RIGHT - LEFT - 60);
+    const items = lines([a, "English. They answered them with pictures and short videos."]);
+    items.push(item("x".repeat(99), LEFT, 700)); // この列の右端を 545pt にする
+    expect(build([page(items)]).text.split("\n")[0]).toBe(`${a} English. They answered them with pictures and short videos.`);
+  });
+
+  it("英単語の途中のハイフンで切れた行は、ハイフンを残して何も挟まずにつなぐ", () => {
+    const a = "x".repeat(90) + " infor-";
+    const items = lines([a, "mation is here."]);
+    expect(build([page(items)]).text).toBe(`${a}mation is here.`);
+  });
+
+  it("日本語と英数字の間は空白を挟む（「の」＋「AI」）", () => {
+    const a = "あ".repeat(48) + "の";
+    expect(build([page(lines([a, "AI 時代の教育。"]))]).text).toBe(`${a} AI 時代の教育。`);
+  });
+
+  it("見出し（短い行）・箇条書き・番号で始まる行・字の大きさの違う行はつながない", () => {
+    const items = [
+      item("1. はじめに", LEFT, 800, { size: 14 }),
+      ...lines([FULL_JA, "・一つ目の項目", FULL_JA, "（1）番号の付いた項目", FULL_JA, "② 丸数字の項目"], { top: 780 }),
+    ];
+    expect(build([page(items)]).text.split("\n")).toEqual([
+      "1. はじめに",
+      FULL_JA,
+      "・一つ目の項目",
+      FULL_JA,
+      "（1）番号の付いた項目",
+      FULL_JA,
+      "② 丸数字の項目",
+    ]);
+  });
+
+  it("記号を含む番号（（C-２）・３－１．・1.2.）で始まる行もつながない。数値（4.9%）は番号とみなさない", () => {
+    const items = lines([FULL_JA, "（C-２）次の項目", FULL_JA, "３－１．次の節", FULL_JA, "1.2. 次の節", FULL_JA, "4.9% の増加"]);
+    expect(build([page(items)]).text.split("\n")).toEqual([
+      FULL_JA,
+      "（C-２）次の項目",
+      FULL_JA,
+      "３－１．次の節",
+      FULL_JA,
+      "1.2. 次の節",
+      `${FULL_JA} 4.9% の増加`,
+    ]);
+  });
+
+  it("字下げした段落の 1 行目も、右端まで詰まっていれば次の行とつなぐ", () => {
+    const first = "あ".repeat(47) + "い";
+    const items = [item(first, LEFT + SIZE, 780), item(FULL_JA, LEFT, 764), item("終わり。", LEFT, 748)];
+    expect(build([page(items)]).text).toBe(`${first}${FULL_JA}終わり。`);
+  });
+
+  it("行送りより広く離れた行（表の次の行・段落の間）はつながない", () => {
+    const items = [...lines([FULL_JA, FULL_JA, FULL_JA]), item("離れた行", LEFT, 780 - 32 - 40)];
+    expect(build([page(items)]).text).toBe(`${FULL_JA.repeat(3)}\n離れた行`);
+  });
+
+  it("ページの間は改行で、ページをまたいではつながない。pageStarts は各ページの始まり", () => {
+    const result = build([page(lines([FULL_JA])), page(lines(["次のページ"]))]);
+    expect(result.text).toBe(`${FULL_JA}\n次のページ`);
+    expect(result.pageStarts).toEqual([0, FULL_JA.length + 1]);
+  });
+});
+
+describe("buildPdfText: 断片とかけら", () => {
+  it("同じ基準線で続く断片は 1 行にし、空白の断片は空白にする。行の両端の空白は除く", () => {
+    const items = [
+      item("Climate", LEFT, 780, { eol: false }),
+      item(" ", LEFT + 35, 780, { eol: false }),
+      item("change ", LEFT + 40, 780, { eol: true }),
+    ];
+    expect(build([page(items)]).text).toBe("Climate change");
+  });
+
+  it("英数字の断片の間が空いていれば空白を挟む。日本語どうしは挟まない", () => {
+    const items = [
+      item("AI", LEFT, 780, { eol: false }),
+      item("時代", LEFT + 13, 780, { eol: false }),
+      item("の", LEFT + 33, 780, { eol: false }),
+      item("教育", LEFT + 46, 780),
+    ];
+    expect(build([page(items)]).text).toBe("AI 時代の教育");
+  });
+
+  it("字間を空けた行で pdf.js が入れた、日本語の字の間の半角空白は除く。全角空白と英数字の間の空白は残す", () => {
+    const items = [item("教 育 デ ータ の 活用　1 0 年 ELSI の 観点", LEFT, 780)];
+    expect(build([page(items)]).text).toBe("教育データの活用　1 0 年 ELSI の観点");
+  });
+
+  it("部首の文字（Chrome の印刷などで漢字の代わりに書き出されたもの）は漢字に戻す。全角の英数字はそのまま", () => {
+    // 康熙部首（⽇ U+2F47・⼤ U+2F24）は NFKC で、CJK 部首補助（⻑ U+2ED1・⻝ U+2EDD）は表で戻す
+    const items = [item("\u2F47本の\u2F24学（ＡＩ）の延\u2ED1と\u2EDDの話", LEFT, 780)];
+    expect(build([page(items)]).text).toBe("日本の大学（ＡＩ）の延長と食の話");
+  });
+
+  it("約物を詰めて組んだ行（前の断片に字 1 つ分まで重なる断片）も 1 行にする", () => {
+    // 「保護」の右端（127）より、次の「、」が 5pt、その次の「「透明性」」が 9pt 左から始まる
+    const items = [item("保護」", 89, 334, { size: 12, eol: false }), item("、", 122, 334, { size: 12, eol: false }), item("「透明性」", 125, 334, { size: 12 })];
+    expect(build([page(items)]).text).toBe("保護」、「透明性」");
+  });
+
+  it("記号のフォントの印（私用領域の文字）で始まる行は、箇条書きとしてつながない", () => {
+    expect(build([page(lines([FULL_JA, " 次の項目"]))]).text).toBe(`${FULL_JA}\n 次の項目`);
+  });
+
+  it("同じ基準線でも大きく離れた断片（表のセル）は別の行にする", () => {
+    const items = [item("項目", LEFT, 780, { eol: false }), item("内容", LEFT + 200, 780)];
+    expect(build([page(items)]).text).toBe("項目\n内容");
+  });
+
+  it("表のセルの中で折り返した行もつなぐ（セルを行ごとに左から描く PDF でも、列ごとにつなぐ）", () => {
+    // 2 列の表。左の列は 100pt（10 字）、右の列は 200pt（20 字）。行の中の行送りは 14pt、表の行の間は 30pt
+    const c1 = 60;
+    const c2 = 200;
+    const items = [
+      item("教育デジタル基盤の整", c1, 700, { eol: false }),
+      item("学校の端末とネットワークを一体で更新し、", c2, 700),
+      item("備", c1, 686, { eol: false }),
+      item("運用の負担を減らす。", c2, 686),
+      item("人材", c1, 656, { eol: false }),
+      item("研修を行う。", c2, 656),
+    ];
+    // 列の右端（その列のいちばん長い行）まで詰まった行が、すぐ下の同じ列の行とつながる
+    expect(build([page(items)]).text.split("\n")).toEqual([
+      "教育デジタル基盤の整備",
+      "学校の端末とネットワークを一体で更新し、運用の負担を減らす。",
+      "人材",
+      "研修を行う。",
+    ]);
+  });
+
+  it("本文より少し右にある表のセル（セルの余白の分）は、本文と別の列として、セルの右端まで詰まった行をつなぐ", () => {
+    // 本文は左端 50pt・右端 545pt。表の左の列は、余白 4pt の分だけ右の 54pt から、幅 5 字（50pt）
+    const items = [
+      ...lines([FULL_JA, "終わり。"], { top: 780 }),
+      item("情報セキュ", LEFT + 4, 700),
+      item("リティ対策", LEFT + 4, 684),
+      item("防災訓練の", LEFT + 4, 654),
+      item("実施", LEFT + 4, 638),
+    ];
+    expect(build([page(items)]).text.split("\n")).toEqual([`${FULL_JA}終わり。`, "情報セキュリティ対策", "防災訓練の実施"]);
+  });
+
+  it("縦書きはつながず、pdf.js の行末の印で区切る", () => {
+    const items = [
+      item("縦書きの", 500, 800, { vertical: true, eol: false }),
+      item("一行目", 500, 760, { vertical: true }),
+      item("二行目", 485, 800, { vertical: true }),
+    ];
+    expect(build([page(items)]).text).toBe("縦書きの一行目\n二行目");
+  });
+});
+
+describe("buildPdfText: ヘッダー・フッター・ページ番号", () => {
+  /** 本文の 1 行目（ページごとに違う。数字だけが違う行は、ページ番号と同じく同じ行とみなすので使わない） */
+  const BODY = ["春の行事です。", "夏の行事です。", "秋の行事です。", "冬の行事です。"];
+  /** 上に題名、下にページ番号（- n -）、本文 1 行のページ */
+  const withHeaderFooter = (n: number) => page([item("令和8年度　報告書", LEFT, 815), item(BODY[n - 1]!, LEFT, 780), item(`- ${n} -`, 290, 30)]);
+
+  it("多くのページの上下の端の同じ位置にある行は、既定では数えない。ページ番号は数字だけ違ってもよい", () => {
+    const pages = [1, 2, 3, 4].map((n) => withHeaderFooter(n));
+    const result = build(pages);
+    expect(result.text).toBe(BODY.join("\n"));
+    expect(result.headerFooterLines).toBe(8);
+  });
+
+  it("含める設定では、元の位置に残す（つなぎ直さない）", () => {
+    const pages = [1, 2, 3].map((n) => withHeaderFooter(n));
+    expect(build(pages, true).text.split("\n").slice(0, 3)).toEqual(["令和8年度　報告書", "春の行事です。", "- 1 -"]);
+  });
+
+  it("2 ページ以下の PDF では見分けない", () => {
+    const result = build([withHeaderFooter(1), withHeaderFooter(2)]);
+    expect(result.headerFooterLines).toBe(0);
+    expect(result.text).toContain("令和8年度　報告書");
+  });
+
+  it("一部のページだけ（40% 未満）にある行と、端から 3 つ目より内側の行は、ヘッダー・フッターにしない", () => {
+    const pages = [1, 2, 3, 4, 5, 6].map((n) =>
+      page([
+        item(n === 2 ? "目次" : "報告書", LEFT, 815), // 「目次」は 2 ページ目だけ
+        item("第1部", LEFT, 800), // 端から 2 つ目の行
+        item("同じ本文の行", LEFT, 785), // 端から 3 つ目の行（同じ文字・同じ位置でも本文）
+        item(`${n}`, 290, 30),
+      ]),
+    );
+    const result = build(pages);
+    const lines = result.text.split("\n");
+    expect(lines.filter((l) => l === "目次")).toHaveLength(1);
+    expect(lines.filter((l) => l === "同じ本文の行")).toHaveLength(6);
+    expect(lines.some((l) => /^(?:\d|報告書|第1部)$/.test(l))).toBe(false);
+    expect(result.headerFooterLines).toBe(5 + 6 + 6);
+  });
+});
+
+describe("fileNameOf", () => {
+  it("URL のファイル名（エンコードを戻す）", () => {
+    expect(fileNameOf("https://example.com/a/teigen2026_261027.pdf?x=1")).toBe("teigen2026_261027.pdf");
+    expect(fileNameOf("https://example.com/%E8%B3%87%E6%96%99.pdf")).toBe("資料.pdf");
+    expect(fileNameOf("not a url")).toBe("");
+  });
+});

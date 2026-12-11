@@ -8,7 +8,10 @@
 // 出現は 1 つだけで、検索と単語の行のどちらかを付けると、もう一方を消す。出現の要求には 1 つの続き番号を付ける（spec 19.1）。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { MAX_PDF_BYTES } from "@/src/shared/messages";
 import type { AnalysisResult, AnalysisScope, BackgroundToPanel, ContentToPanel, PageChangeReason, PanelToContent, WorkerToPanel } from "@/src/shared/messages";
+import { analyzeText } from "@/src/core/stats";
+import { buildPdfText, fileNameOf, type PdfPageText } from "@/src/core/pdf-text";
 import { GLYPH_FONT_FAMILY } from "@/src/core/font-style";
 import { HIGHLIGHT_CLASS_IDS, type GradedClassId, type HighlightClassId } from "@/src/core/highlight-classes";
 import { DEFAULT_SEARCH_OPTIONS, EXACT_SEARCH_OPTIONS, type SearchOptions } from "@/src/core/search";
@@ -34,9 +37,43 @@ import { SearchView, type SearchResult } from "./SearchView";
 import { WordList, type PickState, type PickTarget } from "./WordList";
 import { CooccurList } from "./CooccurList";
 import { TermEditor } from "./TermEditor";
+import { decodeBase64, PdfReadError, readPdfText } from "./pdf-reader";
+import { fetchPdf, type PdfFetchError } from "@/src/shared/pdf-fetch";
+import { PdfSearch } from "./pdf-search";
+
+/** 取り出した PDF の断片（spec 3.6）。同じ URL の PDF を自動で分析し直すとき・設定を変えたときに、読み直さずに組み立て直す */
+interface PdfDocument {
+  url: string;
+  title: string;
+  pages: PdfPageText[];
+  bytes: number;
+  fetchMs: number;
+  transferMs: number;
+  extractMs: number;
+}
+
+/** PDF を分析できなかったときの説明（spec 3.6） */
+const PDF_MESSAGES = {
+  password: "パスワード付きの PDF は分析できません。",
+  invalid: "PDF を読み込めませんでした（ファイルが壊れているか、PDF ではありません）。",
+  noText: "この PDF には文字のデータがありません（画像だけの PDF など）。",
+};
+
+/** PDF を読めなかったときの表示（spec 3.6） */
+function pdfErrorMessage(e: PdfFetchError): string {
+  if (e.reason === "tooLarge") return `PDF が大きすぎるため分析できません（${mb(e.bytes ?? 0)} MB。上限は ${mb(MAX_PDF_BYTES)} MB）。`;
+  if (e.reason === "http") return `PDF を読み込めませんでした（HTTP ${e.status}）。`;
+  return "PDF を読み込めませんでした。";
+}
+
+const mb = (bytes: number) => (Math.round((bytes / 1024 / 1024) * 10) / 10).toLocaleString("ja-JP");
+
+/** PDF では使えない範囲（本文・選択部分）の切り替えのツールチップ（spec 3.6） */
+const PDF_SCOPE_TITLE = "PDF には本文を見分ける手がかりがなく、PDF の表示の中で選んだ範囲も読めないため、PDF ではすべての文字を数えます";
 
 type State =
-  | { status: "analyzing" }
+  /** pdf は PDF からテキストを取り出している進み具合（取り出し終えたページの数。spec 3.6） */
+  | { status: "analyzing"; pdf?: { done: number; total: number } }
   /** version は分析結果を受け取るたびに増える（ハイライトと検索を付け直すきっかけにする） */
   /**
    * changed: 分析した後にページが変わった（content: 内容が変わった / url: 同じタブの中で別の画面に移った /
@@ -47,7 +84,7 @@ type State =
    * 分析していない（権限がない・ページが遷移した・選択がない）。message で理由を、detail で元のエラーを示す。
    * noSelection は選択部分を分析しようとして選択がなかった（「すべてを分析」ボタンを出す）
    */
-  | { status: "idle"; message: string; noPermission?: boolean; noSelection?: boolean; detail?: string }
+  | { status: "idle"; message: string; noPermission?: boolean; noSelection?: boolean; fileAccess?: boolean; detail?: string }
   | { status: "error"; message: string; detail?: string };
 
 /** 単語の解析（解析 Worker）の状態。off は Worker をまだ起動していない */
@@ -77,6 +114,11 @@ const isListTab = (tab: Tab): tab is ListMode => tab === "words" || tab === "phr
 
 /** 任意の権限（spec 2.1）。許可すると、アイコンをクリックしなくてもタブの切り替え時に分析できる */
 const ALL_SITES = { origins: ["<all_urls>"] };
+/**
+ * パソコンの中のファイル（file://）を読む任意の権限（manifest の optional_host_permissions の <all_urls> に含まれる）。
+ * file:// の PDF はパネルが読む（spec 3.6）が、アイコンのクリックの activeTab で読めないときに頼む
+ */
+const FILE_ACCESS = { origins: ["file:///*"] };
 
 /** 分析する範囲の切り替え（spec 3.4・3.5、18 章） */
 const SCOPES: [AnalysisScope, string][] = [
@@ -98,6 +140,9 @@ const CHANGE_PRIORITY: Record<PageChangeReason, number> = { content: 0, selectio
 
 /** 検索語の入力が止まってから検索するまでの時間（ms） */
 const SEARCH_DEBOUNCE_MS = 300;
+
+/** 同じ文書の URL か（# 以降を除いて比べる。Content Script の判定と同じ） */
+const sameDocument = (a: string, b: string) => a.replace(/#.*$/, "") === b.replace(/#.*$/, "");
 
 /** %E3%83… のようにエンコードされた URL を読める形にする */
 function displayUrl(url: string): string {
@@ -202,6 +247,12 @@ export function App() {
   /** パネルが分析を頼んだ時刻（performance.now()）と、頼んでから結果が届くまでの時間（ms。性能の計測用。自動で数え直した結果では null） */
   const requestedAt = useRef<number | null>(null);
   const roundtripMs = useRef<number | null>(null);
+  /** 最後に取り出した PDF（spec 3.6）。タブを切り替えても持っておき、同じ URL の PDF に戻ったときに読み直さない */
+  const pdfDoc = useRef<PdfDocument | null>(null);
+  /** 表示している結果が PDF のときの検索（ページにハイライトできないので、パネルで検索する） */
+  const pdfSearch = useRef<PdfSearch | null>(null);
+  /** 表示している結果が PDF か。ページへのハイライト・移動の要求を送らない */
+  const pdfMode = useRef(false);
 
   /** 抽出したテキストを解析 Worker に渡す */
   const tokenize = useCallback((res: AnalysisResult) => {
@@ -222,13 +273,99 @@ export function App() {
     [],
   );
 
-  const analyze = useCallback(async () => {
+  /**
+   * 取り出した PDF の断片からテキストを組み立てて数え、結果を表示する（spec 3.6）。
+   * PDF を読んだとき・同じ PDF を読み直さずに分析し直すとき・ヘッダーとフッターの設定を変えたときに呼ぶ
+   */
+  const showPdf = useCallback(
+    (gen: number) => {
+      const doc = pdfDoc.current;
+      const current = settingsRef.current;
+      if (!doc || !current || gen !== generation.current) return;
+      const t0 = performance.now();
+      const built = buildPdfText(doc.pages, { includeHeaderFooter: current.pdfHeaderFooter });
+      // 行とページの間の改行は、Web ページのブロックの境界と同じく文字として数えない（spec 3.3・3.6）
+      const counted = built.text.replaceAll("\n", "");
+      if (!/\S/.test(counted)) {
+        pdfMode.current = false;
+        pdfSearch.current = null;
+        setState({ status: "idle", message: PDF_MESSAGES.noText });
+        return;
+      }
+      const result: AnalysisResult = {
+        extractionId: 0,
+        page: { url: doc.url, title: doc.title || fileNameOf(doc.url), bodyFontFamily: "" },
+        scope: "all",
+        mainNotFound: false,
+        stats: analyzeText(counted),
+        text: built.text,
+        textNodes: 0,
+        elapsedMs: Math.round(performance.now() - t0),
+        pdf: {
+          pages: doc.pages.length,
+          bytes: doc.bytes,
+          headerFooterLines: built.headerFooterLines,
+          headerFooterIncluded: current.pdfHeaderFooter,
+          fetchMs: doc.fetchMs,
+          transferMs: doc.transferMs,
+          extractMs: doc.extractMs,
+        },
+      };
+      pdfMode.current = true;
+      pdfSearch.current = new PdfSearch(built.text);
+      setMainShown(false);
+      setState({ status: "ready", result, changed: false, version: ++analysisCount.current });
+      lastResult.current = result;
+      if (analyzer.started) tokenize(result);
+    },
+    [tokenize],
+  );
+
+  /**
+   * PDF を pdf.js で読み、テキストの断片を取り出してから表示する（spec 3.6）。data は、Content Script から届いた base64 か、
+   * パネルが読んだ file:// の PDF の中身
+   */
+  const loadPdf = useCallback(
+    async (gen: number, msg: { url: string; bytes: number; fetchMs: number; data: string | ArrayBuffer }, transferMs: number) => {
+      const update = (s: State) => {
+        if (gen === generation.current) setState(s);
+      };
+      update({ status: "analyzing", pdf: { done: 0, total: 0 } });
+      const t0 = performance.now();
+      try {
+        const text = await readPdfText(
+          typeof msg.data === "string" ? await decodeBase64(msg.data) : msg.data,
+          (done, total) => update({ status: "analyzing", pdf: { done, total } }),
+          () => gen !== generation.current,
+        );
+        if (!text || gen !== generation.current) return;
+        const { url, bytes, fetchMs } = msg;
+        pdfDoc.current = { url, title: text.title, pages: text.pages, bytes, fetchMs, transferMs, extractMs: Math.round(performance.now() - t0) };
+        showPdf(gen);
+      } catch (e) {
+        if (gen !== generation.current) return;
+        pdfMode.current = false;
+        const detail = e instanceof Error ? e.message : String(e);
+        if (e instanceof PdfReadError) update({ status: "idle", message: PDF_MESSAGES[e.kind], detail });
+        else update({ status: "error", message: "PDF からテキストを取り出せませんでした。", detail });
+      }
+    },
+    [showPdf],
+  );
+
+  /**
+   * 開いているタブを分析する。reread が偽のとき、タブが前回と同じ URL の PDF なら、読み直さずに持っている断片から数える
+   * （タブの切り替え・読み込み完了・設定の変更などの自動の再分析。spec 3.6・Q53）。「再分析」ボタンは読み直す
+   */
+  const analyze = useCallback(async (reread = false) => {
     const current = settingsRef.current;
     if (!current) return;
     const gen = ++generation.current;
     const update = (s: State | ((prev: State) => State)) => {
       if (gen === generation.current) setState(s);
     };
+    pdfMode.current = false;
+    pdfSearch.current = null;
     connection.current?.close(); // Content Script はハイライトを消す
     connection.current = null;
     setState({ status: "analyzing" });
@@ -269,6 +406,34 @@ export function App() {
           else if (msg.type === "noSelection") {
             ++analyzeSeq.current;
             setState({ status: "idle", message: NO_SELECTION_MESSAGES[msg.reason], noSelection: true });
+          } else if (msg.type === "pdf") {
+            const total = requestedAt.current === null ? 0 : performance.now() - requestedAt.current;
+            roundtripMs.current = requestedAt.current === null ? null : Math.round(total);
+            requestedAt.current = null;
+            void loadPdf(gen, msg, Math.max(0, Math.round(total - msg.fetchMs)));
+          } else if (msg.type === "pdfLocal") {
+            // パソコンの中の PDF は Content Script から読めないので、パネルが読む（src/shared/pdf-fetch.ts）
+            roundtripMs.current = null;
+            requestedAt.current = null;
+            setState({ status: "analyzing", pdf: { done: 0, total: 0 } });
+            void fetchPdf(msg.url).then((fetched) => {
+              if (gen !== generation.current) return;
+              if ("buffer" in fetched) void loadPdf(gen, { url: msg.url, bytes: fetched.buffer.byteLength, fetchMs: fetched.fetchMs, data: fetched.buffer }, 0);
+              else
+                void chrome.permissions.contains(FILE_ACCESS).then((granted) => {
+                  if (gen !== generation.current) return;
+                  // 読み取りの権限がなくて読めなかったときは、許可のボタンを出す
+                  if (!granted && fetched.reason === "network")
+                    setState({ status: "idle", message: "パソコンの中の PDF を読むには、ファイルの読み取りの許可が必要です。", fileAccess: true, detail: fetched.message });
+                  else setState({ status: "error", message: pdfErrorMessage(fetched), detail: fetched.message });
+                });
+            });
+          } else if (msg.type === "pdfCached") {
+            // Content Script は同じ URL だと判断した。パネルが持っていなければ（届く前に別の PDF を読んだなど）読み直す
+            if (pdfDoc.current && sameDocument(pdfDoc.current.url, msg.url)) showPdf(gen);
+            else connection.current?.send({ type: "analyze", options: { includeRuby: current.includeRuby, includeHidden: current.includeHidden }, scope: "all" });
+          } else if (msg.type === "pdfError") {
+            setState({ status: "error", message: pdfErrorMessage(msg), detail: msg.message });
           } else if (msg.type === "highlighted") {
             if (msg.seq === highlightSeq.current) setHighlightResult({ ranges: msg.ranges, truncated: msg.truncated, elapsedMs: msg.elapsedMs });
           } else if (msg.type === "searchResult") {
@@ -287,14 +452,19 @@ export function App() {
       }
       connection.current = conn;
       requestedAt.current = performance.now();
-      conn.send({ type: "analyze", options: { includeRuby: current.includeRuby, includeHidden: current.includeHidden }, scope: scopeRef.current });
+      conn.send({
+        type: "analyze",
+        options: { includeRuby: current.includeRuby, includeHidden: current.includeHidden },
+        scope: scopeRef.current,
+        ...(!reread && pdfDoc.current ? { pdfCachedUrl: pdfDoc.current.url } : {}),
+      });
     } catch (e) {
       const kind = e instanceof InjectError ? e.kind : "unknown";
       const detail = e instanceof Error ? e.message : String(e);
       if (kind === "noPermission") update({ status: "idle", message: INJECT_FAILURE_MESSAGES.noPermission, noPermission: true, detail });
       else update({ status: "error", message: INJECT_FAILURE_MESSAGES[kind], detail });
     }
-  }, [tokenize]);
+  }, [tokenize, loadPdf, showPdf]);
 
   // 設定と最後に表示していたタブを読み込んでから最初の分析をする。単語かフレーズのタブから始めるときは、
   // 分析の前に解析 Worker を起動しておく（分析の結果が届いたら、そのまま単語に分ける）
@@ -357,7 +527,7 @@ export function App() {
   // 分析が終わったとき・選んだ分類や色が変わったときに、ハイライトを付け直す
   const version = state.status === "ready" ? state.version : null;
   useEffect(() => {
-    if (version === null || !settings || !connection.current) return;
+    if (version === null || !settings || !connection.current || pdfMode.current) return; // PDF はページにハイライトできない（spec 3.6）
     setHighlightResult(null); // 結果が届くまで、前の結果を表示しない
     const scrollTo = highlightScrollTo.current;
     highlightScrollTo.current = undefined;
@@ -377,6 +547,14 @@ export function App() {
     const delay = searchNow.current ? 0 : SEARCH_DEBOUNCE_MS;
     searchNow.current = false;
     const timer = setTimeout(() => {
+      // PDF はパネルで検索し、件数と前後の文脈だけを出す（spec 3.6）。ページにハイライトしないので、単語の行の印は消さない
+      const local = pdfSearch.current;
+      if (local) {
+        const result = local.run(searchQuery, exactSearch ? EXACT_SEARCH_OPTIONS : { ...searchOptions, jpVariants }, ++occurrenceSeq.current);
+        setSearchResult(result.query ? result : null);
+        setCurrentHit(result.total > 0 ? 0 : -1);
+        return;
+      }
       // 検索語が空でも、検索の出現を消すために送る。単語の出現を付けているときは送らない（単語の出現が消えるため）
       if (!searchQuery && occurrenceOwner.current !== "search") return;
       const options = exactSearch ? EXACT_SEARCH_OPTIONS : { ...searchOptions, jpVariants };
@@ -392,7 +570,7 @@ export function App() {
   const focusHit = (index: number) => {
     if (!searchResult) return;
     setCurrentHit(index);
-    connection.current?.send({ type: "focusOccurrence", index, seq: searchResult.seq });
+    if (!pdfMode.current) connection.current?.send({ type: "focusOccurrence", index, seq: searchResult.seq });
   };
 
   /**
@@ -453,6 +631,8 @@ export function App() {
     void saveSettings(next);
     // 分析の対象（ルビ・非表示）を変えたら読み取り直す。数える単語（機能語・数字）は集計だけやり直す
     if (prev && (prev.includeRuby !== next.includeRuby || prev.includeHidden !== next.includeHidden)) void analyze();
+    // PDF のヘッダー・フッターの設定は、表示中の PDF を読み直さずに組み立て直す（spec 3.6）
+    else if (prev && prev.pdfHeaderFooter !== next.pdfHeaderFooter && pdfMode.current) showPdf(generation.current);
   };
 
   // 分類や学年を変えたら、前の結果をすぐ消す（ハイライトを付け直す effect は描画の後に動くので、
@@ -482,7 +662,7 @@ export function App() {
     setSearchOptions(DEFAULT_SEARCH_OPTIONS);
     searchNow.current = true; // 前の検索のハイライトを、分析が終わったらすぐ消す
     setResetCount((n) => n + 1);
-    void analyze();
+    void analyze(true); // PDF も読み直す（spec 3.6・Q53）
   };
 
   /** 「範囲を表示」: 本文として数えた文字に色を付ける・消す */
@@ -500,6 +680,10 @@ export function App() {
 
   const requestAllSites = async () => {
     if (await chrome.permissions.request(ALL_SITES)) void analyze();
+  };
+
+  const requestFileAccess = async () => {
+    if (await chrome.permissions.request(FILE_ACCESS)) void analyze(true);
   };
 
   // --- 単語・フレーズの集計（wordlytics から） ---
@@ -556,6 +740,11 @@ export function App() {
       clearPick();
       return;
     }
+    // PDF はページにハイライトできないので、行を選んで件数を出すだけにする（共起語・用語に登録は使える。spec 3.6）
+    if (pdfMode.current) {
+      setPick({ ...target, current: 0, total, truncated: false, pageless: true });
+      return;
+    }
     const seq = ++occurrenceSeq.current;
     pickSeq.current = seq;
     occurrenceOwner.current = "word";
@@ -579,7 +768,7 @@ export function App() {
   /** 前後の出現へ移る（delta = -1 / 1。端まで行ったら反対の端に戻る） */
   const movePick = (delta: number) => {
     const p = pickRef.current;
-    if (!p || p.total === 0) return;
+    if (!p || p.total === 0 || p.pageless) return;
     const current = (p.current + delta + p.total) % p.total;
     setPick({ ...p, current });
     connection.current?.send({ type: "focusOccurrence", index: current, seq: pickSeq.current });
@@ -910,12 +1099,24 @@ export function App() {
           {state.status === "ready" ? "再分析" : "このタブを分析"}
         </button>
         <div class="scope-switch" role="radiogroup" aria-label="分析する範囲">
-          {SCOPES.map(([value, label]) => (
-            <label key={value}>
-              <input type="radio" name="scope" checked={scope === value} onChange={() => changeScope(value)} data-testid={`scope-${value}`} />
-              <span data-label={label}>{label}</span>
-            </label>
-          ))}
+          {/* PDF では「すべて」だけを数える。選んでいた範囲は変えずに持っておき、次の Web ページでは元の範囲で分析する（spec 3.6） */}
+          {SCOPES.map(([value, label]) => {
+            const pdfOnlyAll = !!result?.pdf && value !== "all";
+            return (
+              <label key={value} title={pdfOnlyAll ? PDF_SCOPE_TITLE : undefined} class={pdfOnlyAll ? "disabled" : undefined}>
+                <input
+                  type="radio"
+                  name="scope"
+                  checked={result?.pdf ? value === "all" : scope === value}
+                  disabled={pdfOnlyAll}
+                  aria-description={pdfOnlyAll ? PDF_SCOPE_TITLE : undefined}
+                  onChange={() => changeScope(value)}
+                  data-testid={`scope-${value}`}
+                />
+                <span data-label={label}>{label}</span>
+              </label>
+            );
+          })}
         </div>
         <button class="open-settings" onClick={() => openSettings(true)} data-testid="open-settings">
           設定
@@ -923,8 +1124,10 @@ export function App() {
       </header>
 
       {state.status === "analyzing" && (
-        <p class="status" role="status">
-          分析中…
+        <p class="status" role="status" data-testid="analyzing">
+          {state.pdf
+            ? `PDF から文字を取り出しています…${state.pdf.total > 0 ? ` ${fmt(state.pdf.done)} / ${fmt(state.pdf.total)} ページ` : ""}`
+            : "分析中…"}
         </p>
       )}
       {state.status === "idle" && (
@@ -936,6 +1139,17 @@ export function App() {
                 アイコンをクリックしなくても、タブを切り替えたときに自動で分析させたい場合は、すべてのサイトへのアクセスを許可してください（任意）。
               </p>
               <button onClick={requestAllSites}>すべてのサイトで自動分析を許可</button>
+            </>
+          )}
+          {state.fileAccess && (
+            <>
+              <p class="note">
+                許可すると、Chrome で開いたパソコンの中の PDF を、この拡張機能が読めるようになります。読むのは、アイコンをクリックしたタブの PDF
+                だけで、内容を外部に送ることはありません。
+              </p>
+              <button onClick={requestFileAccess} data-testid="request-file-access">
+                パソコンの中の PDF の読み取りを許可
+              </button>
             </>
           )}
           {state.noSelection && (
@@ -979,11 +1193,18 @@ export function App() {
                 data-roundtrip-ms は、分析を頼んでから結果（抽出したテキストを含む）が届くまで） */}
             <p
               class="summary page-summary"
-              title={`テキストノード ${result.textNodes.toLocaleString("ja-JP")}・${result.elapsedMs.toLocaleString("ja-JP")} ms`}
+              title={
+                result.pdf
+                  ? `PDF ${mb(result.pdf.bytes)} MB・読み込み ${fmt(result.pdf.fetchMs)} ms・受け渡し ${fmt(result.pdf.transferMs)} ms・取り出し ${fmt(result.pdf.extractMs)} ms・集計 ${fmt(result.elapsedMs)} ms`
+                  : `テキストノード ${result.textNodes.toLocaleString("ja-JP")}・${result.elapsedMs.toLocaleString("ja-JP")} ms`
+              }
               data-testid="timing"
               data-text-nodes={result.textNodes}
               data-elapsed-ms={result.elapsedMs}
               data-roundtrip-ms={roundtripMs.current ?? undefined}
+              data-pdf-fetch-ms={result.pdf?.fetchMs}
+              data-pdf-transfer-ms={result.pdf?.transferMs}
+              data-pdf-extract-ms={result.pdf?.extractMs}
             >
               <span>
                 総文字数{result.scope === "selection" && <span data-testid="scope-label">（選択部分）</span>}
@@ -1002,7 +1223,21 @@ export function App() {
                   範囲を表示
                 </button>
               )}
+              {result.pdf && (
+                <span class="pdf-label" data-testid="pdf-label">
+                  PDF・{fmt(result.pdf.pages)} ページ
+                </span>
+              )}
             </p>
+            {result.pdf && (
+              <p class="note" data-testid="pdf-note">
+                PDF では、ページの中のハイライトと出現への移動は使えません。
+                {result.pdf.headerFooterLines > 0 &&
+                  (result.pdf.headerFooterIncluded
+                    ? `ヘッダー・フッター・ページ番号（${fmt(result.pdf.headerFooterLines)} 行）も数えています。`
+                    : `ヘッダー・フッター・ページ番号（${fmt(result.pdf.headerFooterLines)} 行）は数えていません（設定で数えられます）。`)}
+              </p>
+            )}
             {result.scope === "selection" && (
               <p class="note" data-testid="selection-note">
                 ページの選択を解除すると、ハイライトが見やすくなります（分析した範囲はそのままです）。
@@ -1044,7 +1279,8 @@ export function App() {
           </div>
 
           <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`} key={resetCount}>
-            <CharPickContext.Provider value={charPick}>
+            {/* PDF では文字のボックスから検索しない（ページにハイライトできないため。spec 3.6） */}
+            <CharPickContext.Provider value={result.pdf ? null : charPick}>
               {tab === "charTypes" && <CharTypeView stats={result.stats} spaceInTotal={settings.spaceInTotal} />}
               {tab === "kanji" && (
                 <KanjiView
@@ -1057,6 +1293,7 @@ export function App() {
                     setHighlightResult(null);
                     setSelected([]);
                   }}
+                  noPageHighlight={!!result.pdf}
                 />
               )}
             </CharPickContext.Provider>
