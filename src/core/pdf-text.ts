@@ -41,6 +41,8 @@ export interface PdfText {
   pageStarts: number[];
   /** ヘッダー・フッター・ページ番号と見なした行の数（含めたかどうかに関わらない） */
   headerFooterLines: number;
+  /** ページごとの、ヘッダー・フッター・ページ番号と見なした行（ページの中の順。含めたかどうかに関わらない。ビューアーが本文の外に置く） */
+  headerFooter: string[][];
 }
 
 /** 同じ基準線の上で続いて並ぶ断片のまとまり */
@@ -80,8 +82,8 @@ const SAME_COLUMN = 0.3;
 /** つなぐ相手を探すときに飛ばすかけらの数の上限（同じ行の別の列） */
 const LOOKAHEAD = 30;
 
-/** 日本語の文字（漢字・かな・全角の記号）。日本語どうしは何も挟まずにつなぐ */
-const JA = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}　-〿・ー＀-￯]/u;
+/** 日本語の文字（漢字・かな・全角の記号）。日本語どうしは何も挟まずにつなぐ（ビューアーの Markdown の改行の扱いでも使う） */
+export const JA =/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}　-〿・ー＀-￯]/u;
 /**
  * 日本語の字の間の半角空白。字間を空けて組んだ行（均等割り付け・字送りを広げた行）では、pdf.js が字の間に空白を入れる
  * （「教 育 デ ータ」）。日本語の文章の字の間に半角空白があることはまれなので除く（spec 3.6）。全角空白は残す
@@ -118,6 +120,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
   const docPitch = linePitch(body).pitch;
   const parts: string[] = [];
   const pageStarts: number[] = [];
+  const headerFooter: string[][] = [];
   let length = 0;
   pieces.forEach((ps, i) => {
     if (i > 0) {
@@ -129,6 +132,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
     const next = continuations(ps, body[i]!, own.samples >= MIN_PITCH_SAMPLES ? own.pitch : docPitch);
     const continued = new Set(next.values());
     const lines: string[] = [];
+    headerFooter.push(ps.filter((p) => p.headerFooter).map((p) => p.text));
     for (const p of ps) {
       if (continued.has(p) || (p.headerFooter && !options.includeHeaderFooter)) continue;
       let line = p.text;
@@ -139,7 +143,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
     parts.push(page);
     length += page.length;
   });
-  return { text: parts.join(""), pageStarts, headerFooterLines };
+  return { text: parts.join(""), pageStarts, headerFooterLines, headerFooter };
 }
 
 /** 断片を、同じ基準線の上で続いて並ぶかけらにまとめる。縦書きは pdf.js の行末の印で区切る */

@@ -14,7 +14,9 @@
     "test": "node scripts/run-vitest.mjs run",
     "data:fetch": "node scripts/build-data/fetch.mjs",
     "data:build": "node scripts/build-data/build.mjs",
-    "test:e2e": "wxt build --mode e2e && playwright test"
+    "test:e2e": "wxt build --mode e2e && npm run viewer:build && playwright test",
+    "viewer:dev": "vite --config viewer/vite.config.ts",
+    "viewer:build": "vite build --config viewer/vite.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
@@ -23,11 +25,14 @@
     "@types/node": "^22.20.7",
     "fflate": "^0.8.3",
     "typescript": "^7.0.2",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2",
     "wxt": "^0.21.5"
   },
   "dependencies": {
     "@patdx/kuromoji": "^1.0.4",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.1",
     "pdfjs-dist": "^6.5.438",
     "preact": "^11.2.0",
     "wink-eng-lite-web-model": "^1.8.1",

@@ -1,0 +1,62 @@
+// ファイルビューアー（docs/viewer-spec.md。Phase 18）のテキスト。ビルド（.output/viewer）をテスト用サーバーの /viewer/ で開き、
+// ファイルを選んで表示し、そのタブを mojilytics で分析する。
+
+import { test, expect, showWords, countOf } from "../fixtures";
+import { openViewer, openPanelFor, num } from "./helpers";
+
+// 「日本語のテキスト。ABC 123」の Shift_JIS（Node.js には Shift_JIS のエンコーダーがないので、バイト列で書く）
+const SJIS = Buffer.from([0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea, 0x82, 0xcc, 0x83, 0x65, 0x83, 0x4c, 0x83, 0x58, 0x83, 0x67, 0x81, 0x42, 0x41, 0x42, 0x43, 0x20, 0x31, 0x32, 0x33]);
+
+test("Shift_JIS のテキストを自動で判定して表示し、mojilytics で本文だけを数える", async ({ context, extensionId, origin }) => {
+  const viewer = await openViewer(context, origin, { name: "日本語.txt", mimeType: "text/plain", buffer: SJIS });
+  await expect(viewer.getByTestId("content")).toHaveText("日本語のテキスト。ABC 123");
+  await expect(viewer.getByTestId("encoding").locator("option:checked")).toHaveText("自動（Shift_JIS）");
+  await expect(viewer).toHaveTitle("日本語.txt - mojilytics ビューアー");
+
+  const panel = await openPanelFor(context, extensionId, viewer);
+  // 本文（<main>）を見つけ、ツールバー（data-mojilytics-ui）は数えない
+  await expect(panel.getByTestId("scope-main")).toBeChecked();
+  expect(await num(panel, '[data-testid="total"]')).toBe(15);
+  expect(await num(panel, 'tr[data-char-type="kanji"] [data-field="count"]')).toBe(3);
+  expect(await num(panel, 'tr[data-char-type="katakana"] [data-field="count"]')).toBe(4);
+  // 「すべて」でもツールバーの文字は数えない
+  await panel.getByTestId("scope-all").check();
+  await expect.poll(() => num(panel, '[data-testid="total"]')).toBe(15);
+
+  // 検索のハイライトはビューアーのページに付く
+  await panel.getByTestId("tab-search").click();
+  await panel.getByTestId("search-input").fill("テキスト");
+  await expect(panel.getByTestId("search-count")).toHaveText("1 / 1 件");
+  expect(await viewer.evaluate(() => [...(CSS.highlights.get("mojilytics-search") ?? [])].map((r) => (r as Range).toString()))).toEqual(["テキスト"]);
+
+  await showWords(panel);
+  expect(await countOf(panel, "テキスト")).toBe(1);
+});
+
+test("文字コードを選び直すと読み直し、読めない文字があれば知らせる", async ({ context, origin }) => {
+  const viewer = await openViewer(context, origin, { name: "sjis.txt", mimeType: "text/plain", buffer: SJIS });
+  await expect(viewer.getByTestId("replaced")).toHaveCount(0);
+  await viewer.getByTestId("encoding").selectOption("utf-8");
+  await expect(viewer.getByTestId("replaced")).toBeVisible();
+  await expect(viewer.getByTestId("content")).toContainText("�");
+  await viewer.getByTestId("encoding").selectOption("auto");
+  await expect(viewer.getByTestId("content")).toHaveText("日本語のテキスト。ABC 123");
+  await expect(viewer.getByTestId("replaced")).toHaveCount(0);
+});
+
+test("ファイルをドロップして開く", async ({ context, origin }) => {
+  const viewer = await context.newPage();
+  await viewer.goto(`${origin}/viewer/index.html`);
+  const text = "ドロップした文章です。";
+  const dataTransfer = await viewer.evaluateHandle((t) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([t], "drop.txt", { type: "text/plain" }));
+    return dt;
+  }, text);
+  await viewer.dispatchEvent("body", "dragenter", { dataTransfer });
+  await expect(viewer.locator(".drop-overlay")).toBeVisible();
+  await viewer.dispatchEvent("body", "drop", { dataTransfer });
+  await expect(viewer.locator(".drop-overlay")).toHaveCount(0);
+  await expect(viewer.getByTestId("content")).toHaveText(text);
+  await expect(viewer.getByTestId("file-name")).toHaveText("drop.txt");
+});

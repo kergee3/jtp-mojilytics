@@ -205,6 +205,9 @@ describe("buildPdfText: ヘッダー・フッター・ページ番号", () => {
     const result = build(pages);
     expect(result.text).toBe(BODY.join("\n"));
     expect(result.headerFooterLines).toBe(8);
+    // ページごとの行（ビューアーが本文の外に置く）。含める設定でも同じ
+    expect(result.headerFooter).toEqual([1, 2, 3, 4].map((n) => ["令和8年度　報告書", `- ${n} -`]));
+    expect(build(pages, true).headerFooter).toEqual(result.headerFooter);
   });
 
   it("含める設定では、元の位置に残す（つなぎ直さない）", () => {
@@ -215,6 +218,7 @@ describe("buildPdfText: ヘッダー・フッター・ページ番号", () => {
   it("2 ページ以下の PDF では見分けない", () => {
     const result = build([withHeaderFooter(1), withHeaderFooter(2)]);
     expect(result.headerFooterLines).toBe(0);
+    expect(result.headerFooter).toEqual([[], []]);
     expect(result.text).toContain("令和8年度　報告書");
   });
 

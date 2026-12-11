@@ -13,19 +13,33 @@ import type { AddressInfo } from "node:net";
 const ROOT = join(import.meta.dirname, "../..");
 const EXTENSION_DIR = join(ROOT, ".output/chrome-mv3-e2e");
 const FIXTURES_DIR = join(ROOT, "tests/fixtures");
+/** ファイルビューアー（viewer/）のビルド。テスト用サーバーの /viewer/ で返す（npm run viewer:build で作る） */
+const VIEWER_DIR = join(ROOT, ".output/viewer");
+const VIEWER_TYPES: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  png: "image/png",
+  bcmap: "application/octet-stream",
+  json: "application/json",
+};
 
 /**
  * PDF のフィクスチャー（spec 3.6）の作り方。tests/fixtures/pdf/<名前>.html を、Chromium の印刷（page.pdf()）で PDF にする。
  * バイナリをコミットしないため。ここに書いた名前は、印刷の設定を変える
  */
+/** 上に題名、下にページ番号を付ける（ヘッダー・フッターの判定を確かめる） */
+const HEADER_FOOTER: Parameters<Page["pdf"]>[0] = {
+  displayHeaderFooter: true,
+  headerTemplate: '<div style="font-size:10px;width:100%;text-align:center;font-family:sans-serif">みなと町だより　特集号</div>',
+  footerTemplate: '<div style="font-size:10px;width:100%;text-align:center;font-family:sans-serif">- <span class="pageNumber"></span> -</div>',
+  margin: { top: "60px", bottom: "60px", left: "50px", right: "50px" },
+};
 const PDF_OPTIONS: Record<string, Parameters<Page["pdf"]>[0]> = {
-  // 上に題名、下にページ番号を付ける（ヘッダー・フッターの判定を確かめる）
-  "header-footer": {
-    displayHeaderFooter: true,
-    headerTemplate: '<div style="font-size:10px;width:100%;text-align:center;font-family:sans-serif">みなと町だより　特集号</div>',
-    footerTemplate: '<div style="font-size:10px;width:100%;text-align:center;font-family:sans-serif">- <span class="pageNumber"></span> -</div>',
-    margin: { top: "60px", bottom: "60px", left: "50px", right: "50px" },
-  },
+  "header-footer": HEADER_FOOTER,
+  // ビューアーのテスト用（本文の長い版。mojilytics が本文を見つけられる）
+  "long-header-footer": HEADER_FOOTER,
 };
 
 /** PDF の大きさの上限（MAX_PDF_BYTES）を少し超える大きさ（31MB） */
@@ -113,7 +127,8 @@ function pdfFixture(origin: string, name: string): Promise<Buffer> {
  * テスト用 HTML を返すサーバー。127.0.0.1 と localhost は別オリジンになるので、
  * HTML 内の {{CROSS_ORIGIN}} を http://localhost:<port> に置き換えてクロスオリジンの iframe を作る。
  * パスのクエリ文字列は無視する（?q=… を付けて URL の表示を確かめられる）。
- * pdf/<名前>.pdf は PDF のフィクスチャー（上の pdfFixture。password・too-large・padded-<MB> は、ここで作る）。requests はパスごとの要求の数（PDF を読み直したかを確かめる）
+ * pdf/<名前>.pdf は PDF のフィクスチャー（上の pdfFixture。password・too-large・padded-<MB> は、ここで作る）。
+ * viewer/ はファイルビューアーのビルド（.output/viewer）。requests はパスごとの要求の数（PDF を読み直したかを確かめる）
  */
 async function startServer(): Promise<{ server: Server; origin: string; requests: Map<string, number> }> {
   const requests = new Map<string, number>();
@@ -123,6 +138,13 @@ async function startServer(): Promise<{ server: Server; origin: string; requests
       if (name.includes("..")) throw new Error("bad path");
       requests.set(name, (requests.get(name) ?? 0) + 1);
       const port = (server.address() as AddressInfo).port;
+      if (name.startsWith("viewer/")) {
+        const file = name === "viewer/" ? "index.html" : name.slice("viewer/".length);
+        const body = await readFile(join(VIEWER_DIR, file));
+        const type = VIEWER_TYPES[file.slice(file.lastIndexOf(".") + 1)] ?? "application/octet-stream";
+        res.writeHead(200, { "content-type": type }).end(body);
+        return;
+      }
       if (name.endsWith(".pdf")) {
         const base = name.replace(/^pdf\//, "").replace(/\.pdf$/, "");
         const pdf =

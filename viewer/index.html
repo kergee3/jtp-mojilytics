@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- ファイルは端末の中で読むだけで、どこにも送らない。外部のスクリプト・フォント・画像は読み込まない（docs/viewer-spec.md） -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https: data: blob:; object-src 'none'; base-uri 'none'"
+    />
+    <title>mojilytics ビューアー</title>
+    <link rel="icon" href="/icon/32.png" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

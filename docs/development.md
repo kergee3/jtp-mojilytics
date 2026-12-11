@@ -143,8 +143,9 @@ jtp-mojilytics/
 │   ├─ build-data/            データ生成スクリプト（fetch.mjs: 原典データのダウンロード、build.mjs: JSON の生成と検証）
 │   ├─ icons/                 アイコンの元絵（source.png）と生成スクリプト
 │   ├─ licenses-page.ts       THIRD_PARTY_NOTICES.md と LICENSE を licenses.html にする
+│   ├─ pdfjs-assets.ts        pdf.js の Worker と日本語の CMap の一覧（拡張機能とビューアーのビルドで置く）
 │   └─ run-vitest.mjs         ドライブ名を大文字にそろえて Vitest を起動する
-├─ .github/workflows/         GitHub Actions（CI、データ生成の差分チェック）
+├─ .github/workflows/         GitHub Actions（CI、データ生成の差分チェック、ビューアーの公開）
 ├─ .github/ISSUE_TEMPLATE/    Issue のテンプレート（不具合の報告・要望）
 ├─ .github/pull_request_template.md  pull request は受け付けないという案内
 ├─ public/icon/               アイコン（16・32・48・128px。生成したものをコミットする）
@@ -176,17 +177,21 @@ jtp-mojilytics/
 │   ├─ worker/                解析 Worker（analyzer.ts: 辞書・モデルの読み込み、要求の番号と打ち切り、進捗。dict-loader.ts: 辞書の読み込み）
 │   ├─ ui/                    異体字の候補カード（サイドパネルとポップアップで共有）
 │   ├─ data/                  生成済み JSON（コミットする）
-│   └─ shared/                メッセージ型（messages.ts）、設定、用語辞書の保存、クリップボード、分析できないページの判定
+│   └─ shared/                メッセージ型（messages.ts）、設定、用語辞書の保存、クリップボード、分析できないページの判定、PDF の読み込み（pdf-fetch.ts）と pdf.js での取り出し（pdf-read.ts。ビューアーと共有）
 ├─ entrypoints/               WXT のエントリポイント
 │   ├─ background.ts
 │   ├─ content.ts
 │   ├─ sidepanel/             UI（App、文字種・漢字分類・検索・単語の一覧・共起語・ワードクラウド・用語辞書・設定、analyzer-client.ts: Worker の起動とやり取り）
 │   ├─ variant-popup/         ページ内の異体字ポップアップ（iframe）
 │   └─ offscreen/             クリップボード用
+├─ viewer/                    ファイルビューアー（Web アプリ。docs/viewer-spec.md）。WXT とは別の Vite の設定でビルドし、GitHub Pages に置く
+│   ├─ vite.config.ts         ビルドの設定（出力は .output/viewer）
+│   ├─ index.html・main.tsx・App.tsx・style.css
+│   └─ loaders/               形式ごとの読み込み（text.ts: 文字コードの判定、markdown.ts: 整形と無害化、pdf.ts: テキスト表示）
 ├─ tests/
 │   ├─ unit/                  単体テスト（単語は unit/word/）
-│   ├─ fixtures/              テスト用 HTML（単語は fixtures/word/）
-│   └─ e2e/                   E2E テスト（単語は e2e/word/）
+│   ├─ fixtures/              テスト用 HTML（単語は fixtures/word/、PDF の元は fixtures/pdf/）
+│   └─ e2e/                   E2E テスト（単語は e2e/word/、ビューアーは e2e/viewer/）
 ├─ PRIVACY.md                 プライバシーポリシー
 ├─ CONTRIBUTING.md            Issues の受け付け方（対応は可能な範囲で）と、pull request を受け付けないこと
 └─ THIRD_PARTY_NOTICES.md     文字データと同梱しているソフトウェアのライセンス表記（licenses.html の元）
@@ -583,6 +588,8 @@ Chrome の PDF ビューアーで開いた PDF を、パネルを開くだけで
 - E2E（`tests/e2e/pdf.spec.ts`、5 件）: フィクスチャーの PDF は、`tests/fixtures/pdf/*.html` を Chromium の印刷（`page.pdf()`）で作る（コミットしない）。ヘッドレスの Chromium でも PDF ビューアーが開き、Content Script が PDF を読めた。CI の Linux には日本語のフォント（fonts-noto-cjk）を入れているので、文字を取れる。パスワード付きの PDF と大きすぎる PDF は、テストのサーバーが作る。確かめたこと: 元の HTML と総文字数が同じ、行をまたぐ語（コミュニケーション）とセルの中の語（セキュリティ）・部首の文字（日常）、範囲・漢字分類の注記・件数だけの選択・共起語・検索、ヘッダー・フッター（3 ページ・6 行）と設定の切り替え（PDF を読み直さないことをサーバーへの要求の数で確かめる。ルビの設定の変更も読み直さない。「再分析」は読み直す）、文字のない PDF・パスワード付き・31MB の PDF の表示、PDF から Web ページに移ると範囲が「本文」に戻ること
 - 性能（spec 20 章の「性能の計測（2.1.0 の PDF）」）: 100 ページの PDF で、パネルを開いてから 1 秒前後。29MB の PDF（base64 で約 39MB）も 1 つのメッセージで届いた（受け渡し 277 ms）。上限の 30MB は変えない
 - パッケージ: 2.1.0 の zip は 17.59MB（2.0.0 から 0.9MB 増えた）
+- 2026-12-11: 65a253e でコミットし、CI が通った（Linux の E2E でも、印刷した PDF から日本語の文字を取り出せた）
+- **2.1.0 はストアに出さない**（2026-12-11 に決定）: 1.1.1 から 2.0.0 まで 9 日で 4 回公開していて、2.0.0 は公開したばかり。PDF はパネルで数えられるがハイライトと移動ができないので、ファイルビューアー（Phase 18）と「ビューアーで開く」（Phase 19）まで入れてから出す。そのときは 2.2.0 にして 2.1.0 を飛ばす（1.1.2・1.2.1 と同じ）。途中で PDF だけ先に出すことになれば 2.1.0 のまま出す。2.0.0 に急ぎの修正が要るときは、`v2.0.0` のタグから枝を作って 2.0.1 を出すか、そのときの main を出すかを決める。ストアからリンクしている PRIVACY.md（main）には PDF のことが先に載るが、公開中の版より説明が多いだけなので、そのままにする
 - テスト: 単体テスト 388 件、E2E 147 件がすべて通った（ほかに性能の計測とストアの画像の 10 件は、通常は飛ばす）。zip は 2026-12-11 に作った
 - **file:// の PDF**（2026-12-11、実際の Chrome で見つけた）: Content Script の `XMLHttpRequest` で読む作りだったが、「PDF を読み込めませんでした。」になった。Content Script の要求はページの出どころ（`file://` の、ほかと共有しない出どころ）になり、同じファイルでも `fetch`・`XMLHttpRequest` が失敗する（Playwright で確かめた。拡張機能のページと Service Worker からは、ホストの権限があれば読める）。Content Script は `pdfLocal` を返し、パネルが読むようにした（`src/shared/pdf-fetch.ts`）。公開用のビルドではパネルに `file://` のホストの権限がないので、読めないときは任意の権限 `file:///*` を頼むボタンを出す（実際の Chrome では、アイコンのクリックの `activeTab` だけで読め、ボタンは出なかった）。E2E に file:// の PDF のテストを足した（E2E のビルドは全サイトの権限があるので、ボタンの経路は手で確かめる）
 - **実際の Chrome での確認**（2026-12-11。E2E は全サイトの権限を付けたビルドで、アイコンのクリックの `activeTab` を通らないため、公開用のビルドを読み込んで手で確かめた）: Web 上の PDF と、パソコンの中の PDF（`file://`。「ファイルの URL へのアクセスを許可する」をオン。日本語と空白を含むファイル名）のタブで、アイコンを押して分析できた
@@ -604,12 +611,12 @@ Chrome の PDF ビューアーで開いた PDF を、パネルを開くだけで
 | 端末の中で処理する | ファイルはサーバーに送らない。アクセス解析・外部のフォントや CDN を使わない（pdf.js の Worker・CMap もビューアーと同じ出どころに置く） | mojilytics のプライバシーポリシーと同じ約束にする |
 | 依存 | `pdfjs-dist`（Phase 17 と同じ版）、Markdown の整形の部品、DOMPurify | |
 
-**決めること**（spec を書くときに決める）
-- ビューアーの名前と見た目（mojilytics の一部と分かるようにするか）
-- Markdown の整形の部品（markdown-it・marked など。大きさとライセンス）
-- PDF のヘッダー・フッターの置き方。mojilytics の「本文」で除き、「すべて」では数える案（Phase 17 の「決めること」と合わせる）
-- 大きなファイルの上限。数百ページの PDF をテキスト表示にしたときの DOM の大きさと、mojilytics の抽出の時間で決める
-- spec をどこに書くか（spec.md に章を足すか、`docs/viewer-spec.md` に分けるか）
+**決めること**（2026-12-11 に決めた。大きなファイルの上限だけは手順 8 の計測で決める）
+- ビューアーの名前と見た目 → 「mojilytics ビューアー」。拡張機能と同じアイコンと色を使い、mojilytics の一部と分かるようにする
+- Markdown の整形の部品 → marked（MIT）。HTML は DOMPurify（Apache-2.0 と MPL-2.0 の選択）で無害化する
+- PDF のヘッダー・フッターの置き方 → 本文（`<main>`）の外に置く。mojilytics の「本文」では数えず、「すべて」では数える（Phase 17 のパネルの既定と同じく、本文の数はヘッダー・フッターを含まない）
+- 大きなファイルの上限 → 手順 8 の計測で決める
+- spec の置き場所 → `docs/viewer-spec.md` に分ける（拡張機能の spec.md とは別のものとして公開・更新するため）
 
 **手順**
 1. 雛形: `viewer/` と、package.json の `viewer:dev`・`viewer:build`、tsconfig、Pages のワークフロー。ドロップしたテキストを表示し、mojilytics で分析できることを確かめて、Pages に置く。2 章のディレクトリ構成に `viewer/` を加える
@@ -623,6 +630,13 @@ Chrome の PDF ビューアーで開いた PDF を、パネルを開くだけで
 9. 文書と公開: README（ビューアーの節）・PRIVACY（ビューアーの節。ファイルを送らないこと）、ビューアーのライセンス表記のページ（pdf.js・CMap・Markdown の部品・DOMPurify・Preact）
 
 **完了条件**: Pages のビューアーで、テキスト（UTF-8・Shift_JIS）・Markdown・PDF をドロップして開くと表示され、mojilytics の 5 つのタブとハイライト・◀ ▶ の移動・選択部分の分析が使え、CI が通る。
+
+#### 結果（途中。2026-12-11）
+- 仕様書: [viewer-spec.md](viewer-spec.md)（v0.1）。上の「決めること」の決定を 8 章に記録した
+- 手順 1（雛形）: `viewer/`（Vite 8 の設定、`index.html` の CSP、ツールバー、ウィンドウ全体へのドロップ）、`npm run viewer:dev`・`viewer:build`（出力は `.output/viewer`）、`.github/workflows/pages.yml`。ツールバーなどには `data-mojilytics-ui` を付け、mojilytics の「すべて」でもファイルの文字だけを数える。E2E のテスト用サーバーが `/viewer/` でビルドを返し、`npm run test:e2e` がビューアーもビルドする。Pages は 2026-12-11 に gh で有効にした（Source は GitHub Actions）。最初の公開は、このワークフローを main に push したとき
+- 手順 2（テキスト）: `viewer/loaders/text.ts` の文字コードの判定（BOM → 厳密な UTF-8 → Shift_JIS・EUC-JP の日本語らしさで選ぶ）と、ツールバーでの手動の切り替え・読めない文字の警告。単体テスト 5 件（`tests/unit/viewer-text.test.ts`）、E2E 3 件（`tests/e2e/viewer/text.spec.ts`: Shift_JIS のファイルを選んで自動判定し、mojilytics で本文 15 文字・検索のハイライト・単語を確かめる。文字コードの切り替えと警告。ドロップ）
+- 手順 4（Markdown）: `viewer/loaders/markdown.ts`。marked 18.4.1（MIT）と DOMPurify 3.5.1（MPL-2.0 か Apache-2.0）を dependencies に足した（拡張機能のパッケージには入らない。ビューアーの JS は 18KB から 109KB、gzip で 39KB）。日本語の文字どうしの間のソフト改行を取り除き（`pdf-text.ts` の `JA` を export した）、外部・相対パスの画像は「［画像: …］」（数えない）にする。単体テスト 5 件（`tests/unit/viewer-markdown.test.ts`）、E2E 2 件（`tests/e2e/viewer/markdown.spec.ts`: 整形・無害化・改行・コード・「元の文字」、mojilytics で語がつながり記号を数えないこと、切り替えの後の再分析）
+- 手順 5（PDF）: `viewer/loaders/pdf.ts`。pdf.js での取り出しを `entrypoints/sidepanel/pdf-reader.ts` から `src/shared/pdf-read.ts` に移して共有し（Worker と CMap の URL を引数で渡す。パネルの `pdf-reader.ts` は `chrome.runtime.getURL` を渡すだけにした）、Worker と日本語の CMap の一覧を `scripts/pdfjs-assets.ts` にして `wxt.config.ts` と `viewer/vite.config.ts` で共有した。`buildPdfText` がページごとのヘッダー・フッターの行（`headerFooter`）も返すようにした。mojilytics の本文は `<main>` ではなく文章の重みで決まる（spec 3.5）ので、ヘッダー・フッターはページの中ではなく `<main>` の後ろの欄にまとめた。E2E 4 件（`tests/e2e/viewer/pdf.spec.ts`: 「本文」の数がパネルの PDF の分析と同じで、「すべて」はヘッダー・フッターの 39 字を足した数。出現の ◀ ▶ とハイライト、検索、文字のない PDF・パスワード付きの PDF、拡張子が違う PDF）。テスト用の PDF に、本文の長い `long-header-footer` を足した（`header-footer` は本文が 200 字未満で、mojilytics が本文を見つけられない）
 
 ### Phase 19: ビューアーとのつなぎ込み（2.2.0）
 Chrome で開いた PDF を、パネルのボタンからビューアーで開き直せるようにする。PDF の中身は Phase 17 で元のタブの Content Script が読んだものを渡すので、ログインが要るサイトの PDF も開ける。

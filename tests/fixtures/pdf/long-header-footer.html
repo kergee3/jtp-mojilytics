@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>みなと町だより 特集号（本文の長い版）</title>
+<!-- ビューアーの E2E テスト用（tests/e2e/viewer/pdf.spec.ts）。header-footer.html と同じく上に題名、下にページ番号を付けて印刷する。
+     mojilytics が本文を見つけられるように（文章が 200 字以上）、各ページに長めの段落を置く -->
+<style>
+  body { margin: 0; font-family: "Noto Sans CJK JP", "Yu Gothic", "Hiragino Sans", sans-serif; font-size: 14px; line-height: 1.6; }
+  section { break-after: page; }
+  section:last-child { break-after: auto; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<section>
+  <h1>春の行事</h1>
+  <p>四月には川沿いの公園で桜まつりがあります。屋台が並び、夜には提灯の明かりの下で花見を楽しめます。</p>
+  <p>五月には港の広場で朝市が開かれ、とれたての魚や野菜を買うことができます。</p>
+</section>
+<section>
+  <h1>夏の行事</h1>
+  <p>八月には海岸で花火大会があります。打ち上げの前には、町の子どもたちによる太鼓の演奏もあります。</p>
+  <p>会場の近くは混み合うので、できるだけ電車やバスを使ってお越しください。</p>
+</section>
+<section>
+  <h1>秋の行事</h1>
+  <p>十月には小学校の校庭で運動会があります。地域の人も参加できる綱引きが毎年の人気です。</p>
+  <p>十一月には文化会館で作品展を開き、絵や書道、写真などを展示します。</p>
+</section>
+</body>
+</html>

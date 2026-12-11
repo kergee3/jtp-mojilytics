@@ -3,16 +3,10 @@ import preact from "@preact/preset-vite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { licensesPage, type LicenseText } from "./scripts/licenses-page";
+import { pdfjsAssets } from "./scripts/pdfjs-assets";
 
 /** kuromoji.js の辞書（gzip 済みの 12 ファイル）。パッケージの dict/ に入れ、解析 Worker が fetch で読む（spec 9.8） */
 const DICT_DIR = resolve("node_modules/@patdx/kuromoji/dict");
-
-/**
- * PDF のテキストの取り出し（spec 3.6。2.1.0 から）。pdf.js の Worker と、日本語の CMap（Adobe-Japan1 と JIS・Shift_JIS・EUC-JP の
- * 文字コード）をパッケージの pdf/ に入れる。中国語・韓国語の CMap は入れない（約 0.4MB 減る）
- */
-const PDFJS_DIR = resolve("node_modules/pdfjs-dist");
-const JAPANESE_CMAP = /^(?:Adobe-Japan1-|UniJIS|78|83pv|90|Add-|Ext-|EUC-|RKSJ-|NWP-|WP-Symbol|Hankaku|Hiragana|Katakana|Roman|H\.|V\.)[^/]*\.bcmap$/;
 
 /** 解析器とモデルの版（設定画面の「このデータについて」に表示する）。node_modules の package.json から読む */
 const ANALYZER_VERSIONS = Object.fromEntries(
@@ -55,11 +49,8 @@ export default defineConfig({
       for (const name of readdirSync(DICT_DIR)) {
         if (name.endsWith(".dat.gz")) files.push({ absoluteSrc: join(DICT_DIR, name), relativeDest: `dict/${name}` });
       }
-      // PDF のテキストの取り出し（spec 3.6）。pdf.js の Worker と日本語の CMap
-      files.push({ absoluteSrc: join(PDFJS_DIR, "build/pdf.worker.min.mjs"), relativeDest: "pdf/pdf.worker.min.mjs" });
-      for (const name of readdirSync(join(PDFJS_DIR, "cmaps"))) {
-        if (JAPANESE_CMAP.test(name)) files.push({ absoluteSrc: join(PDFJS_DIR, "cmaps", name), relativeDest: `pdf/cmaps/${name}` });
-      }
+      // PDF のテキストの取り出し（spec 3.6。2.1.0 から）。pdf.js の Worker と日本語の CMap をパッケージの pdf/ に入れる
+      for (const { src, dest } of pdfjsAssets()) files.push({ absoluteSrc: src, relativeDest: dest });
     },
   },
   vite: () => ({

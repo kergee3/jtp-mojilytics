@@ -1,0 +1,61 @@
+# ファイルビューアー（viewer/。docs/viewer-spec.md）を GitHub Pages に公開する（docs/development.md の Phase 18）。
+# 公開先は https://kergee3.github.io/jtp-mojilytics/ 。リポジトリの Settings → Pages の Source を「GitHub Actions」にしておく。
+# ビューアーが使うファイル（viewer/、src/ の共通部品、アイコン、依存関係）を変えたときと、手動で実行したときだけ動かす
+name: ビューアーの公開
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "viewer/**"
+      - "src/**"
+      - "public/icon/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+# 公開を同時に 2 つ走らせない（途中の公開は取り消さず、最後まで終えてから次を始める）
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ビルド
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 型チェック・単体テスト
+        run: |
+          npm run compile
+          npm test
+      - name: ビューアーのビルド
+        run: npm run viewer:build
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: .output/viewer
+
+  deploy:
+    name: 公開
+    needs: build
+    runs-on: ubuntu-latest
+    # 公開にだけ、Pages への書き込みと OIDC のトークンを許す
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

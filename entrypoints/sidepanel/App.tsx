@@ -37,7 +37,7 @@ import { SearchView, type SearchResult } from "./SearchView";
 import { WordList, type PickState, type PickTarget } from "./WordList";
 import { CooccurList } from "./CooccurList";
 import { TermEditor } from "./TermEditor";
-import { decodeBase64, PdfReadError, readPdfText } from "./pdf-reader";
+import { decodeBase64, PDF_MESSAGES, PdfReadError, readPdfText } from "./pdf-reader";
 import { fetchPdf, type PdfFetchError } from "@/src/shared/pdf-fetch";
 import { PdfSearch } from "./pdf-search";
 
@@ -51,13 +51,6 @@ interface PdfDocument {
   transferMs: number;
   extractMs: number;
 }
-
-/** PDF を分析できなかったときの説明（spec 3.6） */
-const PDF_MESSAGES = {
-  password: "パスワード付きの PDF は分析できません。",
-  invalid: "PDF を読み込めませんでした（ファイルが壊れているか、PDF ではありません）。",
-  noText: "この PDF には文字のデータがありません（画像だけの PDF など）。",
-};
 
 /** PDF を読めなかったときの表示（spec 3.6） */
 function pdfErrorMessage(e: PdfFetchError): string {

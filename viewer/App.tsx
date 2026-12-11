@@ -1,0 +1,263 @@
+// ファイルビューアー（docs/viewer-spec.md）。ファイルを普通の Web ページとして表示し、mojilytics で分析できるようにする。
+// 本文は <main> に置き、ファイル名を <title> にする。ツールバーには data-mojilytics-ui を付け、mojilytics に数えさせない
+// （mojilytics は自分の UI としてその要素を抽出と変更の検知から除く）。
+
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from "./loaders/text";
+import { isMarkdownName, renderMarkdown } from "./loaders/markdown";
+import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
+
+const APP_TITLE = "mojilytics ビューアー";
+
+interface TextDocument {
+  kind: "text";
+  name: string;
+  bytes: Uint8Array;
+  /** 手動で選んだ文字コード（なければ自動） */
+  chosen?: TextEncoding;
+  decoded: DecodedText;
+  /** Markdown（拡張子で決める）。source は「元の文字」の表示 */
+  markdown?: { view: "rendered" | "source" };
+}
+
+interface PdfDocument {
+  kind: "pdf";
+  name: string;
+  /** 読み込み中の進み具合（読み終えたらなくなる） */
+  progress?: { done: number; total: number };
+  /** 読み終えた内容 */
+  view?: PdfView;
+}
+
+type ViewerDocument = TextDocument | PdfDocument;
+
+const fmt = (n: number) => n.toLocaleString("ja-JP");
+
+export function App() {
+  const [doc, setDoc] = useState<ViewerDocument | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  /** 開いた回数。PDF の読み込みの途中で別のファイルを開いたら、前の読み込みをやめる */
+  const generation = useRef(0);
+
+  const open = async (file: File) => {
+    const gen = ++generation.current;
+    const current = () => gen === generation.current;
+    setError(null);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!current()) return;
+      if (isPdfName(file.name) || isPdfBytes(bytes)) {
+        setDoc({ kind: "pdf", name: file.name, progress: { done: 0, total: 0 } });
+        const view = await loadPdf(
+          bytes,
+          (done, total) => current() && setDoc({ kind: "pdf", name: file.name, progress: { done, total } }),
+          () => !current(),
+        );
+        if (!view || !current()) return;
+        if (view.noText) {
+          setDoc(null);
+          setError(PDF_MESSAGES.noText);
+          return;
+        }
+        setDoc({ kind: "pdf", name: file.name, view });
+        return;
+      }
+      setDoc({
+        kind: "text",
+        name: file.name,
+        bytes,
+        decoded: decodeText(bytes),
+        ...(isMarkdownName(file.name) && { markdown: { view: "rendered" as const } }),
+      });
+    } catch (e) {
+      if (!current()) return;
+      setDoc(null);
+      setError(e instanceof PdfReadError ? PDF_MESSAGES[e.kind] : `ファイルを読み込めませんでした（${e instanceof Error ? e.message : String(e)}）。`);
+    }
+  };
+
+  // ウィンドウのどこにドロップしても開く
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    const onEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setDragging(true);
+    };
+    const onLeave = () => {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const onOver = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      const file = e.dataTransfer?.files[0];
+      if (file) void open(file);
+    };
+    window.addEventListener("dragenter", onEnter);
+    window.addEventListener("dragleave", onLeave);
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onEnter);
+      window.removeEventListener("dragleave", onLeave);
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.title = doc ? `${doc.name} - ${APP_TITLE}` : APP_TITLE;
+  }, [doc?.name]);
+
+  const text = doc?.kind === "text" ? doc : null;
+  const pdf = doc?.kind === "pdf" ? doc : null;
+  // 整形した HTML は、文字コードを選び直したときだけ作り直す（表示の切り替えでは作り直さない）
+  const markdownHtml = useMemo(() => (text?.markdown ? renderMarkdown(text.decoded.text) : ""), [text?.markdown && text.decoded]);
+
+  const chooseEncoding = (value: string) => {
+    if (!text) return;
+    const chosen = value === "auto" ? undefined : (value as TextEncoding);
+    setDoc({ ...text, chosen, decoded: decodeText(text.bytes, chosen) });
+  };
+
+  return (
+    <>
+      <header class="toolbar" data-mojilytics-ui="">
+        <img class="logo" src="./icon/32.png" alt="" width={24} height={24} />
+        <h1>{APP_TITLE}</h1>
+        <button onClick={() => input.current?.click()} data-testid="open-file">
+          ファイルを開く
+        </button>
+        <input
+          ref={input}
+          type="file"
+          hidden
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            if (file) void open(file);
+          }}
+          data-testid="file-input"
+        />
+        {doc && (
+          <span class="file-name" title={doc.name} data-testid="file-name">
+            {doc.name}
+          </span>
+        )}
+        {text && (
+          <label class="encoding">
+            文字コード
+            <select value={text.chosen ?? "auto"} onChange={(e) => chooseEncoding(e.currentTarget.value)} data-testid="encoding">
+              <option value="auto">自動（{ENCODING_LABELS[text.chosen ? decodeText(text.bytes).encoding : text.decoded.encoding]}）</option>
+              {Object.entries(ENCODING_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {text?.markdown && (
+          <div class="view-switch" role="group" aria-label="Markdown の表示">
+            {(
+              [
+                ["rendered", "整形"],
+                ["source", "元の文字"],
+              ] as const
+            ).map(([view, label]) => (
+              <button key={view} aria-pressed={text.markdown!.view === view} onClick={() => setDoc({ ...text, markdown: { view } })} data-testid={`view-${view}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {pdf?.view && (
+          <span class="pdf-info" data-testid="pdf-info">
+            PDF・{fmt(pdf.view.pages.length)} ページ
+          </span>
+        )}
+      </header>
+      {error && (
+        <p class="error" role="alert" data-mojilytics-ui="" data-testid="error">
+          {error}
+        </p>
+      )}
+      {text?.decoded.replaced && (
+        <p class="warning" role="status" data-mojilytics-ui="" data-testid="replaced">
+          {ENCODING_LABELS[text.decoded.encoding]} として読めない文字があります（� で表示しています）。文字コードを選び直してください。
+        </p>
+      )}
+      {pdf?.progress && (
+        <p class="progress" role="status" data-mojilytics-ui="" data-testid="pdf-progress">
+          PDF を読み込んでいます…{pdf.progress.total > 0 && `（${fmt(pdf.progress.done)} / ${fmt(pdf.progress.total)} ページ）`}
+        </p>
+      )}
+      <main id="content" data-testid="content">
+        {text?.markdown?.view === "rendered" ? (
+          <article class="markdown-body" dangerouslySetInnerHTML={{ __html: markdownHtml }} />
+        ) : text ? (
+          <pre class="text-body">{text.decoded.text}</pre>
+        ) : pdf?.view ? (
+          <article class="pdf-body">
+            {pdf.view.pages.map((page, i) => (
+              <section key={i} class="pdf-page" data-page={i + 1}>
+                <h2 class="page-number" data-mojilytics-ui="">
+                  {fmt(i + 1)} ページ
+                </h2>
+                {page.lines.map((line, j) => (
+                  <p key={j}>{line}</p>
+                ))}
+              </section>
+            ))}
+          </article>
+        ) : pdf ? null : (
+          <section class="welcome" data-mojilytics-ui="">
+            <p>テキスト・Markdown・PDF のファイルをこの画面にドロップするか、「ファイルを開く」で選んでください。</p>
+            <p class="note">
+              ファイルはこのブラウザーの中で表示するだけで、どこにも送りません。表示したら、mojilytics
+              のアイコンをクリックすると、普通の Web ページと同じく分析・ハイライト・検索ができます。
+            </p>
+          </section>
+        )}
+      </main>
+      {pdf?.view?.pages.some((p) => p.headerFooter.length) && (
+        // ヘッダー・フッター・ページ番号は本文（<main>）の外に置く。mojilytics の「本文」では数えず、「すべて」では数える（viewer-spec 4.4）
+        <aside class="pdf-margins" aria-labelledby="pdf-margins-title" data-testid="pdf-margins">
+          <h2 id="pdf-margins-title" data-mojilytics-ui="">
+            ページの上下の文字（ヘッダー・フッター・ページ番号）
+          </h2>
+          <p class="note" data-mojilytics-ui="">
+            本文とは分けてここに置いています。mojilytics の「本文」では数えず、「すべて」では数えます。
+          </p>
+          {pdf.view.pages.map(
+            (page, i) =>
+              page.headerFooter.length > 0 && (
+                <div key={i} class="margin-page">
+                  <span class="page-number" data-mojilytics-ui="">
+                    {fmt(i + 1)} ページ
+                  </span>
+                  {page.headerFooter.map((line, j) => (
+                    <p key={j}>{line}</p>
+                  ))}
+                </div>
+              ),
+          )}
+        </aside>
+      )}
+      {dragging && (
+        <div class="drop-overlay" data-mojilytics-ui="">
+          ここにドロップして開く
+        </div>
+      )}
+    </>
+  );
+}
