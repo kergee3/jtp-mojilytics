@@ -5,7 +5,7 @@ Webページ内の日本語テキストを、文字と単語の両面から分�
 - 対象ブラウザ: Chrome 120 以上（Manifest V3）
 - 分析はすべてローカルで行い、ページ内容を外部に送信しない。単語の解析に使う辞書とモデル、PDF の読み取り（pdf.js）はパッケージに同梱する。外部と通信するのは、異体字の字形を表示するための Google Fonts の取得だけ（8.4 参照）
 - 決定事項の経緯は「21. 決定事項の記録」、各フェーズの手順と結果（実際のページでの確認、性能の計測）は [development.md](development.md) にまとめた
-- 版の歴史: v0.1〜v0.2（1.0.0〜1.3.0。文字の分析）、v2.0（2.0.0。姉妹版の jtp-wordlytics（単語の出現頻度の分析。wordlytics 1.0.0、コミット `d616fbe`。ストアには出していない）を統合した）。単語の章（0・9〜17・22 章）は wordlytics の spec v1.0 を元にした。統合の方針は development.md の「wordlytics の統合（Phase 10〜16）」。v2.1（2.1.0。PDF の分析を加えた。3.6・development.md の Phase 17）、v2.2（2.2.0。PDF をビューアーで開く。3.7・development.md の Phase 18〜19）
+- 版の歴史: v0.1〜v0.2（1.0.0〜1.3.0。文字の分析）、v2.0（2.0.0。姉妹版の jtp-wordlytics（単語の出現頻度の分析。wordlytics 1.0.0、コミット `d616fbe`。ストアには出していない）を統合した）。単語の章（0・9〜17・22 章）は wordlytics の spec v1.0 を元にした。統合の方針は development.md の「wordlytics の統合（Phase 10〜16）」。v2.1（2.1.0。PDF の分析を加えた。3.6・development.md の Phase 17。2.1.0 は公開せず、2.2.0 に含めた）、v2.2（2.2.0。PDF をビューアーで開く。3.7・development.md の Phase 18〜19）
 - 「wordlytics の Phase n」は jtp-wordlytics の開発のフェーズ（jtp-wordlytics の `docs/development.md`）を指す。単に「Phase n」と書いたものは、この拡張機能のフェーズ
 
 ---
