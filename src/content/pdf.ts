@@ -4,6 +4,7 @@
 
 import type { ContentToPanel } from "@/src/shared/messages";
 import { fetchPdf } from "@/src/shared/pdf-fetch";
+import { encodeBase64 } from "@/src/shared/base64";
 
 /**
  * このタブの文書が PDF か。Chrome の PDF ビューアーは <embed> で表示し、その中身は DOM から見えないので、
@@ -24,19 +25,6 @@ export async function readPdf(url: string = location.href): Promise<PdfMessage> 
   const t0 = performance.now();
   const fetched = await fetchPdf(url);
   if (!("buffer" in fetched)) return fetched;
-  const data = await toBase64(fetched.buffer);
+  const data = await encodeBase64(fetched.buffer);
   return { type: "pdf", url, bytes: fetched.buffer.byteLength, data, fetchMs: Math.round(performance.now() - t0) };
-}
-
-/** base64 にする。FileReader の data: URL は、文字列を少しずつつなぐより速い（数十 MB でも数十 ms） */
-function toBase64(buffer: ArrayBuffer): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = reader.result as string;
-      resolve(url.slice(url.indexOf(",") + 1));
-    };
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(new Blob([buffer]));
-  });
 }

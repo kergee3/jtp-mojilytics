@@ -9,6 +9,8 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https: http: data: blob:; object-src 'none'; base-uri 'none'"
     />
+    <!-- mojilytics から受け取れるビューアーの印。content は扱える受け渡しの版（src/bridge/handoff.ts。viewer-spec 4.5） -->
+    <meta name="mojilytics-viewer" content="1" />
     <title>mojilytics ビューアー</title>
     <link rel="icon" href="/icon/32.png" />
   </head>

@@ -6,7 +6,17 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from "./loaders/text";
 import { isMarkdownName, renderMarkdown } from "./loaders/markdown";
 import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
-import { fetchFile, UrlLoadError, urlFailureMessage } from "./loaders/url";
+import { fetchFile, UrlLoadError, urlFailureMessage, type FetchedFile } from "./loaders/url";
+import {
+  clearHandoffHash,
+  currentHandoffToken,
+  HANDOFF_NOT_RECEIVED,
+  HANDOFF_SUPERSEDED,
+  nextPaint,
+  replyHandoff,
+  waitForHandoff,
+} from "./loaders/handoff";
+import { HANDOFF_PROTOCOLS, type HandoffToViewer } from "@/src/bridge/handoff";
 
 const APP_TITLE = "mojilytics ビューアー";
 const REPO_URL = "https://github.com/kergee3/jtp-mojilytics";
@@ -37,6 +47,9 @@ type ViewerDocument = TextDocument | PdfDocument;
 
 const fmt = (n: number) => n.toLocaleString("ja-JP");
 
+/** ファイルを開いた結果。null は、開いている途中で別のファイルを開いた（受け渡しの返事に使う。viewer-spec 4.5） */
+type OpenResult = { ok: true } | { ok: false; message: string } | null;
+
 export function App() {
   const [doc, setDoc] = useState<ViewerDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,18 +61,37 @@ export function App() {
   const [loadingUrl, setLoadingUrl] = useState(false);
   const urlInput = useRef<HTMLInputElement>(null);
 
-  /** ファイル（ドロップ・選択）か URL を開く。形式は名前・MIME タイプ・中身の先頭で決める */
-  const open = async (source: File | string) => {
+  /** mojilytics からの受け渡しを待っている（viewer-spec 4.5）。stopWaiting で待つのをやめる */
+  const [receiving, setReceiving] = useState(false);
+  const stopWaiting = useRef<(() => void) | null>(null);
+
+  /**
+   * ファイル（ドロップ・選択）か URL、mojilytics から受け取った中身（FetchedFile）を開く。形式は名前・MIME タイプ・中身の先頭で決める。
+   * 受け取りを待っている間に別のファイルを開いたら、待つのをやめる
+   */
+  const open = async (source: File | string | FetchedFile, fromHandoff = false): Promise<OpenResult> => {
     const gen = ++generation.current;
     const current = () => gen === generation.current;
+    if (!fromHandoff && stopWaiting.current) {
+      stopWaiting.current();
+      stopWaiting.current = null;
+      clearHandoffHash();
+      setReceiving(false);
+    }
+    const fail = (message: string): OpenResult => {
+      setError(message);
+      return { ok: false, message };
+    };
     setError(null);
     setLoadingUrl(typeof source === "string");
     try {
       const file =
         typeof source === "string"
           ? await fetchFile(source)
-          : { name: source.name, bytes: new Uint8Array(await source.arrayBuffer()), mimeType: source.type.toLowerCase() };
-      if (!current()) return;
+          : source instanceof File
+            ? { name: source.name, bytes: new Uint8Array(await source.arrayBuffer()), mimeType: source.type.toLowerCase() }
+            : source;
+      if (!current()) return null;
       setLoadingUrl(false);
       const { bytes } = file;
       if (isPdfName(file.name) || file.mimeType === "application/pdf" || isPdfBytes(bytes)) {
@@ -69,14 +101,13 @@ export function App() {
           (done, total) => current() && setDoc({ kind: "pdf", name: file.name, progress: { done, total } }),
           () => !current(),
         );
-        if (!view || !current()) return;
+        if (!view || !current()) return null;
         if (view.noText) {
           setDoc(null);
-          setError(PDF_MESSAGES.noText);
-          return;
+          return fail(PDF_MESSAGES.noText);
         }
         setDoc({ kind: "pdf", name: file.name, view });
-        return;
+        return { ok: true };
       }
       setDoc({
         kind: "text",
@@ -85,18 +116,52 @@ export function App() {
         decoded: decodeText(bytes),
         ...((isMarkdownName(file.name) || file.mimeType === "text/markdown") && { markdown: { view: "rendered" as const } }),
       });
+      return { ok: true };
     } catch (e) {
-      if (!current()) return;
+      if (!current()) return null;
       setLoadingUrl(false);
       // URL が読めなかったときは、表示中のファイルを残す（入力を直して開き直せる）
-      if (e instanceof UrlLoadError) {
-        setError(urlFailureMessage(e.failure));
-        return;
-      }
+      if (e instanceof UrlLoadError) return fail(urlFailureMessage(e.failure));
       setDoc(null);
-      setError(e instanceof PdfReadError ? PDF_MESSAGES[e.kind] : `ファイルを読み込めませんでした（${e instanceof Error ? e.message : String(e)}）。`);
+      return fail(e instanceof PdfReadError ? PDF_MESSAGES[e.kind] : `ファイルを読み込めませんでした（${e instanceof Error ? e.message : String(e)}）。`);
     }
   };
+
+  /** mojilytics から受け取ったファイルを開き、表示し終えたら（開けなければ理由を付けて）返事をする（viewer-spec 4.5） */
+  const receive = async (msg: HandoffToViewer) => {
+    if (!HANDOFF_PROTOCOLS.includes(msg.protocol)) {
+      replyHandoff(msg.token, false, `受け渡しの版 ${msg.protocol} には対応していません（このビューアーの版: ${HANDOFF_PROTOCOLS.join(" ")}）。`);
+      return;
+    }
+    // 中身は写さずに開く（PDF は pdf.js の Worker に移る）
+    const result = await open({ name: msg.name, bytes: new Uint8Array(msg.data), mimeType: msg.mimeType.toLowerCase() }, true);
+    if (result?.ok) await nextPaint();
+    replyHandoff(msg.token, result?.ok ?? false, result === null ? HANDOFF_SUPERSEDED : result.ok ? undefined : result.message);
+  };
+
+  // URL に #handoff=番号 があれば、mojilytics からの受け渡しを待つ
+  useEffect(() => {
+    const token = currentHandoffToken();
+    if (!token) return;
+    setReceiving(true);
+    const done = () => {
+      stopWaiting.current = null;
+      clearHandoffHash();
+      setReceiving(false);
+    };
+    stopWaiting.current = waitForHandoff(
+      token,
+      (msg) => {
+        done();
+        void receive(msg);
+      },
+      () => {
+        done();
+        setError(HANDOFF_NOT_RECEIVED);
+      },
+    );
+    return () => stopWaiting.current?.();
+  }, []);
 
   // ウィンドウのどこにドロップしても開く
   useEffect(() => {
@@ -265,7 +330,11 @@ export function App() {
               </section>
             ))}
           </article>
-        ) : pdf ? null : (
+        ) : pdf ? null : receiving ? (
+          <p class="progress" role="status" data-mojilytics-ui="" data-testid="handoff-waiting">
+            mojilytics から PDF を受け取っています…
+          </p>
+        ) : (
           <section class="welcome" data-mojilytics-ui="">
             <p>テキスト・Markdown・PDF のファイルをこの画面にドロップするか、「ファイルを開く」で選んでください。</p>
             <p>

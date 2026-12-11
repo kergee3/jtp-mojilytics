@@ -12,8 +12,16 @@ export const FIXED_TAB_ID: number | null = (() => {
   return v ? Number(v) : null;
 })();
 
+/** 固定の対象のタブ。「ビューアーで開く」で開いたタブに移す（spec 3.7。固定のパネルはタブの切り替えに付いていかないため） */
+let fixedTabId = FIXED_TAB_ID;
+
+/** 固定の対象を別のタブに移す（URL に ?tabId= があるときだけ） */
+export function retargetFixedTab(tabId: number) {
+  if (FIXED_TAB_ID !== null) fixedTabId = tabId;
+}
+
 export async function resolveTargetTab(): Promise<chrome.tabs.Tab | undefined> {
-  if (FIXED_TAB_ID !== null) return chrome.tabs.get(FIXED_TAB_ID);
+  if (fixedTabId !== null) return chrome.tabs.get(fixedTabId);
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab;
 }

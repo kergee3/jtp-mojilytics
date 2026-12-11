@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <!-- 受け取っても開けなかったと返すビューアー（tests/e2e/viewer/handoff.spec.ts。spec 3.7・viewer-spec 4.5） -->
+    <meta name="mojilytics-viewer" content="1" />
+    <title>開けないビューアー</title>
+  </head>
+  <body>
+    <main><p>このビューアーは受け取ったファイルを開けません。</p></main>
+    <script>
+      window.addEventListener("message", (e) => {
+        if (e.source !== window || e.data?.type !== "mojilytics:handoff") return;
+        window.postMessage({ type: "mojilytics:handoff-result", token: e.data.token, ok: false, message: "テスト用の理由" }, location.origin);
+      });
+    </script>
+  </body>
+</html>

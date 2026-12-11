@@ -26,7 +26,7 @@ import type { TokenTable } from "@/src/core/word/token-table";
 import { DEFAULT_TAB, loadLastTab, saveLastTab, type PanelTab } from "@/src/shared/last-tab";
 import { DEFAULT_SETTINGS, loadSettings, panelZoom, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
 import { loadTermText, saveTermText, watchTermText } from "@/src/shared/term-store";
-import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab } from "./connection";
+import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab, retargetFixedTab } from "./connection";
 import { INJECT_FAILURE_MESSAGES } from "@/src/shared/inject-error";
 import { AnalyzerClient, type AnalyzerStatus } from "./analyzer-client";
 import { CharPickContext, type CharPick } from "./CharList";
@@ -37,7 +37,11 @@ import { SearchView, type SearchResult } from "./SearchView";
 import { WordList, type PickState, type PickTarget } from "./WordList";
 import { CooccurList } from "./CooccurList";
 import { TermEditor } from "./TermEditor";
-import { decodeBase64, PDF_MESSAGES, PdfReadError, readPdfText } from "./pdf-reader";
+import { PDF_MESSAGES, PdfReadError, readPdfText } from "./pdf-reader";
+import { decodeBase64, encodeBase64 } from "@/src/shared/base64";
+import { handoffFileName, handoffUrl } from "@/src/bridge/handoff";
+import { viewerPermission, type ViewerInfo } from "@/src/bridge/viewers";
+import { HANDOFF_MESSAGES, isHandoffTab, permissionMessage, resolvePdfViewer, waitForTabComplete, type PendingHandoff } from "./viewer-handoff";
 import { fetchPdf, type PdfFetchError } from "@/src/shared/pdf-fetch";
 import { PdfSearch } from "./pdf-search";
 
@@ -50,6 +54,8 @@ interface PdfDocument {
   fetchMs: number;
   transferMs: number;
   extractMs: number;
+  /** PDF の中身（base64）。「ビューアーで開く」で渡す（spec 3.7。2.2.0 から） */
+  data: string;
 }
 
 /** PDF を読めなかったときの表示（spec 3.6） */
@@ -65,8 +71,11 @@ const mb = (bytes: number) => (Math.round((bytes / 1024 / 1024) * 10) / 10).toLo
 const PDF_SCOPE_TITLE = "PDF には本文を見分ける手がかりがなく、PDF の表示の中で選んだ範囲も読めないため、PDF ではすべての文字を数えます";
 
 type State =
-  /** pdf は PDF からテキストを取り出している進み具合（取り出し終えたページの数。spec 3.6） */
-  | { status: "analyzing"; pdf?: { done: number; total: number } }
+  /**
+   * pdf は PDF からテキストを取り出している進み具合（取り出し終えたページの数。spec 3.6）。
+   * handoff はビューアーのタブに PDF を渡している（spec 3.7）
+   */
+  | { status: "analyzing"; pdf?: { done: number; total: number }; handoff?: boolean }
   /** version は分析結果を受け取るたびに増える（ハイライトと検索を付け直すきっかけにする） */
   /**
    * changed: 分析した後にページが変わった（content: 内容が変わった / url: 同じタブの中で別の画面に移った /
@@ -246,6 +255,14 @@ export function App() {
   const pdfSearch = useRef<PdfSearch | null>(null);
   /** 表示している結果が PDF か。ページへのハイライト・移動の要求を送らない */
   const pdfMode = useRef(false);
+  /** PDF を渡すビューアー（spec 3.7）。ボタンを押した処理の中で権限を求めるので、先に決めておく */
+  const [pdfViewer, setPdfViewer] = useState<ViewerInfo | null>(null);
+  /** 渡そうとしている PDF。開いたビューアーのタブを分析するときに、先に渡す */
+  const pendingHandoff = useRef<PendingHandoff | null>(null);
+  /** 「ビューアーで開く」を押してから、新しいタブを開くまで（ボタンを押せなくする） */
+  const [openingViewer, setOpeningViewer] = useState(false);
+  /** 「ビューアーで開く」で、タブを開けなかった理由（権限が許可されなかったなど） */
+  const [handoffNotice, setHandoffNotice] = useState<string | null>(null);
 
   /** 抽出したテキストを解析 Worker に渡す */
   const tokenize = useCallback((res: AnalysisResult) => {
@@ -326,6 +343,8 @@ export function App() {
       update({ status: "analyzing", pdf: { done: 0, total: 0 } });
       const t0 = performance.now();
       try {
+        // 「ビューアーで開く」のために base64 で持っておく。pdf.js に渡した ArrayBuffer は Worker に移って空になるので、その前に変換する
+        const data = typeof msg.data === "string" ? msg.data : await encodeBase64(msg.data);
         const text = await readPdfText(
           typeof msg.data === "string" ? await decodeBase64(msg.data) : msg.data,
           (done, total) => update({ status: "analyzing", pdf: { done, total } }),
@@ -333,7 +352,7 @@ export function App() {
         );
         if (!text || gen !== generation.current) return;
         const { url, bytes, fetchMs } = msg;
-        pdfDoc.current = { url, title: text.title, pages: text.pages, bytes, fetchMs, transferMs, extractMs: Math.round(performance.now() - t0) };
+        pdfDoc.current = { url, title: text.title, pages: text.pages, bytes, fetchMs, transferMs, extractMs: Math.round(performance.now() - t0), data };
         showPdf(gen);
       } catch (e) {
         if (gen !== generation.current) return;
@@ -362,6 +381,7 @@ export function App() {
     connection.current?.close(); // Content Script はハイライトを消す
     connection.current = null;
     setState({ status: "analyzing" });
+    setHandoffNotice(null);
     setHighlightResult(null);
     setSearchResult(null);
     setCurrentHit(-1);
@@ -379,6 +399,17 @@ export function App() {
       return;
     }
     targetTabId.current = target.id;
+    // 「ビューアーで開く」で開いたタブ（spec 3.7）: 読み込みが終わるのを待ち、分析の前に PDF を渡す
+    const handoff = pendingHandoff.current && isHandoffTab(target, pendingHandoff.current) ? pendingHandoff.current : null;
+    if (handoff) {
+      update({ status: "analyzing", handoff: true });
+      if (target.status !== "complete" && !(await waitForTabComplete(target.id))) {
+        if (gen === generation.current && pendingHandoff.current === handoff) pendingHandoff.current = null;
+        update({ status: "error", message: HANDOFF_MESSAGES.timeout });
+        return;
+      }
+      if (gen !== generation.current) return;
+    }
     try {
       const conn = await injectAndConnect(
         target.id,
@@ -425,6 +456,20 @@ export function App() {
             // Content Script は同じ URL だと判断した。パネルが持っていなければ（届く前に別の PDF を読んだなど）読み直す
             if (pdfDoc.current && sameDocument(pdfDoc.current.url, msg.url)) showPdf(gen);
             else connection.current?.send({ type: "analyze", options: { includeRuby: current.includeRuby, includeHidden: current.includeHidden }, scope: "all" });
+          } else if (msg.type === "handoffResult") {
+            if (!handoff || msg.token !== handoff.token) return;
+            if (pendingHandoff.current === handoff) pendingHandoff.current = null;
+            if (msg.result !== "shown") {
+              setState({ status: "error", message: HANDOFF_MESSAGES[msg.result], ...(msg.message ? { detail: msg.message } : {}) });
+              return;
+            }
+            // ビューアーが表示し終えたので、そのタブを分析する
+            requestedAt.current = performance.now();
+            connection.current?.send({
+              type: "analyze",
+              options: { includeRuby: current.includeRuby, includeHidden: current.includeHidden },
+              scope: scopeRef.current,
+            });
           } else if (msg.type === "pdfError") {
             setState({ status: "error", message: pdfErrorMessage(msg), detail: msg.message });
           } else if (msg.type === "highlighted") {
@@ -444,6 +489,10 @@ export function App() {
         return;
       }
       connection.current = conn;
+      if (handoff) {
+        conn.send({ type: "handoff", token: handoff.token, name: handoff.name, mimeType: "application/pdf", data: handoff.data });
+        return;
+      }
       requestedAt.current = performance.now();
       conn.send({
         type: "analyze",
@@ -476,6 +525,11 @@ export function App() {
       void analyze();
     });
   }, [analyze]);
+
+  // PDF を渡すビューアーを決めておく（spec 3.7）
+  useEffect(() => {
+    void resolvePdfViewer().then(setPdfViewer);
+  }, []);
 
   // 用語辞書を読み込み、変わったら（編集画面・「用語に登録」・別のサイドパネルでの保存）数え直す
   useEffect(() => {
@@ -677,6 +731,44 @@ export function App() {
 
   const requestFileAccess = async () => {
     if (await chrome.permissions.request(FILE_ACCESS)) void analyze(true);
+  };
+
+  /**
+   * 「ビューアーで開く」（spec 3.7）: ビューアーの出どころの権限を求め、元のタブの右隣にビューアーを開く。
+   * 開いたタブに移ると、パネルはそのタブを分析しにいき（analyze）、分析の前に PDF を渡す
+   */
+  const openInViewer = async () => {
+    const viewer = pdfViewer;
+    const doc = pdfDoc.current;
+    if (!viewer || !doc) return;
+    setHandoffNotice(null);
+    setOpeningViewer(true);
+    try {
+      // 権限はユーザーの操作の中で求める必要があるので、ほかの await より前に呼ぶ。許可済みなら確認は出ない
+      const granted = await chrome.permissions.request(viewerPermission(viewer)).catch(() => false);
+      if (!granted) {
+        setHandoffNotice(permissionMessage(viewer));
+        return;
+      }
+      const source = await resolveTargetTab();
+      const token = crypto.randomUUID();
+      const pending: PendingHandoff = { token, viewer, name: handoffFileName(doc.url), data: doc.data };
+      pendingHandoff.current = pending;
+      const tab = await chrome.tabs.create({
+        url: handoffUrl(viewer.url, token),
+        ...(source?.id !== undefined ? { index: source.index + 1, openerTabId: source.id, windowId: source.windowId } : {}),
+      });
+      // タブに固定したパネル（?tabId=。E2E）はタブの切り替えに付いていかないので、自分で対象を移して分析する
+      if (FIXED_TAB_ID !== null && tab.id !== undefined) {
+        retargetFixedTab(tab.id);
+        void analyze();
+      }
+    } catch (e) {
+      pendingHandoff.current = null;
+      setHandoffNotice(`ビューアーを開けませんでした（${e instanceof Error ? e.message : String(e)}）。`);
+    } finally {
+      setOpeningViewer(false);
+    }
   };
 
   // --- 単語・フレーズの集計（wordlytics から） ---
@@ -1118,9 +1210,11 @@ export function App() {
 
       {state.status === "analyzing" && (
         <p class="status" role="status" data-testid="analyzing">
-          {state.pdf
-            ? `PDF から文字を取り出しています…${state.pdf.total > 0 ? ` ${fmt(state.pdf.done)} / ${fmt(state.pdf.total)} ページ` : ""}`
-            : "分析中…"}
+          {state.handoff
+            ? "ビューアーに PDF を渡しています…"
+            : state.pdf
+              ? `PDF から文字を取り出しています…${state.pdf.total > 0 ? ` ${fmt(state.pdf.done)} / ${fmt(state.pdf.total)} ページ` : ""}`
+              : "分析中…"}
         </p>
       )}
       {state.status === "idle" && (
@@ -1224,11 +1318,28 @@ export function App() {
             </p>
             {result.pdf && (
               <p class="note" data-testid="pdf-note">
-                PDF では、ページの中のハイライトと出現への移動は使えません。
+                PDF では、ページの中のハイライトと出現への移動は使えません。{pdfViewer && "ビューアーで開くと使えます。"}
                 {result.pdf.headerFooterLines > 0 &&
                   (result.pdf.headerFooterIncluded
                     ? `ヘッダー・フッター・ページ番号（${fmt(result.pdf.headerFooterLines)} 行）も数えています。`
                     : `ヘッダー・フッター・ページ番号（${fmt(result.pdf.headerFooterLines)} 行）は数えていません（設定で数えられます）。`)}
+              </p>
+            )}
+            {result.pdf && pdfViewer && (
+              <p class="open-viewer">
+                <button
+                  onClick={openInViewer}
+                  disabled={openingViewer}
+                  title={`${pdfViewer.name}の新しいタブで開きます`}
+                  data-testid="open-in-viewer"
+                >
+                  ビューアーで開く
+                </button>
+              </p>
+            )}
+            {handoffNotice && (
+              <p class="status error" role="alert" data-testid="handoff-notice">
+                {handoffNotice}
               </p>
             )}
             {result.scope === "selection" && (

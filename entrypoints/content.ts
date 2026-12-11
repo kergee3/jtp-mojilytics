@@ -9,6 +9,7 @@ import { SearchSession } from "@/src/content/search-session";
 import { VariantPopup } from "@/src/content/variant-popup";
 import { currentSelectionRange, isUsableRange, watchSelection } from "@/src/content/selection";
 import { isPdfDocument, readPdf } from "@/src/content/pdf";
+import { deliverHandoff } from "@/src/content/handoff";
 import { analyzeText } from "@/src/core/stats";
 import { graphemes } from "@/src/core/segment";
 import { charTypeOf } from "@/src/core/char-type";
@@ -222,6 +223,10 @@ export default defineContentScript({
               occurrenceSeq = -1;
               searchSession.clear();
               variantPopup.refresh();
+              break;
+            case "handoff":
+              // ビューアーのタブ（spec 3.7）: ページに PDF を渡し、ビューアーの返事をパネルへ返す。パネルは返事を受けてから分析する
+              void deliverHandoff(msg).then(send, sendError);
               break;
             case "showMainArea":
               mainArea.clear();

@@ -9,6 +9,7 @@ import type { HighlightClassId, HighlightRequest } from "@/src/core/highlight-cl
 import type { SearchOptions } from "@/src/core/search";
 import type { VariantSet } from "@/src/core/variants";
 import type { TokenTable } from "@/src/core/word/token-table";
+import type { HandoffMimeType } from "@/src/bridge/handoff";
 
 export const PORT_NAME = "mojilytics";
 
@@ -48,7 +49,12 @@ export type PanelToContent =
   /** 出現のハイライトを消す（漢字分類のハイライトは消さない） */
   | { type: "clearOccurrences" }
   /** 本文として数えた文字に色を付ける（show が偽なら消す）。色を付けるときは本文の先頭へスクロールする（spec 3.5） */
-  | { type: "showMainArea"; show: boolean };
+  | { type: "showMainArea"; show: boolean }
+  /**
+   * ビューアーのタブにファイルを渡す（spec 3.7。2.2.0 から）。data は base64。Content Script はページがビューアーである
+   * ことを確かめ、受け渡しの版を選んで（src/bridge/handoff.ts）ページに渡し、ビューアーの返事を handoffResult で返す
+   */
+  | { type: "handoff"; token: string; name: string; mimeType: HandoffMimeType; data: string };
 
 /** ヒット一覧に表示する 1 件（前後の文字付き） */
 export interface SearchHitView {
@@ -133,6 +139,15 @@ export const POPUP_PAGE = "variant-popup.html";
 
 export type PageChangeReason = "content" | "url" | "selection";
 
+/**
+ * ビューアーへの受け渡しの結果（spec 3.7）。shown: ビューアーが表示し終えた / notViewer: ビューアーの印か URL の番号が合わない /
+ * protocol: 受け渡しの版が合わない / failed: ビューアーが開けなかった / timeout: ビューアーの返事が来ない
+ */
+export type HandoffResult = "shown" | "notViewer" | "protocol" | "failed" | "timeout";
+
+/** Content Script がビューアーの返事を待つ時間（ms。spec 3.7） */
+export const HANDOFF_TIMEOUT_MS = 60_000;
+
 export type ContentToPanel =
   | ({ type: "analysis" } & AnalysisResult)
   /**
@@ -154,6 +169,8 @@ export type ContentToPanel =
   | { type: "highlighted"; seq: number; ranges: number; truncated: boolean; elapsedMs: number }
   /** 単語の出現のハイライトの結果（highlightWord への応答）。total は出現の数 */
   | { type: "wordHighlighted"; seq: number; total: number; ranges: number; truncated: boolean }
+  /** handoff の結果（spec 3.7）。message は、failed のときのビューアーの理由と、ほかの失敗の元のエラー */
+  | { type: "handoffResult"; token: string; result: HandoffResult; message?: string }
   /**
    * 検索結果。total はヒット数、hits は先頭から MAX_LISTED_HITS 件まで。
    * truncated はヒット数の上限（MAX_HITS）で打ち切ったか。error は正規表現が不正なときのメッセージ
