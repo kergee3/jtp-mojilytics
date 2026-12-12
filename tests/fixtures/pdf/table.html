@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>PDF の表</title>
+<!-- PDF の E2E テスト用（印刷して PDF にする。tests/e2e/fixtures.ts の pdfFixture）。
+     罫線で囲まれた表（結合セルと、セルの中で折り返す語を含む）を、ビューアーが表の形で表示することを確かめる -->
+<style>
+  body { margin: 0; font-family: "Noto Sans CJK JP", "Yu Gothic", "Hiragino Sans", sans-serif; font-size: 14px; line-height: 1.6; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  p { margin: 0 0 12px; }
+  table { border-collapse: collapse; margin-bottom: 16px; }
+  td { border: 1px solid #333; padding: 4px; width: 5em; vertical-align: top; }
+</style>
+</head>
+<body>
+<h1>授業時数の表</h1>
+<p>この資料は、町の小学校の授業時数をまとめたものです。各学年の授業時数は、学習指導要領に定める標準の時数をもとに、学校ごとの行事や地域の活動を考えて決めています。来年度も同じ時数で計画を立てる予定です。</p>
+<table>
+  <tr><td colspan="2">区分</td><td>第1学年</td><td>第2学年</td></tr>
+  <tr><td rowspan="2">各教科の授業時数</td><td>国語</td><td>306</td><td>315</td></tr>
+  <tr><td>算数</td><td>136</td><td>175</td></tr>
+  <tr><td colspan="2">総授業時数</td><td>850</td><td>910</td></tr>
+</table>
+<p>備考: この表の授業時数の一単位時間は、四十五分とします。</p>
+</body>
+</html>

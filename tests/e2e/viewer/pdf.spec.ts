@@ -75,6 +75,40 @@ test("basic.pdf: 行・セルで折り返した語をつなぎ、検索のハイ
   ]);
 });
 
+test("table.pdf: 罫線で囲まれた表を、結合セルも含めて表の形で表示する。数はパネルの PDF の分析と同じ", async ({ context, extensionId, origin }) => {
+  // 拡張機能のパネルの PDF の分析でも、セルの中で折り返した語がつながる
+  const ext = await openTarget(context, extensionId, `${origin}/pdf/table.pdf`);
+  await expect(ext.panel.getByTestId("pdf-label")).toHaveText("PDF・1 ページ");
+  const pdfTotal = await total(ext.panel);
+  await ext.panel.getByTestId("tab-search").click();
+  await ext.panel.getByTestId("search-input").fill("各教科の授業時数");
+  await expect(ext.panel.getByTestId("search-count")).toHaveText("1 / 1 件");
+
+  const viewer = await openViewer(context, origin, await pdfFile(origin, "table"));
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・1 ページ");
+  const page = viewer.locator(".pdf-page");
+  // 題名・前の段落・表・備考の順
+  await expect(page.locator(":scope > p, :scope > table")).toHaveCount(4);
+  await expect(page.locator(":scope > *").nth(3)).toHaveJSProperty("tagName", "TABLE");
+  const rows = page.locator(".pdf-table tr");
+  await expect(rows).toHaveCount(4);
+  expect(await rows.evaluateAll((trs) => trs.map((tr) => [...tr.children].map((td) => {
+    const cell = td as HTMLTableCellElement;
+    return cell.textContent + (cell.rowSpan > 1 ? `[r${cell.rowSpan}]` : "") + (cell.colSpan > 1 ? `[c${cell.colSpan}]` : "");
+  })))).toEqual([
+    ["区分[c2]", "第1学年", "第2学年"],
+    ["各教科の授業時数[r2]", "国語", "306", "315"],
+    ["算数", "136", "175"],
+    ["総授業時数[c2]", "850", "910"],
+  ]);
+
+  const panel = await openPanelFor(context, extensionId, viewer);
+  expect(await total(panel)).toBe(pdfTotal);
+  await panel.getByTestId("tab-search").click();
+  await panel.getByTestId("search-input").fill("各教科の授業時数");
+  await expect(panel.getByTestId("search-count")).toHaveText("1 / 1 件");
+});
+
 test("文字のない PDF・パスワード付きの PDF は、理由を示す", async ({ context, origin }) => {
   const viewer = await openViewer(context, origin, await pdfFile(origin, "image-only"));
   await expect(viewer.getByTestId("error")).toHaveText("この PDF には文字のデータがありません（画像だけの PDF など）。");

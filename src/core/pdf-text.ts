@@ -1,6 +1,8 @@
 // PDF のテキストの組み立て（spec 3.6。2.1.0 から）。pdf.js が返す文字の断片（位置と文字）から、
 // 見た目の行で切れたテキストをつなぎ直し、ヘッダー・フッター・ページ番号を見分ける。
 // pdf.js にも拡張機能の API にも依存しない純粋な関数にする（サイドパネルと、Phase 18 のファイルビューアーが使う）。
+
+import { findTables, type PdfTableLayout } from "./pdf-table";
 //
 // 0. 読めないフォント: 文字の対応表（ToUnicode）がなく、字の番号がそのまま文字になったフォントの断片は除く
 // 1. 断片を「かけら」にまとめる: 同じ基準線の上で続いて並ぶ断片。間が大きく空いたら（表のセル・段組み）別のかけらにする
@@ -9,6 +11,7 @@
 // 3. つなぎ直し: 右端まで詰まったかけらを、同じ列のすぐ下のかけらとつなぐ。表のセルの中で折り返した行もつなぐ
 //    （セルを左から右へ描く PDF では、同じ列の下の行が少し後に来るので、間にある別の列のかけらは飛ばして探す）
 // 4. 出力: つないだ行ごとに改行、ページの間も改行。日本語どうしは何も挟まずにつなぎ、ほかは空白を挟む
+// 表: 罫線で囲まれた表（src/core/pdf-table.ts）は、1 つのかけらとして読む順に入れ、セルごとに行をつなぐ。出力ではセルを 1 行ずつにする
 
 /** pdf.js のテキストの断片（TextItem）から、組み立てに使うものだけを取り出したもの */
 export interface PdfTextItem {
@@ -25,13 +28,40 @@ export interface PdfTextItem {
   vertical?: boolean;
   /** フォントの名前（pdf.js の fontName。文書の中で同じフォントを見分けるのに使う） */
   font?: string;
+  /** 回した文字（横向きのページなど。表を見分けない） */
+  rotated?: boolean;
+}
+
+/** 表の罫線になりうる縦横の線分（PDF の座標）。横線は y が at で x が from〜to、縦線は x が at で y が from〜to */
+export interface PdfRule {
+  horizontal: boolean;
+  at: number;
+  from: number;
+  to: number;
 }
 
 export interface PdfPageText {
   /** ページの範囲 [x0, y0, x1, y1]（pdf.js の page.view） */
   view: [number, number, number, number];
   items: PdfTextItem[];
+  /** 縦横の線分（表を見分けるのに使う。なければ表を探さない） */
+  rules?: PdfRule[];
 }
+
+/** 表のセル。lines はセルの中のつないだ行（空のセルは空） */
+export interface PdfTableCell {
+  lines: string[];
+  rowSpan: number;
+  colSpan: number;
+}
+
+/** 表。rows は格子の行ごとの、その行から始まるセル（左から。HTML の表と同じ並べ方） */
+export interface PdfTable {
+  rows: PdfTableCell[][];
+}
+
+/** ページの本文の並びの 1 つ: つないだ行か表 */
+export type PdfBlock = string | PdfTable;
 
 export interface PdfTextOptions {
   /** ヘッダー・フッター・ページ番号を含める（既定では除く。spec 3.6・Q51） */
@@ -47,6 +77,8 @@ export interface PdfText {
   headerFooterLines: number;
   /** ページごとの、ヘッダー・フッター・ページ番号と見なした行（ページの中の順。含めたかどうかに関わらない。ビューアーが本文の外に置く） */
   headerFooter: string[][];
+  /** ページごとの、text に入れた行と表の並び（ビューアーが表を表の形で描く。表のセルの行は text では 1 行ずつ） */
+  blocks: PdfBlock[][];
 }
 
 /** 同じ基準線の上で続いて並ぶ断片のまとまり */
@@ -59,6 +91,8 @@ interface Piece {
   size: number;
   vertical: boolean;
   headerFooter: boolean;
+  /** 表（left・right・y は外枠の左右と上端） */
+  table?: PdfTable;
 }
 
 /** 大きさの分からない断片の大きさ（pt） */
@@ -132,12 +166,13 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
   const drawn = pages.map((p, i) => piecesOf(p, i, unreadable));
   const headerFooterLines = markHeaderFooter(pages, drawn);
   const pieces = drawn.map(readingOrder);
-  const body = pieces.map((ps) => ps.filter((p) => !p.vertical && !p.headerFooter));
+  const body = pieces.map((ps) => ps.filter((p) => !p.vertical && !p.headerFooter && !p.table));
   // 行送りはページごとに求める（スライドの PDF はページによって違う）。見本の少ないページは PDF 全体の値を使う
   const docPitch = linePitch(body).pitch;
   const parts: string[] = [];
   const pageStarts: number[] = [];
   const headerFooter: string[][] = [];
+  const blocks: PdfBlock[][] = [];
   let length = 0;
   pieces.forEach((ps, i) => {
     if (i > 0) {
@@ -149,18 +184,26 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
     const next = continuations(ps, body[i]!, own.samples >= MIN_PITCH_SAMPLES ? own.pitch : docPitch);
     const continued = new Set(next.values());
     const lines: string[] = [];
+    const pageBlocks: PdfBlock[] = [];
     headerFooter.push(ps.filter((p) => p.headerFooter).map((p) => p.text));
     for (const p of ps) {
+      if (p.table) {
+        pageBlocks.push(p.table);
+        for (const row of p.table.rows) for (const cell of row) lines.push(...cell.lines);
+        continue;
+      }
       if (continued.has(p) || (p.headerFooter && !options.includeHeaderFooter)) continue;
       let line = p.text;
       for (let cur = p, b = next.get(p); b; cur = b, b = next.get(b)) line += separator(cur.text, b.text) + b.text;
       lines.push(line);
+      pageBlocks.push(line);
     }
+    blocks.push(pageBlocks);
     const page = lines.join("\n");
     parts.push(page);
     length += page.length;
   });
-  return { text: parts.join(""), pageStarts, headerFooterLines, headerFooter };
+  return { text: parts.join(""), pageStarts, headerFooterLines, headerFooter, blocks };
 }
 
 /**
@@ -191,26 +234,38 @@ function unreadableFonts(pages: PdfPageText[]): Set<string> {
   return fonts;
 }
 
-/** 断片を、同じ基準線の上で続いて並ぶかけらにまとめる。縦書きは pdf.js の行末の印で区切る。読めないフォントの断片は除く */
+/**
+ * 断片を、同じ基準線の上で続いて並ぶかけらにまとめる。縦書きは pdf.js の行末の印で区切る。読めないフォントの断片は除く。
+ * 表は、表の中の最初の断片の所に、表のかけらを 1 つ置く
+ */
 function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>): Piece[] {
+  const skip = (it: PdfTextItem) => !!it.font && unreadable.has(it.font);
+  const { inTable } = page.rules?.length ? findTables(page.items, page.rules, skip) : { inTable: new Map<PdfTextItem, PdfTableLayout>() };
+  const placed = new Set<PdfTableLayout>();
   const pieces: Piece[] = [];
   let cur: Piece | null = null;
   /** 空白の断片を挟んだ */
   let space = false;
   const flush = () => {
     if (cur) {
-      cur.text = cur.text
-        .replace(RADICALS, unifyRadical)
-        .replace(/^[ \t]+|[ \t]+$/g, "")
-        .replace(JA_SPACES, "");
+      cur.text = tidy(cur.text);
       if (cur.text) pieces.push(cur);
     }
     cur = null;
     space = false;
   };
   for (const it of page.items) {
-    if (it.font && unreadable.has(it.font)) {
+    if (skip(it)) {
       if (it.hasEOL) flush();
+      continue;
+    }
+    const table = inTable.get(it);
+    if (table) {
+      flush();
+      if (!placed.has(table)) {
+        placed.add(table);
+        pieces.push(tablePiece(table, index));
+      }
       continue;
     }
     if (it.vertical) {
@@ -242,6 +297,81 @@ function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>): Pi
   }
   flush();
   return pieces;
+}
+
+/** かけらの文字の後始末: 部首の文字を漢字に戻し、両端の空白と日本語の字の間の半角空白を除く */
+const tidy = (text: string) =>
+  text
+    .replace(RADICALS, unifyRadical)
+    .replace(/^[ \t]+|[ \t]+$/g, "")
+    .replace(JA_SPACES, "");
+
+/** 表のかけら。上端の位置で読む順に入れる。大きさは、セルの中の字の大きさの中央の値 */
+function tablePiece(t: PdfTableLayout, index: number): Piece {
+  const sizes = t.cells.flatMap((c) => c.items.filter((it) => it.str.trim() && it.height > 0).map((it) => it.height)).sort((a, b) => a - b);
+  const rows: PdfTableCell[][] = Array.from({ length: t.rows }, () => []);
+  for (const c of t.cells) rows[c.row]!.push({ lines: cellLines(c.items, c.right), rowSpan: c.rowSpan, colSpan: c.colSpan });
+  return {
+    page: index,
+    text: "",
+    left: t.left,
+    right: t.right,
+    y: t.top,
+    size: sizes[Math.floor(sizes.length / 2)] ?? DEFAULT_SIZE,
+    vertical: false,
+    headerFooter: false,
+    table: { rows },
+  };
+}
+
+/**
+ * セルの中の行。基準線の近い断片を 1 行にまとめて上から並べ、右端まで詰まった行は次の行とつなぐ（本文と同じ。
+ * 右端はセルの中のいちばん長い行の右端）。箇条書きの印・番号で始まる行はつながない。縦書きのセルは右の行から並べてつなぐ
+ */
+function cellLines(items: PdfTextItem[], cellRight: number): string[] {
+  const texts = items.filter((it) => it.str.trim());
+  if (!texts.length) return [];
+  if (texts.every((it) => it.vertical)) {
+    const text = tidy([...texts].sort((a, b) => b.x - a.x || b.y - a.y).map((it) => it.str).join(""));
+    return text ? [text] : [];
+  }
+  const rows: { y: number; size: number; items: PdfTextItem[] }[] = [];
+  for (const it of [...items].filter((it) => !it.vertical).sort((a, b) => b.y - a.y)) {
+    const size = it.height > 0 ? it.height : DEFAULT_SIZE;
+    const row = rows.at(-1);
+    if (row && row.y - it.y <= SAME_LINE * Math.max(size, row.size)) {
+      row.items.push(it);
+      row.size = Math.max(row.size, it.str.trim() ? size : 0);
+    } else rows.push({ y: it.y, size: it.str.trim() ? size : 0, items: [it] });
+  }
+  const lines: { text: string; right: number; size: number }[] = [];
+  for (const row of rows) {
+    let text = "";
+    let right = -Infinity;
+    let space = false;
+    for (const it of row.items.sort((a, b) => a.x - b.x)) {
+      if (!it.str.trim()) {
+        space ||= text.length > 0 && it.str.length > 0;
+        continue;
+      }
+      const size = it.height > 0 ? it.height : DEFAULT_SIZE;
+      if (text && (space || it.x - right > SPACE_GAP * size) && !text.endsWith(" ") && needsSpace(text, it.str)) text += " ";
+      text += it.str;
+      right = Math.max(right, it.x + it.width);
+      space = false;
+    }
+    text = tidy(text);
+    if (text) lines.push({ text, right, size: row.size || DEFAULT_SIZE });
+  }
+  const full = Math.min(cellRight, Math.max(...lines.map((l) => l.right)));
+  const out: string[] = [];
+  lines.forEach((l, i) => {
+    const prev = lines[i - 1];
+    const slack = prev && (LATIN.test(lastChar(prev.text)) ? prev.size * 6 : prev.size * 1.5);
+    if (prev && prev.right >= full - slack! && !LIST_MARKER.test(l.text)) out[out.length - 1] += separator(out.at(-1)!, l.text) + l.text;
+    else out.push(l.text);
+  });
+  return out;
 }
 
 /**
@@ -327,7 +457,7 @@ function markHeaderFooter(pages: PdfPageText[], pieces: Piece[][]): number {
   pages.forEach((page, i) => {
     const [, y0, , y1] = page.view;
     const band = (y1 - y0) * EDGE_BAND;
-    const flat = pieces[i]!.filter((p) => !p.vertical);
+    const flat = pieces[i]!.filter((p) => !p.vertical && !p.table);
     const baselines = [...new Set(flat.map((p) => Math.round(p.y)))].sort((a, b) => b - a);
     const top = new Set(baselines.slice(0, 2));
     const bottom = new Set(baselines.slice(-2));
@@ -407,11 +537,11 @@ function continuations(all: Piece[], body: Piece[], pitch: number): Map<Piece, P
   const colRight = columnRights(body);
   for (let i = 0; i < all.length; i++) {
     const a = all[i]!;
-    if (a.vertical || a.headerFooter) continue;
+    if (a.vertical || a.headerFooter || a.table) continue;
     let b: Piece | undefined;
     for (let j = i + 1; j < all.length && j <= i + LOOKAHEAD; j++) {
       const p = all[j]!;
-      if (p.vertical) break;
+      if (p.vertical || p.table) break;
       if (p.headerFooter || taken.has(p)) continue;
       if (overlaps(a, p)) {
         b = p;

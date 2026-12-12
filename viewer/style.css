@@ -201,6 +201,22 @@ main {
   margin: 0 0 0.6em;
   overflow-wrap: anywhere;
 }
+.pdf-table {
+  margin: 0 0 0.8em;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.pdf-table td {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+}
+.pdf-table td p {
+  margin: 0;
+}
+.pdf-table td p + p {
+  margin-top: 0.3em;
+}
 .pdf-margins {
   max-width: 48em;
   margin: 0 auto;

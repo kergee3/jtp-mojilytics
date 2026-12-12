@@ -1,15 +1,15 @@
 // PDF のテキスト表示（docs/viewer-spec.md 4.4）。拡張機能のパネルと同じ pdf.js の取り出し（src/shared/pdf-read.ts）と
 // 行のつなぎ直し（src/core/pdf-text.ts）を使い、パネルと同じ数になるようにする。
-// ヘッダー・フッター・ページ番号は本文から分けて返す（ビューアーは本文の外に置く）
+// ヘッダー・フッター・ページ番号は本文から分けて返す（ビューアーは本文の外に置く）。表は表の形で返す
 
-import { buildPdfText } from "@/src/core/pdf-text";
+import { buildPdfText, type PdfBlock } from "@/src/core/pdf-text";
 import { readPdfText } from "@/src/shared/pdf-read";
 
 export { PdfReadError, PDF_MESSAGES } from "@/src/shared/pdf-read";
 
 export interface PdfPageView {
-  /** 本文の行（つなぎ直した後） */
-  lines: string[];
+  /** 本文の行（つなぎ直した後）と表（spec.md 3.6） */
+  blocks: PdfBlock[];
   /** ヘッダー・フッター・ページ番号と見なした行 */
   headerFooter: string[];
 }
@@ -47,9 +47,9 @@ export async function loadPdf(
   const doc = await readPdfText((whole ? bytes : bytes.slice()).buffer as ArrayBuffer, assets(), onProgress, isCancelled);
   if (!doc) return null;
   const built = buildPdfText(doc.pages, { includeHeaderFooter: false });
-  const pages = built.pageStarts.map((start, i) => {
-    const end = i + 1 < built.pageStarts.length ? built.pageStarts[i + 1]! - 1 : built.text.length;
-    return { lines: built.text.slice(start, end).split("\n").filter((l) => l.trim()), headerFooter: built.headerFooter[i] ?? [] };
-  });
+  const pages = built.blocks.map((blocks, i) => ({
+    blocks: blocks.filter((b) => typeof b !== "string" || b.trim()),
+    headerFooter: built.headerFooter[i] ?? [],
+  }));
   return { title: doc.title, pages, noText: !built.text.trim() };
 }

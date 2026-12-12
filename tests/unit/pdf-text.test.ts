@@ -2,7 +2,7 @@
 // 座標は PDF と同じく y が上ほど大きい。日本語の字の幅は文字の大きさと同じ、英数字は半分とする。
 
 import { describe, expect, it } from "vitest";
-import { buildPdfText, fileNameOf, type PdfPageText, type PdfTextItem } from "@/src/core/pdf-text";
+import { buildPdfText, fileNameOf, type PdfPageText, type PdfRule, type PdfTable, type PdfTextItem } from "@/src/core/pdf-text";
 
 const SIZE = 10;
 /** A4（595 × 842 pt）。本文は左右 50pt の余白で、幅 495pt（日本語 49 字分） */
@@ -282,6 +282,91 @@ describe("buildPdfText: 読めないフォント", () => {
       "α + β = γ",
       "English Ελληνικά Русский العربية हिन्दी",
     ]);
+  });
+});
+
+describe("buildPdfText: 表", () => {
+  /**
+   * 格子の罫線。xs は縦線の x（左から）、ys は横線の y（上から）。セルごとに辺を描く（Chrome の印刷と同じ）。
+   * openRight・openBelow に「行,列」を入れたマスは、右・下の辺を描かない（結合セル）
+   */
+  function grid(xs: number[], ys: number[], { openRight = [] as string[], openBelow = [] as string[] } = {}): PdfRule[] {
+    const rules: PdfRule[] = [];
+    for (let r = 0; r < ys.length - 1; r++) {
+      for (let c = 0; c < xs.length - 1; c++) {
+        if (r === 0) rules.push({ horizontal: true, at: ys[0]!, from: xs[c]!, to: xs[c + 1]! });
+        if (c === 0) rules.push({ horizontal: false, at: xs[0]!, from: ys[r + 1]!, to: ys[r]! });
+        if (!openRight.includes(`${r},${c}`)) rules.push({ horizontal: false, at: xs[c + 1]!, from: ys[r + 1]!, to: ys[r]! });
+        if (!openBelow.includes(`${r},${c}`)) rules.push({ horizontal: true, at: ys[r + 1]!, from: xs[c]!, to: xs[c + 1]! });
+      }
+    }
+    return rules;
+  }
+  /** セルの文字（行を ⏎ でつなぐ。空のセルは ·）と結合 */
+  const cells = (t: PdfTable) =>
+    t.rows.map((row) => row.map((c) => (c.lines.join("⏎") || "·") + (c.rowSpan > 1 ? `[r${c.rowSpan}]` : "") + (c.colSpan > 1 ? `[c${c.colSpan}]` : "")));
+  const tablesOf = (pages: PdfPageText[]) => build(pages).blocks.flat().filter((b): b is PdfTable => typeof b !== "string");
+  /** 3 列 × 3 行の表（列の幅 100pt、行の高さ 20pt）。表の上に題名、下に注記 */
+  const XS = [50, 150, 250, 350];
+  const YS = [700, 680, 660, 640];
+  const cellItem = (str: string, col: number, row: number) => item(str, XS[col]! + 5, YS[row + 1]! + 5, { eol: false });
+
+  it("罫線で囲まれた表は、表の形（行とセル）にする。テキストではセルを 1 行ずつにし、表は上端の位置で読む順に入れる", () => {
+    const items = [
+      item("表の下の注記です。", LEFT, 600),
+      cellItem("区分", 0, 0),
+      cellItem("春", 1, 0),
+      cellItem("秋", 2, 0),
+      cellItem("国語", 0, 1),
+      cellItem("306", 1, 1),
+      cellItem("315", 2, 1),
+      cellItem("算数", 0, 2),
+      cellItem("136", 1, 2),
+      item("別表第一", LEFT, 720),
+    ];
+    const result = build([{ view: VIEW, items, rules: grid(XS, YS) }]);
+    expect(result.blocks[0]!.map((b) => (typeof b === "string" ? b : cells(b)))).toEqual([
+      "別表第一",
+      [["区分", "春", "秋"], ["国語", "306", "315"], ["算数", "136", "·"]],
+      "表の下の注記です。",
+    ]);
+    expect(result.text).toBe("別表第一\n区分\n春\n秋\n国語\n306\n315\n算数\n136\n表の下の注記です。");
+  });
+
+  it("間に線のないマスは結合セルにする（HTML の表と同じく、その行から始まるセルだけを並べる）", () => {
+    // 左上の 2 マスを横に、左の列の下 2 マスを縦に結合する
+    const rules = grid(XS, YS, { openRight: ["0,0"], openBelow: ["1,0"] });
+    const items = [cellItem("区分", 0, 0), cellItem("秋", 2, 0), cellItem("各教科", 0, 1), cellItem("306", 1, 1), cellItem("315", 2, 1), cellItem("136", 1, 2)];
+    expect(tablesOf([{ view: VIEW, items, rules }]).map(cells)).toEqual([[["区分[c2]", "秋"], ["各教科[r2]", "306", "315"], ["136", "·"]]]);
+  });
+
+  it("セルをまたぐ断片は字ごとの位置で分け、字間を空けた語（国 語）とセルの中で折り返した行はつなぐ", () => {
+    const items = [
+      // 1 つの断片が 3 つのセルにまたがる（幅 300pt の 3 字）
+      { ...item("春夏秋", 50, 685, { eol: false }), width: 300 },
+      item("国", 55, 665, { eol: false }),
+      item("語", 130, 665, { eol: false }),
+      item("x", 160, 665, { eol: false }),
+      item("y", 260, 665, { eol: false }),
+      // 左のセルの中で折り返した 2 行（セルの幅いっぱいの行は次の行とつなぐ）
+      item("各教科の授業", 55, 652, { size: 8, eol: false }),
+      item("時数", 55, 643, { size: 8, eol: false }),
+      item("1", 160, 645, { eol: false }),
+      item("2", 260, 645, { eol: false }),
+    ];
+    expect(tablesOf([{ view: VIEW, items, rules: grid(XS, YS) }]).map(cells)).toEqual([[["春", "夏", "秋"], ["国語", "x", "y"], ["各教科の授業時数", "1", "2"]]]);
+  });
+
+  it("本文を囲む枠（1 列）・空のマスの多い図・回した文字の表・罫線のないページは、表にしない", () => {
+    const body = [item("枠の中の本文の一行目です。", 60, 690), item("枠の中の本文の二行目です。", 60, 670)];
+    // 本文を囲む枠と、見出しの下の区切り線（1 列 × 2 行）
+    expect(tablesOf([{ view: VIEW, items: body, rules: grid([50, 550], [700, 680, 640]) }])).toEqual([]);
+    // 9 マスのうち 2 つにしか文字がない（グラフ・図）
+    expect(tablesOf([{ view: VIEW, items: [cellItem("10%", 0, 0), cellItem("20%", 1, 1)], rules: grid(XS, YS) }])).toEqual([]);
+    // 文字を回した表（横向きのページ）
+    const rotated = ["a", "b", "c", "d"].map((s, i) => ({ ...cellItem(s, i % 2, Math.floor(i / 2)), rotated: true }));
+    expect(tablesOf([{ view: VIEW, items: rotated, rules: grid(XS, YS) }])).toEqual([]);
+    expect(tablesOf([{ view: VIEW, items: [cellItem("a", 0, 0), cellItem("b", 1, 0), cellItem("c", 0, 1), cellItem("d", 1, 1)] }])).toEqual([]);
   });
 });
 

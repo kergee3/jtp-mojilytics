@@ -324,9 +324,28 @@ export function App() {
                 <h2 class="page-number" data-mojilytics-ui="">
                   {fmt(i + 1)} ページ
                 </h2>
-                {page.lines.map((line, j) => (
-                  <p key={j}>{line}</p>
-                ))}
+                {page.blocks.map((block, j) =>
+                  typeof block === "string" ? (
+                    <p key={j}>{block}</p>
+                  ) : (
+                    // 表（spec.md 3.6）。セルはブロックの境界になり、セルの間で語がつながらない
+                    <table key={j} class="pdf-table">
+                      <tbody>
+                        {block.rows.map((row, r) => (
+                          <tr key={r}>
+                            {row.map((cell, c) => (
+                              <td key={c} rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined} colSpan={cell.colSpan > 1 ? cell.colSpan : undefined}>
+                                {cell.lines.map((line, k) => (
+                                  <p key={k}>{line}</p>
+                                ))}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ),
+                )}
               </section>
             ))}
           </article>
