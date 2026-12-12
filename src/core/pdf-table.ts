@@ -96,15 +96,20 @@ function splitInto(it: PdfTextItem, grid: GridLayout): [PdfTableCellLayout, PdfT
   if (chars.length < 2 || (cellAt(grid, it.x + 0.01, cy) === whole && cellAt(grid, it.x + it.width - 0.01, cy) === whole)) return [[whole, it]];
   const step = it.width / chars.length;
   const parts: [PdfTableCellLayout, PdfTextItem][] = [];
+  // 字ごとの書体（書体を付けたとき）も、分けた字に合わせて分ける
+  let unit = 0;
   for (let i = 0; i < chars.length; i++) {
     const cell = cellAt(grid, it.x + step * (i + 0.5), cy);
     // 外枠からはみ出す字があれば分けない（字を落とさない）
     if (!cell) return [[whole, it]];
+    const styles = it.unitStyles?.slice(unit, unit + chars[i]!.length);
+    unit += chars[i]!.length;
     const last = parts.at(-1);
     if (last && last[0] === cell) {
       last[1].str += chars[i];
       last[1].width += step;
-    } else parts.push([cell, { ...it, str: chars[i]!, x: it.x + step * i, width: step, hasEOL: false }]);
+      if (styles) last[1].unitStyles!.push(...styles);
+    } else parts.push([cell, { ...it, str: chars[i]!, x: it.x + step * i, width: step, hasEOL: false, ...(styles && { unitStyles: styles }) }]);
   }
   return parts;
 }

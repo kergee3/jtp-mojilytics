@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>PDF の図</title>
+<!-- PDF の E2E テスト用（印刷して PDF にする。tests/e2e/fixtures.ts の pdfFixture）。
+     本文の間の図（canvas は印刷で画像になる）を、ビューアーが本文の間に描くことを確かめる。小さなアイコンは図にしない -->
+<style>
+  body { margin: 0; font-family: "Noto Sans CJK JP", "Yu Gothic", "Hiragino Sans", sans-serif; font-size: 14px; line-height: 1.6; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  p { margin: 0 0 12px; }
+  canvas { display: block; }
+  .icon { display: inline-block; vertical-align: middle; margin-right: 4px; }
+</style>
+</head>
+<body>
+<h1>システムの連携</h1>
+<p><canvas class="icon" id="icon" width="16" height="16"></canvas>各システムの間の連携の概要を、下の図に示します。</p>
+<canvas id="figure" width="400" height="200"></canvas>
+<p>図 1 連携の概要</p>
+<p>図のとおり、学習ツールは学習 e ポータルから呼び出します。</p>
+<script>
+  const fig = document.getElementById("figure").getContext("2d");
+  fig.fillStyle = "#2a7ab0";
+  fig.fillRect(0, 0, 400, 200);
+  fig.fillStyle = "#f4c542";
+  fig.fillRect(150, 50, 100, 100);
+  const icon = document.getElementById("icon").getContext("2d");
+  icon.fillStyle = "#c0392b";
+  icon.fillRect(0, 0, 16, 16);
+</script>
+</body>
+</html>

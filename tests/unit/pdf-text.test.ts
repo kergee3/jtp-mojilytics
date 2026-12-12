@@ -2,7 +2,7 @@
 // 座標は PDF と同じく y が上ほど大きい。日本語の字の幅は文字の大きさと同じ、英数字は半分とする。
 
 import { describe, expect, it } from "vitest";
-import { buildPdfText, fileNameOf, type PdfPageText, type PdfRule, type PdfTable, type PdfTextItem } from "@/src/core/pdf-text";
+import { buildPdfText, fileNameOf, type PdfBox, type PdfPageText, type PdfRule, type PdfTable, type PdfTextItem } from "@/src/core/pdf-text";
 
 const SIZE = 10;
 /** A4（595 × 842 pt）。本文は左右 50pt の余白で、幅 495pt（日本語 49 字分） */
@@ -317,7 +317,7 @@ describe("buildPdfText: 表", () => {
   /** セルの文字（行を ⏎ でつなぐ。空のセルは ·）と結合 */
   const cells = (t: PdfTable) =>
     t.rows.map((row) => row.map((c) => (c.lines.join("⏎") || "·") + (c.rowSpan > 1 ? `[r${c.rowSpan}]` : "") + (c.colSpan > 1 ? `[c${c.colSpan}]` : "")));
-  const tablesOf = (pages: PdfPageText[]) => build(pages).blocks.flat().filter((b): b is PdfTable => typeof b !== "string");
+  const tablesOf = (pages: PdfPageText[]) => build(pages).blocks.flat().filter((b): b is PdfTable => typeof b !== "string" && "rows" in b);
   /** 3 列 × 3 行の表（列の幅 100pt、行の高さ 20pt）。表の上に題名、下に注記 */
   const XS = [50, 150, 250, 350];
   const YS = [700, 680, 660, 640];
@@ -337,7 +337,7 @@ describe("buildPdfText: 表", () => {
       item("別表第一", LEFT, 720),
     ];
     const result = build([{ view: VIEW, items, rules: grid(XS, YS) }]);
-    expect(result.blocks[0]!.map((b) => (typeof b === "string" ? b : cells(b)))).toEqual([
+    expect(result.blocks[0]!.map((b) => (typeof b === "string" ? b : "rows" in b ? cells(b) : "図"))).toEqual([
       "別表第一",
       [["区分", "春", "秋"], ["国語", "306", "315"], ["算数", "136", "·"]],
       "表の下の注記です。",
@@ -379,6 +379,56 @@ describe("buildPdfText: 表", () => {
     const rotated = ["a", "b", "c", "d"].map((s, i) => ({ ...cellItem(s, i % 2, Math.floor(i / 2)), rotated: true }));
     expect(tablesOf([{ view: VIEW, items: rotated, rules: grid(XS, YS) }])).toEqual([]);
     expect(tablesOf([{ view: VIEW, items: [cellItem("a", 0, 0), cellItem("b", 1, 0), cellItem("c", 0, 1), cellItem("d", 1, 1)] }])).toEqual([]);
+  });
+});
+
+describe("buildPdfText: 図", () => {
+  /** ページの並び（行はそのまま、図は「図 x0,y0,x1,y1」、表は「表」） */
+  const blocksOf = (pages: PdfPageText[]) =>
+    build(pages).blocks.map((bs) => bs.map((b) => (typeof b === "string" ? b : "box" in b ? `図 ${b.box.map(Math.round).join(",")}` : "表")));
+  const withImages = (items: PdfTextItem[], images: PdfBox[]): PdfPageText => ({ view: VIEW, items, images });
+
+  it("図は、左右が重なり、図の上端より下にある最初の行の前に置く。テキストには何も足さない", () => {
+    const items = [item("本モデルの連携の概要を下図に示す。", LEFT, 700), item("図 4-1 各システムの連携概要", 200, 480), item("4.1 本モデルの位置づけ", LEFT, 440)];
+    const result = build([withImages(items, [[LEFT, 500, 540, 690]])]);
+    expect(blocksOf([withImages(items, [[LEFT, 500, 540, 690]])])).toEqual([
+      ["本モデルの連携の概要を下図に示す。", "図 50,500,540,690", "図 4-1 各システムの連携概要", "4.1 本モデルの位置づけ"],
+    ]);
+    expect(result.text).toBe(build([page(items)]).text);
+  });
+
+  it("接する画像（帯に切った絵）は 1 つの図にまとめ、小さな画像・ページを覆う画像は図にしない", () => {
+    const items = [item("写真の説明です。", LEFT, 760)];
+    const strips: PdfBox[] = [[100, 600, 300, 650], [100, 550, 300, 600], [100, 500, 300, 551]];
+    const icon: PdfBox = [400, 700, 420, 720];
+    const background: PdfBox = [0, 0, 595, 842];
+    expect(blocksOf([withImages(items, [...strips, icon, background])])).toEqual([["写真の説明です。", "図 100,500,300,650"]]);
+  });
+
+  it("多くのページの同じ位置にある画像（ロゴ）は図にしない。下に重なる行のない図はページの終わりに置く", () => {
+    const logo: PdfBox = [480, 770, 560, 820];
+    const pages = [1, 2, 3].map((n) =>
+      withImages([item(`第${n}章の題`, LEFT, 600 - n * 40), item(`第${n}章の本文です。`, LEFT, 580 - n * 40)], n === 2 ? [logo, [300, 300, 540, 500]] : [logo]),
+    );
+    expect(blocksOf(pages)).toEqual([
+      ["第1章の題", "第1章の本文です。"],
+      ["第2章の題", "第2章の本文です。", "図 300,300,540,500"],
+      ["第3章の題", "第3章の本文です。"],
+    ]);
+  });
+
+  it("図の下の表は、図の後に置く", () => {
+    const XS = [50, 150, 250];
+    const YS = [500, 480, 460];
+    const rules: PdfRule[] = [
+      ...YS.map((y) => ({ horizontal: true, at: y, from: XS[0]!, to: XS[2]! })),
+      ...XS.map((x) => ({ horizontal: false, at: x, from: YS[2]!, to: YS[0]! })),
+    ];
+    const items = [
+      item("図と表の例", LEFT, 760),
+      ...["区分", "春", "国語", "306"].map((str, k) => item(str, XS[k % 2]! + 5, YS[Math.floor(k / 2) + 1]! + 5, { eol: false })),
+    ];
+    expect(blocksOf([{ view: VIEW, items, rules, images: [[LEFT, 520, 300, 740]] }])).toEqual([["図と表の例", "図 50,520,300,740", "表"]]);
   });
 });
 

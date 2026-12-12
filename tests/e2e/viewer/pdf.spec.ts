@@ -109,6 +109,78 @@ test("table.pdf: 罫線で囲まれた表を、結合セルも含めて表の形
   await expect(panel.getByTestId("search-count")).toHaveText("1 / 1 件");
 });
 
+test("figure.pdf: ページに貼られた画像を、本文の間に図として描く。小さなアイコンは描かず、数はパネルの PDF の分析と同じ", async ({
+  context,
+  extensionId,
+  origin,
+}) => {
+  const ext = await openTarget(context, extensionId, `${origin}/pdf/figure.pdf`);
+  await expect(ext.panel.getByTestId("pdf-label")).toHaveText("PDF・1 ページ");
+  const pdfTotal = await total(ext.panel);
+
+  const viewer = await openViewer(context, origin, await pdfFile(origin, "figure"));
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・1 ページ");
+  const page = viewer.locator(".pdf-page");
+  // 題名・前の段落・図・図の題・後の段落の順。アイコンは図にしない
+  await expect(page.locator(":scope > p, :scope > figure")).toHaveCount(5);
+  await expect(page.locator(":scope > *").nth(3)).toHaveJSProperty("tagName", "FIGURE");
+  await expect(page.locator(":scope > *").nth(4)).toHaveText("図 1 連携の概要");
+  const img = viewer.getByTestId("pdf-figure").locator("img");
+  await expect(img).toHaveJSProperty("complete", true);
+  // 図の部分だけを描いた: 真ん中は黄色、角に近い所は青（元の canvas の色）
+  const colors = await img.evaluate(async (el: HTMLImageElement) => {
+    await el.decode();
+    const c = document.createElement("canvas");
+    c.width = el.naturalWidth;
+    c.height = el.naturalHeight;
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(el, 0, 0);
+    const at = (x: number, y: number) => [...ctx.getImageData(Math.round(x * c.width), Math.round(y * c.height), 1, 1).data.slice(0, 3)];
+    return { ratio: el.naturalWidth / el.naturalHeight, center: at(0.5, 0.5), corner: at(0.1, 0.1) };
+  });
+  expect(colors.ratio).toBeCloseTo(2, 1);
+  const near = (rgb: number[], hex: string) => rgb.every((v, k) => Math.abs(v - parseInt(hex.slice(1 + k * 2, 3 + k * 2), 16)) <= 24);
+  expect(near(colors.center, "#f4c542")).toBe(true);
+  expect(near(colors.corner, "#2a7ab0")).toBe(true);
+
+  // 図には文字がないので、数は変わらない
+  const panel = await openPanelFor(context, extensionId, viewer);
+  expect(await total(panel)).toBe(pdfTotal);
+});
+
+test("styles.pdf: 太字・斜体・下線・字の大きさ・明朝の段落を反映する。数はパネルの PDF の分析と同じ", async ({ context, extensionId, origin }) => {
+  const ext = await openTarget(context, extensionId, `${origin}/pdf/styles.pdf`);
+  await expect(ext.panel.getByTestId("pdf-label")).toHaveText("PDF・1 ページ");
+  const pdfTotal = await total(ext.panel);
+
+  const viewer = await openViewer(context, origin, await pdfFile(origin, "styles"));
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・1 ページ");
+  const page = viewer.locator(".pdf-page");
+  // 本文はゴシック（いちばん多い書体）
+  await expect(viewer.locator(".pdf-body")).toHaveClass(/pdf-sans/);
+  const lines = page.locator(":scope > p");
+  await expect(lines).toHaveCount(7);
+  // 題名は太字で、本文より大きい
+  const title = lines.first();
+  await expect(title).toHaveText("町の図書館だより");
+  await expect(title.locator("b")).toHaveText("町の図書館だより");
+  const fontSize = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
+  const body = await lines.nth(1).evaluate(fontSize);
+  expect(await title.evaluate(fontSize)).toBeGreaterThan(body * 1.5);
+  // 行の一部の太字・斜体・下線
+  await expect(lines.nth(1).locator("b")).toHaveText("平日は夜八時まで");
+  await expect(lines.nth(2).locator("i")).toHaveText("入り口の右の棚");
+  await expect(lines.nth(3).locator("u")).toHaveText("貸出の日から二週間");
+  // 明朝の段落
+  await expect(lines.nth(4).locator(".pdf-serif")).toHaveText("読書週間には、昔の町の写真の展示も行います。");
+  // 小さい注は本文より小さい
+  expect(await lines.nth(6).evaluate(fontSize)).toBeLessThan(body);
+
+  // 書体はインラインの要素なので、数は変わらない
+  const panel = await openPanelFor(context, extensionId, viewer);
+  expect(await total(panel)).toBe(pdfTotal);
+});
+
 test("文字のない PDF・パスワード付きの PDF は、理由を示す", async ({ context, origin }) => {
   const viewer = await openViewer(context, origin, await pdfFile(origin, "image-only"));
   await expect(viewer.getByTestId("error")).toHaveText("この PDF には文字のデータがありません（画像だけの PDF など）。");

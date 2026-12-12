@@ -4,18 +4,18 @@ import { defineConfig, type Plugin } from "vite";
 import preact from "@preact/preset-vite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { cmapLicenseText, pdfjsAssets, pdfjsLicenseText } from "../scripts/pdfjs-assets.ts";
+import { cmapLicenseText, jbig2LicenseText, openjpegLicenseText, pdfjsAssets, pdfjsLicenseText, pdfjsWasmAssets } from "../scripts/pdfjs-assets.ts";
 import { licensesPage } from "../scripts/licenses-page.ts";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const repo = fileURLToPath(new URL("..", import.meta.url));
 
 /**
- * pdf.js の Worker と日本語の CMap を、ビューアーと同じ出どころの pdf/ に置く（外部の CDN を使わない。viewer-spec 4.4）。
- * ビルドでは出力に加え、開発用のサーバー（viewer:dev）では node_modules から返す
+ * pdf.js の Worker と日本語の CMap、図を描くときの画像の復号（WebAssembly）を、ビューアーと同じ出どころの pdf/ に置く
+ * （外部の CDN を使わない。viewer-spec 4.4）。ビルドでは出力に加え、開発用のサーバー（viewer:dev）では node_modules から返す
  */
 function pdfjsFiles(): Plugin {
-  const assets = pdfjsAssets();
+  const assets = [...pdfjsAssets(), ...pdfjsWasmAssets()];
   return {
     name: "mojilytics-pdfjs-assets",
     configureServer(server) {
@@ -23,7 +23,7 @@ function pdfjsFiles(): Plugin {
       server.middlewares.use((req, res, next) => {
         const src = byPath.get((req.url ?? "").split("?")[0]!);
         if (!src) return next();
-        res.setHeader("content-type", src.endsWith(".mjs") ? "text/javascript" : "application/octet-stream");
+        res.setHeader("content-type", src.endsWith(".mjs") ? "text/javascript" : src.endsWith(".wasm") ? "application/wasm" : "application/octet-stream");
         res.end(readFileSync(src));
       });
     },
@@ -46,6 +46,8 @@ function licensesHtml(): string {
     [
       { name: "PDF.js（pdfjs-dist）— Apache License 2.0", text: pdfjsLicenseText() },
       { name: "Adobe CMap（cmap-resources。pdfjs-dist に含まれるもの）— BSD 3-Clause License", text: cmapLicenseText() },
+      { name: "OpenJPEG（pdfjs-dist の openjpeg.wasm）— BSD 2-Clause License", text: openjpegLicenseText() },
+      { name: "PDFium の JBIG2 の復号（pdfjs-dist の jbig2.wasm）— BSD 3-Clause License・Apache License 2.0", text: jbig2LicenseText() },
       { name: "marked — MIT License（Markdown.pl の BSD License を含む）", text: read("node_modules/marked/LICENSE") },
       { name: "DOMPurify — Apache License 2.0（Mozilla Public License 2.0 との選択）", text: read("node_modules/dompurify/LICENSE") },
       { name: "Preact — MIT License", text: read("node_modules/preact/LICENSE") },

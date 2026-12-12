@@ -7,6 +7,8 @@ import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from
 import { isMarkdownName, renderMarkdown } from "./loaders/markdown";
 import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
 import { fetchFile, UrlLoadError, urlFailureMessage, type FetchedFile } from "./loaders/url";
+import { PdfFigure } from "./PdfFigure";
+import { familyClass, PdfLine } from "./PdfLine";
 import {
   clearHandoffHash,
   currentHandoffToken,
@@ -101,7 +103,10 @@ export function App() {
           (done, total) => current() && setDoc({ kind: "pdf", name: file.name, progress: { done, total } }),
           () => !current(),
         );
-        if (!view || !current()) return null;
+        if (!view || !current()) {
+          view?.renderer?.close();
+          return null;
+        }
         if (view.noText) {
           setDoc(null);
           return fail(PDF_MESSAGES.noText);
@@ -205,6 +210,9 @@ export function App() {
 
   const text = doc?.kind === "text" ? doc : null;
   const pdf = doc?.kind === "pdf" ? doc : null;
+  // 図を描くために開いたままの PDF は、表示をやめたら（別のファイルを開いたら）閉じる
+  const renderer = pdf?.view?.renderer;
+  useEffect(() => () => renderer?.close(), [renderer]);
   // 整形した HTML は、文字コードを選び直したときだけ作り直す（表示の切り替えでは作り直さない）
   const markdownHtml = useMemo(() => (text?.markdown ? renderMarkdown(text.decoded.text) : ""), [text?.markdown && text.decoded]);
 
@@ -318,7 +326,7 @@ export function App() {
         ) : text ? (
           <pre class="text-body">{text.decoded.text}</pre>
         ) : pdf?.view ? (
-          <article class="pdf-body">
+          <article class={["pdf-body", familyClass(pdf.view.bodyStyle.family)].filter(Boolean).join(" ")}>
             {pdf.view.pages.map((page, i) => (
               <section key={i} class="pdf-page" data-page={i + 1}>
                 <h2 class="page-number" data-mojilytics-ui="">
@@ -327,6 +335,12 @@ export function App() {
                 {page.blocks.map((block, j) =>
                   typeof block === "string" ? (
                     <p key={j}>{block}</p>
+                  ) : "runs" in block ? (
+                    // 書体を付けた行（spec.md 3.6 の「書体」）
+                    <PdfLine key={j} text={block.text} runs={block.runs} body={pdf.view!.bodyStyle} />
+                  ) : "box" in block ? (
+                    // 図（spec.md 3.6）。見えたときに描く
+                    <PdfFigure key={j} renderer={renderer} page={i} box={block.box} />
                   ) : (
                     // 表（spec.md 3.6）。セルはブロックの境界になり、セルの間で語がつながらない
                     <table key={j} class="pdf-table">
@@ -336,7 +350,7 @@ export function App() {
                             {row.map((cell, c) => (
                               <td key={c} rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined} colSpan={cell.colSpan > 1 ? cell.colSpan : undefined}>
                                 {cell.lines.map((line, k) => (
-                                  <p key={k}>{line}</p>
+                                  <PdfLine key={k} text={line} runs={cell.runs?.[k]} body={pdf.view!.bodyStyle} />
                                 ))}
                               </td>
                             ))}

@@ -217,6 +217,29 @@ main {
 .pdf-table td p + p {
   margin-top: 0.3em;
 }
+/* PDF の書体の種類（spec.md 3.6 の「書体」）。字の形は PDF のものではなく、端末の明朝体・ゴシック体・等幅のフォント */
+.pdf-serif {
+  font-family: "Yu Mincho", YuMincho, "Hiragino Mincho ProN", "Noto Serif JP", "Noto Serif CJK JP", "BIZ UDPMincho", serif;
+}
+.pdf-sans {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", "Hiragino Sans", Meiryo, sans-serif;
+}
+.pdf-mono {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "BIZ UDGothic", monospace;
+}
+.pdf-figure {
+  max-width: 100%;
+  margin: 0 0 0.8em;
+}
+.pdf-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.pdf-figure-failed {
+  font-size: 13px;
+  color: var(--muted);
+}
 .pdf-margins {
   max-width: 48em;
   margin: 0 auto;

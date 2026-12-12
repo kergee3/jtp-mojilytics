@@ -18,6 +18,22 @@ export function pdfjsAssets(): { src: string; dest: string }[] {
   ];
 }
 
+/**
+ * 画像の復号に使う WebAssembly（JPEG 2000 は OpenJPEG、JBIG2 は PDFium のもの）。ビューアーが図を描くときだけ使うので、ビューアーにだけ置く
+ * （拡張機能は PDF の文字を取り出すだけで、画像を描かない）。dest は pdf/wasm/<名前>
+ */
+export function pdfjsWasmAssets(): { src: string; dest: string }[] {
+  return ["openjpeg.wasm", "jbig2.wasm"].map((name) => ({ src: join(PDFJS_DIR, "wasm", name), dest: `pdf/wasm/${name}` }));
+}
+
+/** OpenJPEG（openjpeg.wasm）のライセンスの全文: OpenJPEG の BSD 2-Clause License と、pdf.js の組み込み部分の BSD 2-Clause License */
+export const openjpegLicenseText = () =>
+  [readFileSync(join(PDFJS_DIR, "wasm/LICENSE_OPENJPEG"), "utf8").trim(), readFileSync(join(PDFJS_DIR, "wasm/LICENSE_PDFJS_OPENJPEG"), "utf8").trim()].join("\n\n");
+
+/** PDFium の JBIG2 の復号（jbig2.wasm）のライセンスの全文: PDFium の BSD 3-Clause License・Apache License 2.0 と、pdf.js の組み込み部分の Apache License 2.0 */
+export const jbig2LicenseText = () =>
+  [readFileSync(join(PDFJS_DIR, "wasm/LICENSE_JBIG2"), "utf8").trim(), readFileSync(join(PDFJS_DIR, "wasm/LICENSE_PDFJS_JBIG2"), "utf8").trim()].join("\n\n");
+
 /** pdf.js（pdfjs-dist）のライセンスの全文 */
 export const pdfjsLicenseText = () => readFileSync(join(PDFJS_DIR, "LICENSE"), "utf8");
 

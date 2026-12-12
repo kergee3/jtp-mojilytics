@@ -2,7 +2,7 @@
 // ファイルビューアー（viewer/loaders/pdf.ts）が使う。pdf.js は PDF を読むときにだけ読み込む。
 // pdf.js の Worker と日本語の CMap は、どちらも自分のファイルとして置く（scripts/pdfjs-assets.ts。リモートのコードを読み込まない）。
 
-import type { PdfPageText, PdfRule } from "@/src/core/pdf-text";
+import type { PdfBox, PdfPageText, PdfRule } from "@/src/core/pdf-text";
 
 /** pdf.js の Worker と CMap の URL */
 export interface PdfjsAssetUrls {
@@ -10,6 +10,11 @@ export interface PdfjsAssetUrls {
   workerSrc: string;
   /** CMap のフォルダーの URL（/ で終わる） */
   cMapUrl: string;
+  /**
+   * 画像の復号の WebAssembly（openjpeg.wasm・jbig2.wasm）のフォルダーの URL（/ で終わる）。図を描くビューアーだけが渡す。
+   * ないと JPEG 2000・JBIG2 の画像を描けない（文字の取り出しには要らない）
+   */
+  wasmUrl?: string;
 }
 
 /** PDF を分析できなかったときの説明（spec 3.6。ビューアーも同じ文言を出す） */
@@ -33,17 +38,31 @@ export interface PdfDocumentText {
   /** PDF の文書情報の題名（Title）。なければ空 */
   title: string;
   pages: PdfPageText[];
+  /** ページの一部を描く（keepOpen を付けたときだけ。ビューアーが図を描く） */
+  renderer?: PdfPageRenderer;
+}
+
+/** 開いたままの PDF のページの一部を描く。使い終えたら close で閉じる（pdf.js の Worker の中の PDF を捨てる） */
+export interface PdfPageRenderer {
+  /**
+   * ページ（0 から）の外枠 box の部分を、1pt を scale ピクセルにして描いた PNG。閉じた後・描けなかったときは null。
+   * 画像のほか、外枠の中の線・文字も描く
+   */
+  render(page: number, box: PdfBox, scale: number): Promise<Blob | null>;
+  close(): void;
 }
 
 /**
  * PDF のページごとのテキストの断片を取り出す。onProgress には取り出し終えたページの数を渡す。
- * isCancelled が真になったら途中でやめる（null を返す）
+ * isCancelled が真になったら途中でやめる（null を返す）。keepOpen なら PDF を閉じずに、ページの一部を描く renderer を付けて返す。
+ * styles なら、書体を見分けるためのもの（フォントの名前・傾けた字・縁取りした字の並び）も集める（ビューアー。spec 3.6 の「書体」）
  */
 export async function readPdfText(
   data: ArrayBuffer,
   assets: PdfjsAssetUrls,
   onProgress: (done: number, total: number) => void,
   isCancelled: () => boolean,
+  options: { keepOpen?: boolean; styles?: boolean } = {},
 ): Promise<PdfDocumentText | null> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = assets.workerSrc;
@@ -51,12 +70,16 @@ export async function readPdfText(
     data,
     cMapUrl: assets.cMapUrl,
     cMapPacked: true,
-    // 文字を取り出すだけで描かないので、フォントの読み込み・画像の復号（WebAssembly）は使わない。
+    // 文字を取り出すだけで描かないので、フォントの読み込みは使わない。画像の復号（WebAssembly）は、図を描くビューアーだけが使う。
     // pdf.js 6 は eval を使わない（5 までの isEvalSupported はなくなった）ので、拡張機能の CSP のままで動く
     disableFontFace: true,
-    useWasm: false,
+    // フォントの名前（書体の見分けに使う）は、この設定のときだけ pdf.js が返す。読み込みの時間は変わらない（development.md の Phase 19）
+    fontExtraProperties: !!options.styles,
+    useWasm: !!assets.wasmUrl,
+    ...(assets.wasmUrl && { wasmUrl: assets.wasmUrl }),
     isOffscreenCanvasSupported: false,
   });
+  let keep = false;
   try {
     const doc = await task.promise;
     const meta = await doc.getMetadata().catch(() => null);
@@ -81,24 +104,98 @@ export async function readPdfText(
           vertical: content.styles[it.fontName]?.vertical ?? false,
           font: it.fontName,
           rotated: Math.abs(it.transform[1]) > 1e-3 * Math.abs(it.transform[0]) || it.transform[0] < 0,
+          // 斜めに傾けた字（横書きで、縦の向きが傾いたもの。斜体に見せる）
+          ...(options.styles && Math.abs(it.transform[1]) <= 1e-3 * Math.abs(it.transform[0]) && Math.abs(it.transform[2]) > SKEW * Math.abs(it.transform[3]) && { skewed: true }),
         });
       }
-      // 表の罫線（spec 3.6）。文字のないページでは表を探さない。注釈（フォームの枠など）は描かない
-      const rules = items.some((it) => it.str.trim())
-        ? rulesOf(await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE }), pdfjs.OPS)
-        : [];
-      pages.push({ view: page.view as PdfPageText["view"], items, rules });
+      // 表の罫線と図の画像（spec 3.6）。文字のないページでは表も図も探さない。注釈（フォームの枠など）は描かない
+      const hasText = items.some((it) => it.str.trim());
+      const { rules, images, strokes } = hasText
+        ? drawingsOf(await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE }), pdfjs.OPS, page.view as PdfBox, !!options.styles)
+        : { rules: [], images: [], strokes: undefined };
+      pages.push({
+        view: page.view as PdfBox,
+        items,
+        rules,
+        images,
+        ...(options.styles && hasText && { fonts: fontsOf(page, content.styles, items), ...(strokes && { strokes }) }),
+      });
       page.cleanup();
       onProgress(n, doc.numPages);
     }
-    return { title: typeof info.Title === "string" ? info.Title.trim() : "", pages };
+    const title = typeof info.Title === "string" ? info.Title.trim() : "";
+    if (!options.keepOpen) return { title, pages };
+    keep = true;
+    return { title, pages, renderer: pageRenderer(doc, () => void task.destroy(), pdfjs.AnnotationMode.DISABLE) };
   } catch (e) {
     if (e instanceof pdfjs.PasswordException) throw new PdfReadError("password", e.message);
     if (e instanceof pdfjs.InvalidPDFException) throw new PdfReadError("invalid", e.message);
     throw e;
   } finally {
-    void task.destroy();
+    if (!keep) void task.destroy();
   }
+}
+
+/** 斜めに傾けた字とみなす傾き（縦の向きの横へのずれの、縦に対する比。斜体に見せる字は 0.2〜0.3） */
+const SKEW = 0.1;
+
+/**
+ * ページのフォントの名前と pdf.js の書体の種類（fontName ごと）。名前は fontExtraProperties のときだけ返り、
+ * 描画の命令を取り出した後に commonObjs にある
+ */
+function fontsOf(
+  page: import("pdfjs-dist").PDFPageProxy,
+  styles: Record<string, { fontFamily?: string }>,
+  items: PdfPageText["items"],
+): NonNullable<PdfPageText["fonts"]> {
+  const fonts: NonNullable<PdfPageText["fonts"]> = {};
+  for (const id of new Set(items.map((it) => it.font).filter((f): f is string => !!f))) {
+    let name: string | undefined;
+    try {
+      if (page.commonObjs.has(id)) name = (page.commonObjs.get(id) as { name?: unknown } | null)?.name as string | undefined;
+    } catch {
+      // フォントがない（読めなかった）ときは、名前なし
+    }
+    fonts[id] = { ...(typeof name === "string" && { name }), ...(styles[id]?.fontFamily && { family: styles[id].fontFamily }) };
+  }
+  return fonts;
+}
+
+/** 1 枚の絵のピクセルの数の上限（大きな図を高い倍率で描いて、メモリーを使いすぎない） */
+const MAX_PIXELS = 4_000_000;
+
+function pageRenderer(doc: import("pdfjs-dist").PDFDocumentProxy, destroy: () => void, annotationMode: number): PdfPageRenderer {
+  let closed = false;
+  return {
+    async render(pageIndex, [x0, y0, x1, y1], scale) {
+      if (closed) return null;
+      try {
+        const page = await doc.getPage(pageIndex + 1);
+        // 回したページでも合うように、外枠を描く先の座標に移してから切り出す
+        const base = page.getViewport({ scale: 1 });
+        const [l, t] = base.convertToViewportPoint(x0, y0) as [number, number];
+        const [r, b] = base.convertToViewportPoint(x1, y1) as [number, number];
+        const w = Math.abs(r - l);
+        const h = Math.abs(b - t);
+        const s = Math.min(scale, Math.sqrt(MAX_PIXELS / Math.max(1, w * h)));
+        const viewport = page.getViewport({ scale: s, offsetX: -Math.min(l, r) * s, offsetY: -Math.min(t, b) * s });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(w * s));
+        canvas.height = Math.max(1, Math.round(h * s));
+        await page.render({ canvas, viewport, annotationMode }).promise;
+        page.cleanup();
+        if (closed) return null;
+        return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      } catch {
+        return null;
+      }
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      destroy();
+    },
+  };
 }
 
 type Matrix = [number, number, number, number, number, number];
@@ -117,27 +214,61 @@ const THIN = 3;
 const SHORT = 2;
 
 /**
- * pdf.js の描画命令から、表の罫線になりうる縦横の線分を取り出す（spec 3.6）。描いた線（stroke）の縦横の辺と、
+ * pdf.js の描画命令から、表の罫線になりうる縦横の線分と、画像の置き場所を取り出す（spec 3.6）。描いた線（stroke）の縦横の辺と、
  * 細い塗りの四角を線分にする。座標の変換（save・restore・transform・フォーム XObject）をたどってページの座標にする。
- * 斜めの線（空のセルの斜線）・曲線・切り抜きだけの形（endPath）は使わない
+ * 斜めの線（空のセルの斜線）・曲線・切り抜きだけの形（endPath）は使わない。
+ * 画像は、1 つずつ描く画像（XObject・インライン・マスク）の外枠をページの範囲で切ったもの。同じ画像を並べて描く命令は使わない。
+ * texts なら、描いた文字の並びと、縁取りして太く見せたか（文字の描き方 Tr 2・6）も返す（縁取りのあるページだけ。書体の見分け）
  */
-function rulesOf(list: { fnArray: number[]; argsArray: unknown[] }, OPS: Record<string, number>): PdfRule[] {
+function drawingsOf(
+  list: { fnArray: number[]; argsArray: unknown[] },
+  OPS: Record<string, number>,
+  view: PdfBox,
+  texts: boolean,
+): { rules: PdfRule[]; images: PdfBox[]; strokes?: { text: string; stroked: boolean }[] } {
   const rules: PdfRule[] = [];
+  const images: PdfBox[] = [];
+  const strokes: { text: string; stroked: boolean }[] = [];
+  let mode = 0;
+  const modes: number[] = [];
+  const image = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject]);
   const stroke = new Set([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
   const fill = new Set([OPS.fill, OPS.eoFill]);
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
   const stack: Matrix[] = [];
   list.fnArray.forEach((fn, i) => {
     const args = list.argsArray[i] as unknown[] | null;
-    if (fn === OPS.save) stack.push(ctm);
-    else if (fn === OPS.restore) ctm = stack.pop() ?? ctm;
+    if (fn === OPS.save) {
+      stack.push(ctm);
+      modes.push(mode);
+    } else if (fn === OPS.restore) {
+      ctm = stack.pop() ?? ctm;
+      mode = modes.pop() ?? mode;
+    } else if (texts && fn === OPS.setTextRenderingMode) mode = (args?.[0] as number) ?? 0;
+    else if (texts && fn === OPS.showText) {
+      // 字の並び（pdf.js は Tj・TJ・' ・" をみな showText にする。数は字の間の詰め）
+      const glyphs = (args?.[0] as ({ unicode?: string } | number | null)[] | undefined) ?? [];
+      const text = glyphs.map((g) => (g && typeof g === "object" ? (g.unicode ?? "") : "")).join("");
+      strokes.push({ text, stroked: mode === 2 || mode === 6 });
+    }
     else if (fn === OPS.transform) ctm = multiply(ctm, args as number[]);
     else if (fn === OPS.paintFormXObjectBegin) {
       stack.push(ctm);
+      modes.push(mode);
       const matrix = args?.[0] as number[] | null | undefined;
       if (matrix?.length === 6) ctm = multiply(ctm, [...matrix]);
-    } else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
-    else if (fn === OPS.constructPath) {
+    } else if (fn === OPS.paintFormXObjectEnd) {
+      ctm = stack.pop() ?? ctm;
+      mode = modes.pop() ?? mode;
+    }
+    else if (image.has(fn)) {
+      // 画像は単位の正方形に描く
+      const corners = [apply(ctm, 0, 0), apply(ctm, 1, 0), apply(ctm, 0, 1), apply(ctm, 1, 1)];
+      const xs = corners.map((p) => p[0]);
+      const ys = corners.map((p) => p[1]);
+      const box: PdfBox = [Math.max(view[0], Math.min(...xs)), Math.max(view[1], Math.min(...ys)), Math.min(view[2], Math.max(...xs)), Math.min(view[3], Math.max(...ys))];
+      if (box[2] > box[0] && box[3] > box[1]) images.push(box);
+    } else if (fn === OPS.constructPath) {
       const op = args?.[0] as number;
       if (!stroke.has(op) && !fill.has(op)) return;
       const data = (args?.[1] as ArrayLike<number>[] | undefined)?.[0];
@@ -159,7 +290,7 @@ function rulesOf(list: { fnArray: number[]; argsArray: unknown[] }, OPS: Record<
       }
     }
   });
-  return rules;
+  return { rules, images, ...(strokes.some((t) => t.stroked) && { strokes }) };
 }
 
 /** 線分の縦横の線。斜めの線と短い線は null */

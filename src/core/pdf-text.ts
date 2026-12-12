@@ -2,6 +2,8 @@
 // 見た目の行で切れたテキストをつなぎ直し、ヘッダー・フッター・ページ番号を見分ける。
 // pdf.js にも拡張機能の API にも依存しない純粋な関数にする（サイドパネルと、Phase 18 のファイルビューアーが使う）。
 
+import { findFigures } from "./pdf-figure";
+import { styledItems } from "./pdf-style";
 import { findTables, type PdfTableLayout } from "./pdf-table";
 //
 // 0. 読めないフォント: 文字の対応表（ToUnicode）がなく、字の番号がそのまま文字になったフォントの断片は除く
@@ -12,6 +14,9 @@ import { findTables, type PdfTableLayout } from "./pdf-table";
 //    （セルを左から右へ描く PDF では、同じ列の下の行が少し後に来るので、間にある別の列のかけらは飛ばして探す）
 // 4. 出力: つないだ行ごとに改行、ページの間も改行。日本語どうしは何も挟まずにつなぎ、ほかは空白を挟む
 // 表: 罫線で囲まれた表（src/core/pdf-table.ts）は、1 つのかけらとして読む順に入れ、セルごとに行をつなぐ。出力ではセルを 1 行ずつにする
+// 図: ページに貼られた画像（src/core/pdf-figure.ts）は、ビューアーが描くように並び（blocks）にだけ入れる。テキストには何も足さない
+// 書体: ビューアーのときだけ（options.styles）、字ごとの書体（src/core/pdf-style.ts）を、かけら・後始末・つなぎ直し・セルの行で字ごとに引き継ぎ、
+//       並び（blocks）の行を書体ごとの区切り（runs）にする。テキストは書体を付けないときと同じ
 
 /** pdf.js のテキストの断片（TextItem）から、組み立てに使うものだけを取り出したもの */
 export interface PdfTextItem {
@@ -30,6 +35,36 @@ export interface PdfTextItem {
   font?: string;
   /** 回した文字（横向きのページなど。表を見分けない） */
   rotated?: boolean;
+  /** 斜めに傾けた字（斜体に見せたもの。書体を集めるときだけ） */
+  skewed?: boolean;
+  /** 書体（styledItems が付ける） */
+  style?: PdfTextStyle;
+  /** 字ごとの書体（str の UTF-16 の単位ごと。断片の一部だけが太字・下線のとき。あれば style より優先） */
+  unitStyles?: PdfTextStyle[];
+}
+
+/** 書体の種類（明朝・ゴシック・等幅）。CSS の総称のフォント名 */
+export type PdfFontFamily = "serif" | "sans-serif" | "monospace";
+
+/** 字の書体（ビューアーが反映する。spec 3.6 の「書体」）。size は字の大きさ（pt） */
+export interface PdfTextStyle {
+  size: number;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  family?: PdfFontFamily;
+}
+
+/** 書体の同じ字の続き */
+export interface PdfRun {
+  text: string;
+  style: PdfTextStyle;
+}
+
+/** 書体を付けた行（text は runs の text をつないだもの） */
+export interface PdfStyledLine {
+  text: string;
+  runs: PdfRun[];
 }
 
 /** 表の罫線になりうる縦横の線分（PDF の座標）。横線は y が at で x が from〜to、縦線は x が at で y が from〜to */
@@ -40,17 +75,27 @@ export interface PdfRule {
   to: number;
 }
 
+/** PDF の座標の外枠 [x0, y0, x1, y1]（y は上ほど大きい） */
+export type PdfBox = [number, number, number, number];
+
 export interface PdfPageText {
   /** ページの範囲 [x0, y0, x1, y1]（pdf.js の page.view） */
-  view: [number, number, number, number];
+  view: PdfBox;
   items: PdfTextItem[];
   /** 縦横の線分（表を見分けるのに使う。なければ表を探さない） */
   rules?: PdfRule[];
+  /** 画像の置き場所（図を見分けるのに使う。なければ図を探さない） */
+  images?: PdfBox[];
+  /** フォントの名前と pdf.js の書体の種類（fontName ごと。書体を集めるときだけ） */
+  fonts?: Record<string, { name?: string; family?: string }>;
+  /** 描いた文字の並びと、縁取りして太く見せたか（Tr 2・6）。縁取りのあるページだけ（書体を集めるときだけ） */
+  strokes?: { text: string; stroked: boolean }[];
 }
 
-/** 表のセル。lines はセルの中のつないだ行（空のセルは空） */
+/** 表のセル。lines はセルの中のつないだ行（空のセルは空）。runs は行ごとの書体の区切り（書体を付けたときだけ） */
 export interface PdfTableCell {
   lines: string[];
+  runs?: PdfRun[][];
   rowSpan: number;
   colSpan: number;
 }
@@ -60,12 +105,19 @@ export interface PdfTable {
   rows: PdfTableCell[][];
 }
 
-/** ページの本文の並びの 1 つ: つないだ行か表 */
-export type PdfBlock = string | PdfTable;
+/** 図（ページに貼られた画像）。box はページの中の外枠。図の中の文字は画像の一部なので、テキストにはない */
+export interface PdfFigure {
+  box: PdfBox;
+}
+
+/** ページの本文の並びの 1 つ: つないだ行（書体を付けたときは PdfStyledLine）か表か図 */
+export type PdfBlock = string | PdfStyledLine | PdfTable | PdfFigure;
 
 export interface PdfTextOptions {
   /** ヘッダー・フッター・ページ番号を含める（既定では除く。spec 3.6・Q51） */
   includeHeaderFooter: boolean;
+  /** 字ごとの書体を付ける（ビューアー。並びの行を PdfStyledLine にする。テキストは変わらない） */
+  styles?: boolean;
 }
 
 export interface PdfText {
@@ -77,8 +129,10 @@ export interface PdfText {
   headerFooterLines: number;
   /** ページごとの、ヘッダー・フッター・ページ番号と見なした行（ページの中の順。含めたかどうかに関わらない。ビューアーが本文の外に置く） */
   headerFooter: string[][];
-  /** ページごとの、text に入れた行と表の並び（ビューアーが表を表の形で描く。表のセルの行は text では 1 行ずつ） */
+  /** ページごとの、text に入れた行と表の並び（ビューアーが表を表の形で描く。表のセルの行は text では 1 行ずつ）。図は text にはなく、ここにだけある */
   blocks: PdfBlock[][];
+  /** 本文のいちばん多い字の大きさと書体の種類（字の数で数える。書体を付けたときだけ。ビューアーがこれを本文の大きさにする） */
+  bodyStyle?: { size: number; family?: PdfFontFamily };
 }
 
 /** 同じ基準線の上で続いて並ぶ断片のまとまり */
@@ -93,6 +147,8 @@ interface Piece {
   headerFooter: boolean;
   /** 表（left・right・y は外枠の左右と上端） */
   table?: PdfTable;
+  /** 字ごとの書体（text の UTF-16 の単位ごと。書体を付けるときだけ） */
+  styles?: PdfTextStyle[];
 }
 
 /** 大きさの分からない断片の大きさ（pt） */
@@ -167,17 +223,21 @@ const LIST_MARKER =
 
 /** PDF のページごとの断片から、テキストを組み立てる */
 export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): PdfText {
+  const track = !!options.styles;
+  if (track) pages = pages.map((p) => ({ ...p, items: styledItems(p) }));
   const unreadable = unreadableFonts(pages);
-  const drawn = pages.map((p, i) => piecesOf(p, i, unreadable));
+  const drawn = pages.map((p, i) => piecesOf(p, i, unreadable, track));
   const headerFooterLines = markHeaderFooter(pages, drawn);
   const pieces = drawn.map(readingOrder);
   const body = pieces.map((ps) => ps.filter((p) => !p.vertical && !p.headerFooter && !p.table));
   // 行送りはページごとに求める（スライドの PDF はページによって違う）。見本の少ないページは PDF 全体の値を使う
   const docPitch = linePitch(body).pitch;
+  const figures = findFigures(pages);
   const parts: string[] = [];
   const pageStarts: number[] = [];
   const headerFooter: string[][] = [];
   const blocks: PdfBlock[][] = [];
+  const counts = track ? new StyleCounts() : null;
   let length = 0;
   pieces.forEach((ps, i) => {
     if (i > 0) {
@@ -191,24 +251,101 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
     const lines: string[] = [];
     const pageBlocks: PdfBlock[] = [];
     headerFooter.push(ps.filter((p) => p.headerFooter).map((p) => p.text));
+    // 図は、左右が重なり、図の上端より下に基準線（表は上端）のある最初の行・表の前に入れる。なければページの終わりに置く
+    const pending = [...figures[i]!];
+    const placeFigures = (p: Piece) => {
+      for (let k = 0; k < pending.length; ) {
+        const box = pending[k]!;
+        if (!p.vertical && p.left < box[2] && p.right > box[0] && p.y < box[3]) pageBlocks.push({ box: pending.splice(k, 1)[0]! });
+        else k++;
+      }
+    };
     for (const p of ps) {
+      if (pending.length && (p.table || (!continued.has(p) && (!p.headerFooter || options.includeHeaderFooter)))) placeFigures(p);
       if (p.table) {
         pageBlocks.push(p.table);
-        for (const row of p.table.rows) for (const cell of row) lines.push(...cell.lines);
+        for (const row of p.table.rows) {
+          for (const cell of row) {
+            lines.push(...cell.lines);
+            for (const runs of cell.runs ?? []) counts?.add(runs);
+          }
+        }
         continue;
       }
       if (continued.has(p) || (p.headerFooter && !options.includeHeaderFooter)) continue;
       let line = p.text;
-      for (let cur = p, b = next.get(p); b; cur = b, b = next.get(b)) line += separator(cur.text, b.text) + b.text;
+      const styles = p.styles && [...p.styles];
+      for (let cur = p, b = next.get(p); b; cur = b, b = next.get(b)) {
+        const sep = separator(cur.text, b.text);
+        line += sep + b.text;
+        if (styles) {
+          for (let k = 0; k < sep.length; k++) styles.push(styles.at(-1)!);
+          append(styles, b.styles!);
+        }
+      }
       lines.push(line);
-      pageBlocks.push(line);
+      if (styles) {
+        const runs = runsOf(line, styles);
+        if (!p.headerFooter) counts!.add(runs);
+        pageBlocks.push({ text: line, runs });
+      } else pageBlocks.push(line);
     }
+    for (const box of pending) pageBlocks.push({ box });
     blocks.push(pageBlocks);
     const page = lines.join("\n");
     parts.push(page);
     length += page.length;
   });
-  return { text: parts.join(""), pageStarts, headerFooterLines, headerFooter, blocks };
+  return { text: parts.join(""), pageStarts, headerFooterLines, headerFooter, blocks, ...(counts && { bodyStyle: counts.body() }) };
+}
+
+/** 書体ごとの字の数（本文の大きさと書体の種類を決める。空白は数えない） */
+class StyleCounts {
+  private sizes = new Map<number, number>();
+  private families = new Map<PdfFontFamily | undefined, number>();
+  add(runs: PdfRun[]) {
+    for (const r of runs) {
+      const n = r.text.replace(/\s/gu, "").length;
+      if (!n) continue;
+      if (r.style.size > 0) this.sizes.set(r.style.size, (this.sizes.get(r.style.size) ?? 0) + n);
+      this.families.set(r.style.family, (this.families.get(r.style.family) ?? 0) + n);
+    }
+  }
+  body(): { size: number; family?: PdfFontFamily } {
+    const most = <K,>(m: Map<K, number>) => [...m].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const family = most(this.families);
+    return { size: most(this.sizes) ?? DEFAULT_SIZE, ...(family && { family }) };
+  }
+}
+
+/** 字ごとの書体を、同じ書体の続き（runs）にする */
+function runsOf(text: string, styles: PdfTextStyle[]): PdfRun[] {
+  const runs: PdfRun[] = [];
+  let start = 0;
+  for (let k = 1; k <= text.length; k++) {
+    if (k < text.length && sameStyle(styles[k]!, styles[start]!)) continue;
+    if (k > start) runs.push({ text: text.slice(start, k), style: styles[start]! });
+    start = k;
+  }
+  return runs;
+}
+
+const sameStyle = (a: PdfTextStyle, b: PdfTextStyle) =>
+  a === b || (a.size === b.size && a.bold === b.bold && a.italic === b.italic && a.underline === b.underline && a.family === b.family);
+
+/** 書体の分からない字の書体（書体を付けるのに、断片に書体がないとき） */
+const PLAIN: PdfTextStyle = { size: DEFAULT_SIZE, bold: false, italic: false, underline: false };
+
+/** 断片の字ごとの書体 */
+function stylesOf(it: PdfTextItem): PdfTextStyle[] {
+  if (it.unitStyles) return it.unitStyles;
+  const style = it.style ?? PLAIN;
+  return Array.from({ length: it.str.length }, () => style);
+}
+
+/** 配列の後ろに足す（push(...) は長い配列で呼び出しのスタックがあふれる） */
+function append<T>(to: T[], from: readonly T[]) {
+  for (const v of from) to.push(v);
 }
 
 /**
@@ -243,7 +380,7 @@ function unreadableFonts(pages: PdfPageText[]): Set<string> {
  * 断片を、同じ基準線の上で続いて並ぶかけらにまとめる。縦書きは pdf.js の行末の印で区切る。読めないフォントの断片は除く。
  * 表は、表の中の最初の断片の所に、表のかけらを 1 つ置く
  */
-function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>): Piece[] {
+function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>, track: boolean): Piece[] {
   const skip = (it: PdfTextItem) => !!it.font && unreadable.has(it.font);
   const { inTable } = page.rules?.length ? findTables(page.items, page.rules, skip) : { inTable: new Map<PdfTextItem, PdfTableLayout>() };
   const placed = new Set<PdfTableLayout>();
@@ -253,7 +390,9 @@ function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>): Pi
   let space = false;
   const flush = () => {
     if (cur) {
-      cur.text = tidy(cur.text);
+      const tidied = tidyStyled(cur.text, cur.styles);
+      cur.text = tidied.text;
+      cur.styles = tidied.styles;
       if (cur.text) pieces.push(cur);
     }
     cur = null;
@@ -269,14 +408,15 @@ function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>): Pi
       flush();
       if (!placed.has(table)) {
         placed.add(table);
-        pieces.push(tablePiece(table, index));
+        pieces.push(tablePiece(table, index, track));
       }
       continue;
     }
     if (it.vertical) {
       if (cur && !cur.vertical) flush();
-      cur ??= { page: index, text: "", left: it.x, right: it.x, y: it.y, size: it.height || DEFAULT_SIZE, vertical: true, headerFooter: false };
+      cur ??= { page: index, text: "", left: it.x, right: it.x, y: it.y, size: it.height || DEFAULT_SIZE, vertical: true, headerFooter: false, ...(track && { styles: [] }) };
       cur.text += it.str;
+      if (cur.styles) append(cur.styles, stylesOf(it));
       if (it.hasEOL) flush();
       continue;
     }
@@ -289,14 +429,18 @@ function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>): Pi
     if (cur && !cur.vertical && continuesPiece(cur, it, size)) {
       const c: Piece = cur;
       const gap = it.x - c.right;
-      if ((space || gap > SPACE_GAP * size) && !c.text.endsWith(" ") && !it.str.startsWith(" ") && needsSpace(c.text, it.str)) c.text += " ";
+      if ((space || gap > SPACE_GAP * size) && !c.text.endsWith(" ") && !it.str.startsWith(" ") && needsSpace(c.text, it.str)) {
+        c.text += " ";
+        c.styles?.push(c.styles.at(-1) ?? stylesOf(it)[0] ?? PLAIN);
+      }
       c.text += it.str;
+      if (c.styles) append(c.styles, stylesOf(it));
       c.right = Math.max(c.right, it.x + it.width);
       c.size = Math.max(c.size, size);
       space = false;
     } else {
       flush();
-      cur = { page: index, text: it.str, left: it.x, right: it.x + it.width, y: it.y, size, vertical: false, headerFooter: false };
+      cur = { page: index, text: it.str, left: it.x, right: it.x + it.width, y: it.y, size, vertical: false, headerFooter: false, ...(track && { styles: [...stylesOf(it)] }) };
     }
     if (it.hasEOL) flush();
   }
@@ -305,17 +449,54 @@ function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>): Pi
 }
 
 /** かけらの文字の後始末: 部首の文字を漢字に戻し、両端の空白と日本語の字の間の半角空白を除く */
-const tidy = (text: string) =>
-  text
-    .replace(RADICALS, unifyRadical)
-    .replace(/^[ \t]+|[ \t]+$/g, "")
-    .replace(JA_SPACES, "");
+const EDGE_SPACES = /^[ \t]+|[ \t]+$/g;
+const tidy = (text: string) => text.replace(RADICALS, unifyRadical).replace(EDGE_SPACES, "").replace(JA_SPACES, "");
+
+/**
+ * 字ごとの書体を引き継ぐ後始末（styles がなければ tidy と同じ）。tidy と同じ正規表現で同じ所を置き換え、
+ * 置き換えた字には元の字の書体を付ける（テキストは tidy と同じになる）
+ */
+function tidyStyled(text: string, styles: PdfTextStyle[] | undefined): { text: string; styles?: PdfTextStyle[] } {
+  if (!styles) return { text: tidy(text) };
+  let from = Array.from({ length: text.length }, (_, k) => k);
+  [text, from] = replaceMapped(text, from, RADICALS, unifyRadical);
+  [text, from] = replaceMapped(text, from, EDGE_SPACES, () => "");
+  [text, from] = replaceMapped(text, from, JA_SPACES, () => "");
+  return { text, styles: from.map((k) => styles[k]!) };
+}
+
+/** String.replace と同じ置き換えをし、置き換えた後の字ごとに元の字の位置（from を引き継ぐ）を返す */
+function replaceMapped(text: string, from: number[], re: RegExp, replacer: (match: string) => string): [string, number[]] {
+  let out = "";
+  const map: number[] = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const at = m.index;
+    out += text.slice(last, at);
+    for (let k = last; k < at; k++) map.push(from[k]!);
+    const replaced = replacer(m[0]);
+    out += replaced;
+    for (let k = 0; k < replaced.length; k++) map.push(from[at]!);
+    last = at + m[0].length;
+  }
+  out += text.slice(last);
+  for (let k = last; k < text.length; k++) map.push(from[k]!);
+  return [out, map];
+}
 
 /** 表のかけら。上端の位置で読む順に入れる。大きさは、セルの中の字の大きさの中央の値 */
-function tablePiece(t: PdfTableLayout, index: number): Piece {
+function tablePiece(t: PdfTableLayout, index: number, track: boolean): Piece {
   const sizes = t.cells.flatMap((c) => c.items.filter((it) => it.str.trim() && it.height > 0).map((it) => it.height)).sort((a, b) => a - b);
   const rows: PdfTableCell[][] = Array.from({ length: t.rows }, () => []);
-  for (const c of t.cells) rows[c.row]!.push({ lines: cellLines(c.items, c.right), rowSpan: c.rowSpan, colSpan: c.colSpan });
+  for (const c of t.cells) {
+    const lines = cellLines(c.items, c.right, track);
+    rows[c.row]!.push({
+      lines: lines.map((l) => l.text),
+      ...(track && { runs: lines.map((l) => runsOf(l.text, l.styles!)) }),
+      rowSpan: c.rowSpan,
+      colSpan: c.colSpan,
+    });
+  }
   return {
     page: index,
     text: "",
@@ -333,12 +514,14 @@ function tablePiece(t: PdfTableLayout, index: number): Piece {
  * セルの中の行。基準線の近い断片を 1 行にまとめて上から並べ、右端まで詰まった行は次の行とつなぐ（本文と同じ。
  * 右端はセルの中のいちばん長い行の右端）。箇条書きの印・番号で始まる行はつながない。縦書きのセルは右の行から並べてつなぐ
  */
-function cellLines(items: PdfTextItem[], cellRight: number): string[] {
+function cellLines(items: PdfTextItem[], cellRight: number, track: boolean): { text: string; styles?: PdfTextStyle[] }[] {
   const texts = items.filter((it) => it.str.trim());
   if (!texts.length) return [];
   if (texts.every((it) => it.vertical)) {
-    const text = tidy([...texts].sort((a, b) => b.x - a.x || b.y - a.y).map((it) => it.str).join(""));
-    return text ? [text] : [];
+    const sorted = [...texts].sort((a, b) => b.x - a.x || b.y - a.y);
+    const styles = track ? sorted.flatMap(stylesOf) : undefined;
+    const line = tidyStyled(sorted.map((it) => it.str).join(""), styles);
+    return line.text ? [line] : [];
   }
   const rows: { y: number; size: number; items: PdfTextItem[] }[] = [];
   for (const it of [...items].filter((it) => !it.vertical).sort((a, b) => b.y - a.y)) {
@@ -349,9 +532,10 @@ function cellLines(items: PdfTextItem[], cellRight: number): string[] {
       row.size = Math.max(row.size, it.str.trim() ? size : 0);
     } else rows.push({ y: it.y, size: it.str.trim() ? size : 0, items: [it] });
   }
-  const lines: { text: string; right: number; size: number }[] = [];
+  const lines: { text: string; styles?: PdfTextStyle[]; right: number; size: number }[] = [];
   for (const row of rows) {
     let text = "";
+    const styles: PdfTextStyle[] | undefined = track ? [] : undefined;
     let right = -Infinity;
     let space = false;
     for (const it of row.items.sort((a, b) => a.x - b.x)) {
@@ -360,21 +544,32 @@ function cellLines(items: PdfTextItem[], cellRight: number): string[] {
         continue;
       }
       const size = it.height > 0 ? it.height : DEFAULT_SIZE;
-      if (text && (space || it.x - right > SPACE_GAP * size) && !text.endsWith(" ") && needsSpace(text, it.str)) text += " ";
+      if (text && (space || it.x - right > SPACE_GAP * size) && !text.endsWith(" ") && needsSpace(text, it.str)) {
+        text += " ";
+        styles?.push(styles.at(-1) ?? PLAIN);
+      }
       text += it.str;
+      if (styles) append(styles, stylesOf(it));
       right = Math.max(right, it.x + it.width);
       space = false;
     }
-    text = tidy(text);
-    if (text) lines.push({ text, right, size: row.size || DEFAULT_SIZE });
+    const tidied = tidyStyled(text, styles);
+    if (tidied.text) lines.push({ ...tidied, right, size: row.size || DEFAULT_SIZE });
   }
   const full = Math.min(cellRight, Math.max(...lines.map((l) => l.right)));
-  const out: string[] = [];
+  const out: { text: string; styles?: PdfTextStyle[] }[] = [];
   lines.forEach((l, i) => {
     const prev = lines[i - 1];
     const slack = prev && (LATIN.test(lastChar(prev.text)) ? prev.size * 6 : prev.size * 1.5);
-    if (prev && prev.right >= full - slack! && !TOC_ENTRY.test(prev.text) && !LIST_MARKER.test(l.text)) out[out.length - 1] += separator(out.at(-1)!, l.text) + l.text;
-    else out.push(l.text);
+    const last = out.at(-1);
+    if (last && prev && prev.right >= full - slack! && !TOC_ENTRY.test(prev.text) && !LIST_MARKER.test(l.text)) {
+      const sep = separator(last.text, l.text);
+      last.text += sep + l.text;
+      if (last.styles) {
+        for (let k = 0; k < sep.length; k++) last.styles.push(last.styles.at(-1)!);
+        append(last.styles, l.styles!);
+      }
+    } else out.push({ text: l.text, ...(l.styles && { styles: [...l.styles] }) });
   });
   return out;
 }

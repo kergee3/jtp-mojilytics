@@ -27,11 +27,11 @@
 
 | 項目 | 内容 |
 |------|------|
-| ソース | `viewer/`（`index.html`・`main.tsx`・`App.tsx`・`style.css`、`loaders/` に形式ごとの読み込み: `text.ts`・`markdown.ts`・`pdf.ts`）。UI は拡張機能と同じ Preact。拡張機能と共通の処理は、PDF の行のつなぎ直し（`src/core/pdf-text.ts`）と pdf.js での取り出し（`src/shared/pdf-read.ts`）|
-| ビルド | `npm run viewer:build`（`vite build --config viewer/vite.config.ts`）。WXT とは別の Vite の設定で、出力は `.output/viewer`。`base: "./"` なので、どのパスに置いても動く。アイコンは拡張機能と同じ `public/icon/` を使う。pdf.js の Worker と日本語の CMap は、拡張機能と同じ一覧（`scripts/pdfjs-assets.ts`）を `pdf/` に置く。pdf.js の本体は PDF を開いたときだけ読み込む（別のファイルに分かれる）。開発中は `npm run viewer:dev`（Worker と CMap は node_modules から返す） |
+| ソース | `viewer/`（`index.html`・`main.tsx`・`App.tsx`・`style.css`、`loaders/` に形式ごとの読み込み: `text.ts`・`markdown.ts`・`pdf.ts`、PDF の図: `PdfFigure.tsx`、PDF の行の書体: `PdfLine.tsx`）。UI は拡張機能と同じ Preact。拡張機能と共通の処理は、PDF の行のつなぎ直し（`src/core/pdf-text.ts`）と pdf.js での取り出し（`src/shared/pdf-read.ts`）|
+| ビルド | `npm run viewer:build`（`vite build --config viewer/vite.config.ts`）。WXT とは別の Vite の設定で、出力は `.output/viewer`。`base: "./"` なので、どのパスに置いても動く。アイコンは拡張機能と同じ `public/icon/` を使う。pdf.js の Worker と日本語の CMap は、拡張機能と同じ一覧（`scripts/pdfjs-assets.ts`）を `pdf/` に置く。図の画像の復号の WebAssembly（`openjpeg.wasm`・`jbig2.wasm`。約 320KB）は、ビューアーにだけ `pdf/wasm/` に置く。pdf.js の本体は PDF を開いたときだけ読み込む（別のファイルに分かれる）。開発中は `npm run viewer:dev`（Worker と CMap は node_modules から返す）。Pages に出さずに手元で試す手順は [development.md](development.md) の「I. ビューアーを手元で試す」 |
 | 公開 | `.github/workflows/pages.yml`。`viewer/`・`src/`・アイコン・依存関係を変えたときと、手動で実行したときに、型チェック・単体テスト・ビルドをして Pages に置く |
 | CSP | `index.html` の `<meta>` で `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https: http: data: blob:; object-src 'none'; base-uri 'none'`。スクリプトは自分の出どころのものだけ。`connect-src` の `https:`・`http:` は URL を入力して開くため（V5。Pages は https なので、http の URL はブラウザーが読ませない。`http:` は手元のサーバーで動かすときのため） |
-| ライセンス表記 | `viewer/NOTICES.md`（含めているソフトウェアの一覧）と、ライセンスの全文（PDF.js・CMap・marked・DOMPurify・Preact）、このビューアーのライセンス（リポジトリの MIT License）を、ビルドのときに `licenses.html` にする（拡張機能の `licenses.html` と同じ `scripts/licenses-page.ts`） |
+| ライセンス表記 | `viewer/NOTICES.md`（含めているソフトウェアの一覧）と、ライセンスの全文（PDF.js・CMap・OpenJPEG・PDFium の JBIG2 の復号・marked・DOMPurify・Preact）、このビューアーのライセンス（リポジトリの MIT License）を、ビルドのときに `licenses.html` にする（拡張機能の `licenses.html` と同じ `scripts/licenses-page.ts`） |
 | テスト | 単体テスト（`tests/unit/viewer-*.test.ts`）と E2E（`tests/e2e/viewer/`）。E2E はテスト用のサーバーが `/viewer/` でビルドを返し、ファイルを選んで開いた後、そのタブを mojilytics で分析する。`npm run test:e2e` がビューアーもビルドする |
 
 ## 3. 画面
@@ -118,7 +118,7 @@ Chrome で開いた PDF（CORS を許さないサーバーのもの・ログイ�
 ```
 <main>
   <article class="pdf-body">
-    <section class="pdf-page">  <h2 data-mojilytics-ui>1 ページ</h2>  <p>行</p> <p>行</p>  <table class="pdf-table">…</table>  …  </section>
+    <section class="pdf-page">  <h2 data-mojilytics-ui>1 ページ</h2>  <p>行</p> <p style="font-size:1.5em"><b>見出し</b></p> <p>行の中の<b>太字</b>と<span class="pdf-serif">明朝</span></p>  <table class="pdf-table">…</table>  <figure class="pdf-figure"><img></figure>  …  </section>
     <section class="pdf-page"> … </section>
   </article>
 </main>
@@ -129,6 +129,13 @@ Chrome で開いた PDF（CORS を許さないサーバーのもの・ログイ�
 
 - **ページ**: ページごとに `<section>` にし、ページ番号の見出しを付ける（見出しには `data-mojilytics-ui` を付け、数えない）。つなぎ直した行は 1 行ずつ `<p>` にする（行の間はブロックの境界になり、語がまたがない。パネルの PDF の分析で、行の間の改行を区切りにするのと同じ）
 - **表**（2.2.0 の拡張機能と同じ組み立て。spec.md 3.6 の「表」）: 罫線で囲まれた表は `<table class="pdf-table">` にし、結合セルは `rowspan`・`colspan` にする。セルの中のつないだ行は 1 行ずつ `<p>` にする。セル（`<td>`）はブロックの境界になるので、セルの間で語がつながらない。表の中の文字は、パネルの PDF の分析と同じものなので、数も同じ
+- **書体**（2.2.0 から。spec.md 3.6 の「書体」）: 行は `<p>` のまま、書体の違う所を `<b>`（太字）・`<i>`（斜体）・`<u>`（下線）と、大きさ・書体の種類の `<span>` で包む。どれもインラインの要素なので、mojilytics のブロックの境界にならず、数・単語・検索は変わらない。見出しを `<h2>` などの見出しの要素にはしない。字の形は PDF のものを使わず、端末のフォントのテキストで描く
+  - 大きさ: PDF の本文のいちばん多い大きさを、ビューアーの本文の大きさ（14px）にする。ほかの字は本文に対する比（0.05 刻み。0.75〜2.5 倍に収め、差が 8% 未満なら本文と同じ）で大きく・小さくする。行の `<p>` に行の中でいちばん多い大きさを付け、違う所だけ `<span>` に付ける。表のセルの行も同じ比
+  - 書体の種類: 本文のいちばん多い種類を `<article>` に（`pdf-serif`・`pdf-sans`・`pdf-mono`）、違う所だけ `<span>` に付ける。明朝は Yu Mincho・ヒラギノ明朝・Noto Serif JP、ゴシックはビューアーの本文と同じ、等幅は Cascadia Mono・Consolas など
+- **図**（2.2.0 から。spec.md 3.6 の「図」）: ページに貼られた画像は、見分けた位置に `<figure class="pdf-figure">` を置き、画面に入る少し前（800px 手前）に、その外枠の部分を pdf.js で描いて `<img>`（PNG）にする。描く前は図の縦横の比で場所を取るので、描いても下の行が動かない。描くのは 1 つずつ、細かさは 1pt を 4/3px × 画面の倍率（3 まで）、1 枚 400 万ピクセルまで。図には文字がないので、mojilytics の数は変わらない。描けなかったときの説明（「図を表示できませんでした。」）には `data-mojilytics-ui` を付け、数えない
+  - 図を描くために、PDF を閉じずに pdf.js の Worker に置いておく（図のない PDF・文字のない PDF は、読み終えたら閉じる）。別のファイルを開いたら閉じる
+  - JPEG 2000・JBIG2 の画像は、pdf.js の WebAssembly で復号する（`pdf/wasm/`。復号は Worker の中なので、ページの CSP は変えない）。拡張機能は画像を描かないので、WebAssembly を入れない
+  - 図形（線・塗り）で描いた図は描かない（見分けられない。spec.md 3.6）
 - **ヘッダー・フッター・ページ番号**: `<main>` の後ろの欄（`<aside>`）に、ページごとにまとめる。mojilytics の本文は「文章の重みの 85% 以上を持ついちばん深い要素」（spec.md 3.5）なので、ページの中に置くと本文に入ってしまう。後ろの欄に置けば、「本文」では数えず、「すべて」では数える。ただし、PDF の文章が短くて mojilytics が本文を見つけられないとき（200 字未満）は、ページ全体を数えるので、ヘッダー・フッターも数える
 - **読み込み**: 読み込みの進み具合（「PDF を読み込んでいます…（12 / 100 ページ）」）をツールバーの下に出す。読み込みの途中で別のファイルを開いたら、前の読み込みをやめる。読み終えたら、ツールバーに「PDF・n ページ」と出す
 - **文字のない PDF**（画像だけ）・**パスワード付きの PDF**・**壊れた PDF**: 表示を消し、理由を出す（拡張機能のパネルと同じ文言。`PDF_MESSAGES`）
