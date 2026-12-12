@@ -142,6 +142,18 @@ describe("buildPdfText: 断片とかけら", () => {
     expect(build([page(items)]).text).toBe("保護」、「透明性」");
   });
 
+  it("目次の行（点線と頁番号で終わる行）は、右端まで詰まっていても次の行とつながない", () => {
+    // 点線で右端まで詰まる。次の行の「4.1」「Ⅰ.」は箇条書きの番号とみなさないので、点線の行のほうで止める
+    const toc = (title: string, page: string) => title + "．".repeat(49 - title.length - page.length) + page;
+    const items = lines([toc("改訂履歴", "7"), toc("Ⅰ．相互運用標準モデル", "9"), toc("4.1本モデルの位置づけ", "17"), toc("4.2学習eポータル", "19")]);
+    expect(build([page(items)]).text.split("\n")).toEqual([
+      toc("改訂履歴", "7"),
+      toc("Ⅰ．相互運用標準モデル", "9"),
+      toc("4.1本モデルの位置づけ", "17"),
+      toc("4.2学習eポータル", "19"),
+    ]);
+  });
+
   it("記号のフォントの印（私用領域の文字）で始まる行は、箇条書きとしてつながない", () => {
     expect(build([page(lines([FULL_JA, " 次の項目"]))]).text).toBe(`${FULL_JA}\n 次の項目`);
   });

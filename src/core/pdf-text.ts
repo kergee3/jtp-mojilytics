@@ -156,6 +156,11 @@ const SUPPLEMENT = new Map(SUPPLEMENT_RADICALS.map((r, i) => [r, SUPPLEMENT_IDEO
 const unifyRadical = (c: string) => SUPPLEMENT.get(c) ?? c.normalize("NFKC");
 /** 英語などの文字・数字（行末にあると、つなぐときの右端の余裕を大きくする） */
 const LATIN = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Nd}]/u;
+/**
+ * 目次の行: 点線（リーダー）と頁番号で終わる行（次の行とつながない）。点線で右端まで詰まっているので、そのままでは本文の折り返しに見える。
+ * 頁番号は数字（「1-2」の形を含む）とローマ数字
+ */
+const TOC_ENTRY = /(?:[.．・…‥·‧∙⋯]\s?){4,}\s*(?:[0-9０-９]+(?:[-－‐][0-9０-９]+)?|[ivxlcIVXLC]+)$/u;
 /** 箇条書き・番号で始まる行（前の行とつながない）。私用領域の文字は、記号のフォント（Wingdings など）の箇条書きの印 */
 const LIST_MARKER =
   /^(?:[・•●○◆◇■□▪▶►◎※＊*\-–—-]|[0-9０-９]+(?:[-－‐.．][0-9０-９]+)*[.)．）](?![0-9０-９])|[（(][0-9０-９a-zA-Zａ-ｚＡ-Ｚ一二三四五六七八九十][0-9０-９a-zA-Zａ-ｚＡ-Ｚ一二三四五六七八九十\-－‐]{0,4}[)）]|[①-⑳❶-❿]|第[0-9０-９一二三四五六七八九十百]+[章節条項部])/u;
@@ -368,7 +373,7 @@ function cellLines(items: PdfTextItem[], cellRight: number): string[] {
   lines.forEach((l, i) => {
     const prev = lines[i - 1];
     const slack = prev && (LATIN.test(lastChar(prev.text)) ? prev.size * 6 : prev.size * 1.5);
-    if (prev && prev.right >= full - slack! && !LIST_MARKER.test(l.text)) out[out.length - 1] += separator(out.at(-1)!, l.text) + l.text;
+    if (prev && prev.right >= full - slack! && !TOC_ENTRY.test(prev.text) && !LIST_MARKER.test(l.text)) out[out.length - 1] += separator(out.at(-1)!, l.text) + l.text;
     else out.push(l.text);
   });
   return out;
@@ -537,7 +542,7 @@ function continuations(all: Piece[], body: Piece[], pitch: number): Map<Piece, P
   const colRight = columnRights(body);
   for (let i = 0; i < all.length; i++) {
     const a = all[i]!;
-    if (a.vertical || a.headerFooter || a.table) continue;
+    if (a.vertical || a.headerFooter || a.table || TOC_ENTRY.test(a.text)) continue;
     let b: Piece | undefined;
     for (let j = i + 1; j < all.length && j <= i + LOOKAHEAD; j++) {
       const p = all[j]!;
