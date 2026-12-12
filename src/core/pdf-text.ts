@@ -2,7 +2,9 @@
 // 見た目の行で切れたテキストをつなぎ直し、ヘッダー・フッター・ページ番号を見分ける。
 // pdf.js にも拡張機能の API にも依存しない純粋な関数にする（サイドパネルと、Phase 18 のファイルビューアーが使う）。
 //
+// 0. 読めないフォント: 文字の対応表（ToUnicode）がなく、字の番号がそのまま文字になったフォントの断片は除く
 // 1. 断片を「かけら」にまとめる: 同じ基準線の上で続いて並ぶ断片。間が大きく空いたら（表のセル・段組み）別のかけらにする
+//    かけらを読む順に並べ直す（フォントごとにまとめて描く PDF では、見出しが本文の後に来る）
 // 2. ヘッダー・フッター: 多くのページで、上下の端の同じ位置にある同じ文字（数字だけ違うものも同じとみなす。ページ番号）
 // 3. つなぎ直し: 右端まで詰まったかけらを、同じ列のすぐ下のかけらとつなぐ。表のセルの中で折り返した行もつなぐ
 //    （セルを左から右へ描く PDF では、同じ列の下の行が少し後に来るので、間にある別の列のかけらは飛ばして探す）
@@ -21,6 +23,8 @@ export interface PdfTextItem {
   hasEOL: boolean;
   /** 縦書きのフォント */
   vertical?: boolean;
+  /** フォントの名前（pdf.js の fontName。文書の中で同じフォントを見分けるのに使う） */
+  font?: string;
 }
 
 export interface PdfPageText {
@@ -81,6 +85,17 @@ const MIN_PITCH_SAMPLES = 3;
 const SAME_COLUMN = 0.3;
 /** つなぐ相手を探すときに飛ばすかけらの数の上限（同じ行の別の列） */
 const LOOKAHEAD = 30;
+/** 並べ直すときに「はっきり下にある」とみなす上下の差（文字の大きさに対する比。ルビ・上付き・下付きの字のずれより大きい） */
+const BELOW = 1;
+/**
+ * 読めないフォントの字: 制御文字・Unicode に割り当てのない字と、日本語・英語の文章に使わない文字（シリア文字・チベット文字など）の字。
+ * 文字の対応表（ToUnicode）のない CID フォントでは、pdf.js が字の番号（CID）をそのまま文字にするので、こうした字がでたらめに並ぶ。
+ * 私用領域の字（記号のフォントの箇条書きの印）・記号は含めない
+ */
+const STRAY =
+  /[\p{Cc}\p{Cn}]|(?![\p{Script=Latin}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Common}\p{Script=Inherited}])[\p{L}\p{M}\p{N}]/u;
+/** 文字・数字（読めないフォントの字と比べる、普通の字） */
+const WORD = /[\p{L}\p{M}\p{N}]/u;
 
 /** 日本語の文字（漢字・かな・全角の記号）。日本語どうしは何も挟まずにつなぐ（ビューアーの Markdown の改行の扱いでも使う） */
 export const JA =/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}　-〿・ー＀-￯]/u;
@@ -113,8 +128,10 @@ const LIST_MARKER =
 
 /** PDF のページごとの断片から、テキストを組み立てる */
 export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): PdfText {
-  const pieces = pages.map((p, i) => piecesOf(p, i));
-  const headerFooterLines = markHeaderFooter(pages, pieces);
+  const unreadable = unreadableFonts(pages);
+  const drawn = pages.map((p, i) => piecesOf(p, i, unreadable));
+  const headerFooterLines = markHeaderFooter(pages, drawn);
+  const pieces = drawn.map(readingOrder);
   const body = pieces.map((ps) => ps.filter((p) => !p.vertical && !p.headerFooter));
   // 行送りはページごとに求める（スライドの PDF はページによって違う）。見本の少ないページは PDF 全体の値を使う
   const docPitch = linePitch(body).pitch;
@@ -146,8 +163,36 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
   return { text: parts.join(""), pageStarts, headerFooterLines, headerFooter };
 }
 
-/** 断片を、同じ基準線の上で続いて並ぶかけらにまとめる。縦書きは pdf.js の行末の印で区切る */
-function piecesOf(page: PdfPageText, index: number): Piece[] {
+/**
+ * 読めないフォント（文字の対応表がなく、字の番号がそのまま文字になったもの）。文書の中のそのフォントの字を合わせて見る。
+ * 読めないフォントの字（STRAY）が 3 字以上で、普通の字より多く、続く字の半分以上で文字の範囲（256 字ごと）が変わるもの。
+ * 本物の外国語の文章（ロシア語・アラビア語など）は同じ範囲の字が続くので、読めないフォントとみなさない
+ */
+function unreadableFonts(pages: PdfPageText[]): Set<string> {
+  const stats = new Map<string, { stray: number; word: number; switches: number; block: number }>();
+  for (const page of pages) {
+    for (const it of page.items) {
+      if (!it.font) continue;
+      let s = stats.get(it.font);
+      if (!s) stats.set(it.font, (s = { stray: 0, word: 0, switches: 0, block: -1 }));
+      for (const c of it.str) {
+        if (/\s/.test(c)) continue;
+        if (STRAY.test(c)) {
+          const block = c.codePointAt(0)! >> 8;
+          if (s.stray > 0 && block !== s.block) s.switches++;
+          s.stray++;
+          s.block = block;
+        } else if (WORD.test(c)) s.word++;
+      }
+    }
+  }
+  const fonts = new Set<string>();
+  for (const [font, s] of stats) if (s.stray >= 3 && s.stray > s.word && s.switches * 2 >= s.stray - 1) fonts.add(font);
+  return fonts;
+}
+
+/** 断片を、同じ基準線の上で続いて並ぶかけらにまとめる。縦書きは pdf.js の行末の印で区切る。読めないフォントの断片は除く */
+function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>): Piece[] {
   const pieces: Piece[] = [];
   let cur: Piece | null = null;
   /** 空白の断片を挟んだ */
@@ -164,6 +209,10 @@ function piecesOf(page: PdfPageText, index: number): Piece[] {
     space = false;
   };
   for (const it of page.items) {
+    if (it.font && unreadable.has(it.font)) {
+      if (it.hasEOL) flush();
+      continue;
+    }
     if (it.vertical) {
       if (cur && !cur.vertical) flush();
       cur ??= { page: index, text: "", left: it.x, right: it.x, y: it.y, size: it.height || DEFAULT_SIZE, vertical: true, headerFooter: false };
@@ -194,6 +243,53 @@ function piecesOf(page: PdfPageText, index: number): Piece[] {
   flush();
   return pieces;
 }
+
+/**
+ * かけらを読む順に並べ直す。pdf.js の断片は PDF に描いた順に並ぶので、フォントごとにまとめて描く PDF では、
+ * 本文の後に見出し・題名が来る。前に並べたかけらのうち、横に重なってはっきり下にあるものがあれば、その前に入れる。
+ * そのとき、同じ行の左にかけらがあれば（題名の右の小さい字など）、その後に入れる。
+ * 横に重ならないもの（段組みの別の段・表の別の列）の順は変えない。縦書きは動かさない。ヘッダー・フッターは見ない。
+ * 次のときは、ページを元の順のままにする（表を入り組んだ順に描いたページなど。半端に並べ直すと、表が注記の前後に分かれる）
+ * - 入れる所のすぐ前のかけらも下にある（段組みの前の段の終わり・表の下の注記など。入れる所がはっきりしない）
+ * - 入れる所より後に、下にないかけらがある（見分けられなかったページ番号を先に描いたページなど。動かすと、元の順の正しい前後が入れ替わる）
+ * - 並べ直しても、上へ戻る所が減らない
+ */
+function readingOrder(pieces: Piece[]): Piece[] {
+  const out: Piece[] = [];
+  const flat = (q: Piece) => !q.vertical && !q.headerFooter;
+  for (const p of pieces) {
+    const first = flat(p) ? out.findIndex((q) => flat(q) && overlaps(p, q) && below(q, p)) : -1;
+    if (first < 0) {
+      out.push(p);
+      continue;
+    }
+    let at = first;
+    const left = out.findLastIndex(
+      (q, i) => i < first && flat(q) && q.left < p.left && Math.abs(q.y - p.y) <= SAME_LINE * Math.max(q.size, p.size),
+    );
+    if (left >= 0) for (at = left + 1; at < first && !below(out[at]!, p); ) at++;
+    const prev = out.findLastIndex((q, i) => i < at && !q.headerFooter);
+    if (prev >= 0 && below(out[prev]!, p)) return pieces;
+    if (out.some((q, i) => i >= at && flat(q) && !below(q, p))) return pieces;
+    out.splice(at, 0, p);
+  }
+  return rises(out) < rises(pieces) ? out : pieces;
+}
+
+/** 上へ戻る所の数: 次のかけらが前のかけらよりはっきり上にある所（段組みの次の段・表の次のセル・後から描いた見出し） */
+function rises(pieces: Piece[]): number {
+  let n = 0;
+  let prev: Piece | null = null;
+  for (const p of pieces) {
+    if (p.vertical || p.headerFooter) continue;
+    if (prev && below(prev, p)) n++;
+    prev = p;
+  }
+  return n;
+}
+
+/** かけら a が b よりはっきり下にある */
+const below = (a: Piece, b: Piece) => b.y - a.y > Math.max(a.size, b.size) * BELOW;
 
 /**
  * 断片 it が、かけら cur の続きか。同じ基準線の上で、間が大きく空いていないもの。

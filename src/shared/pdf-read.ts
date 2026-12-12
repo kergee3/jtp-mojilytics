@@ -79,6 +79,7 @@ export async function readPdfText(
           height: it.height,
           hasEOL: it.hasEOL,
           vertical: content.styles[it.fontName]?.vertical ?? false,
+          font: it.fontName,
         });
       }
       pages.push({ view: page.view as PdfPageText["view"], items });
