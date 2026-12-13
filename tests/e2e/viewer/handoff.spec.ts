@@ -2,7 +2,7 @@
 // Content Script を通して PDF を渡す。ビューアーの URL は chrome.storage.local の viewerUrlOverride で差し替える
 // （E2E 用のビルドだけ読む）。パネルはタブに固定して開くので、開いたビューアーのタブに対象を移して分析する
 
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -88,6 +88,53 @@ test("パソコンの中の PDF（パネルが読んだもの）も渡せる", a
   ]);
 });
 
+/** 1×1 の PNG */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+test("パソコンの中の Markdown は、相対パスの画像と一緒に渡し、フォルダーを選ばずに表示する", async ({ context, extensionId, origin }) => {
+  await setViewerUrl(context, `${origin}/viewer/index.html`);
+  const dir = await mkdtemp(join(tmpdir(), "mojilytics-e2e-"));
+  await mkdir(join(dir, "note", "published"), { recursive: true });
+  await mkdir(join(dir, "note", "png"));
+  await writeFile(join(dir, "note", "png", "図 1.png"), PNG);
+  await writeFile(join(dir, "note", "published", "same.png"), PNG);
+  const file = join(dir, "note", "published", "漢字 1.md");
+  await writeFile(
+    file,
+    [
+      "# デジタル社会で漢字をつなぐ",
+      "",
+      "異体字を扱うときは、文字と字形の違いが重要になります。",
+      "",
+      "![図1](../png/図%201.png)",
+      "",
+      '<img src="same.png" alt="同じフォルダー">',
+      "",
+      "![ない画像](../png/missing.png)",
+    ].join("\n"),
+  );
+  const { panel } = await openTarget(context, extensionId, pathToFileURL(file).href);
+  // Chrome は Markdown を文字のまま表示する。パネルは分析し、ビューアーで開けることを示す
+  await expect(panel.getByTestId("total")).toBeVisible();
+  const viewer = await openInViewer(context, panel);
+  await expect(viewer.getByTestId("file-name")).toHaveText("漢字 1.md");
+  await expect(viewer.locator("article h1")).toHaveText("デジタル社会で漢字をつなぐ");
+  // 受け取った画像を表示する（フォルダーを選ばない）。読めなかった画像だけを示す
+  const images = viewer.locator("article img");
+  await expect(images).toHaveCount(2);
+  await expect.poll(() => images.evaluateAll((els) => els.map((e) => [(e as HTMLImageElement).src.slice(0, 5), (e as HTMLImageElement).naturalWidth]))).toEqual([
+    ["blob:", 1],
+    ["blob:", 1],
+  ]);
+  await expect(viewer.getByTestId("image-notice")).toHaveText(/^mojilytics が読めなかった画像が 1 個あります（\.\.\/png\/missing\.png）。画像のフォルダーを選ぶ$/);
+  // パネルは渡し終えてからビューアーのタブを分析する
+  await expect(panel.getByTestId("page-title")).toHaveText("漢字 1.md - mojilytics ビューアー");
+  await panel.getByTestId("tab-search").click();
+  await panel.getByTestId("search-input").fill("字形");
+  await expect(panel.getByTestId("search-count")).toHaveText("1 / 1 件");
+  await expect(panel.getByTestId("changed")).toHaveCount(0);
+});
+
 test("ビューアーでないページ・版の合わないビューアー・開けなかったビューアーには、理由を示す", async ({ context, extensionId, origin }) => {
   // Web ページのパネルにはボタンを出さない
   const web = await openTarget(context, extensionId, `${origin}/basic.html`);
@@ -99,7 +146,7 @@ test("ビューアーでないページ・版の合わないビューアー・�
     // 印（meta）のないページには渡さない
     ["basic.html", "ビューアーを開けませんでした。もう一度お試しください。"],
     ["handoff/old-viewer.html", "このビューアーは、お使いの mojilytics からは開けません。mojilytics を更新してください。"],
-    ["handoff/failing-viewer.html", "ビューアーで PDF を開けませんでした。", "テスト用の理由"],
+    ["handoff/failing-viewer.html", "ビューアーでファイルを開けませんでした。", "テスト用の理由"],
   ];
   for (const [page, message, detail] of cases) {
     await setViewerUrl(context, `${origin}/${page}`);
@@ -118,11 +165,11 @@ test("ビューアー: 番号があるのに届かなければ、30 秒で案内
   const viewer = await context.newPage();
   await viewer.clock.install();
   await viewer.goto(`${origin}/viewer/index.html#handoff=abc`);
-  await expect(viewer.getByTestId("handoff-waiting")).toHaveText("mojilytics から PDF を受け取っています…");
+  await expect(viewer.getByTestId("handoff-waiting")).toHaveText("mojilytics からファイルを受け取っています…");
   await expect(viewer.locator(".welcome")).toHaveCount(0);
   await viewer.clock.fastForward(31_000);
   await expect(viewer.getByTestId("error")).toHaveText(
-    "mojilytics から PDF を受け取れませんでした。PDF のタブに戻って、mojilytics のパネルの「ビューアーで開く」をもう一度押してください。",
+    "mojilytics からファイルを受け取れませんでした。元のタブに戻って、mojilytics のパネルの「ビューアーで開く」をもう一度押してください。",
   );
   await expect(viewer.getByTestId("handoff-waiting")).toHaveCount(0);
   await expect(viewer.locator(".welcome")).toBeVisible();

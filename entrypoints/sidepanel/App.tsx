@@ -40,13 +40,15 @@ import { TermEditor } from "./TermEditor";
 import { PDF_MESSAGES, PdfReadError, readPdfText } from "./pdf-reader";
 import { decodeBase64, encodeBase64 } from "@/src/shared/base64";
 import { handoffFileName, handoffUrl } from "@/src/bridge/handoff";
-import { viewerPermission, type ViewerInfo } from "@/src/bridge/viewers";
+import { isLocalMarkdownUrl } from "@/src/bridge/markdown-images";
+import { viewerPermission, type ViewerFormat, type ViewerInfo } from "@/src/bridge/viewers";
 import {
   HANDOFF_MESSAGES,
   isHandoffTab,
   permissionMessage,
+  readLocalMarkdown,
   reanalyzeOnUpdate,
-  resolvePdfViewer,
+  resolveViewer,
   waitForTabComplete,
   type PendingHandoff,
 } from "./viewer-handoff";
@@ -263,8 +265,9 @@ export function App() {
   const pdfSearch = useRef<PdfSearch | null>(null);
   /** 表示している結果が PDF か。ページへのハイライト・移動の要求を送らない */
   const pdfMode = useRef(false);
-  /** PDF を渡すビューアー（spec 3.7）。ボタンを押した処理の中で権限を求めるので、先に決めておく */
+  /** PDF・パソコンの中の Markdown を渡すビューアー（spec 3.7）。ボタンを押した処理の中で権限を求めるので、先に決めておく */
   const [pdfViewer, setPdfViewer] = useState<ViewerInfo | null>(null);
+  const [markdownViewer, setMarkdownViewer] = useState<ViewerInfo | null>(null);
   /** 渡そうとしている PDF。開いたビューアーのタブを分析するときに、先に渡す */
   const pendingHandoff = useRef<PendingHandoff | null>(null);
   /** PDF を渡して、ビューアーの返事を待っているタブ（その間は、読み込みの完了で分析し直さない。reanalyzeOnUpdate） */
@@ -505,7 +508,14 @@ export function App() {
       }
       connection.current = conn;
       if (handoff) {
-        conn.send({ type: "handoff", token: handoff.token, name: handoff.name, mimeType: "application/pdf", data: handoff.data });
+        conn.send({
+          type: "handoff",
+          token: handoff.token,
+          name: handoff.name,
+          mimeType: handoff.mimeType,
+          data: handoff.data,
+          ...(handoff.images && { images: handoff.images }),
+        });
         return;
       }
       requestedAt.current = performance.now();
@@ -541,9 +551,10 @@ export function App() {
     });
   }, [analyze]);
 
-  // PDF を渡すビューアーを決めておく（spec 3.7）
+  // PDF・Markdown を渡すビューアーを決めておく（spec 3.7）
   useEffect(() => {
-    void resolvePdfViewer().then(setPdfViewer);
+    void resolveViewer("pdf").then(setPdfViewer);
+    void resolveViewer("markdown").then(setMarkdownViewer);
   }, []);
 
   // 用語辞書を読み込み、変わったら（編集画面・「用語に登録」・別のサイドパネルでの保存）数え直す
@@ -750,12 +761,14 @@ export function App() {
 
   /**
    * 「ビューアーで開く」（spec 3.7）: ビューアーの出どころの権限を求め、元のタブの右隣にビューアーを開く。
-   * 開いたタブに移ると、パネルはそのタブを分析しにいき（analyze）、分析の前に PDF を渡す
+   * 開いたタブに移ると、パネルはそのタブを分析しにいき（analyze）、分析の前にファイルを渡す。
+   * PDF は取り出したときの中身を、パソコンの中の Markdown は、その時点のファイルと相対パスの画像を読んで渡す
    */
-  const openInViewer = async () => {
-    const viewer = pdfViewer;
+  const openInViewer = async (format: ViewerFormat) => {
+    const viewer = format === "pdf" ? pdfViewer : markdownViewer;
     const doc = pdfDoc.current;
-    if (!viewer || !doc) return;
+    const markdownUrl = state.status === "ready" ? state.result.page.url : "";
+    if (!viewer || (format === "pdf" ? !doc : !isLocalMarkdownUrl(markdownUrl))) return;
     setHandoffNotice(null);
     setOpeningViewer(true);
     try {
@@ -767,7 +780,18 @@ export function App() {
       }
       const source = await resolveTargetTab();
       const token = crypto.randomUUID();
-      const pending: PendingHandoff = { token, viewer, name: handoffFileName(doc.url), data: doc.data };
+      let pending: PendingHandoff;
+      if (format === "pdf") pending = { token, viewer, name: handoffFileName(doc!.url), mimeType: "application/pdf", data: doc!.data };
+      else {
+        let read: Awaited<ReturnType<typeof readLocalMarkdown>>;
+        try {
+          read = await readLocalMarkdown(markdownUrl);
+        } catch (e) {
+          setHandoffNotice(`Markdown のファイルを読めませんでした（${e instanceof Error ? e.message : String(e)}）。`);
+          return;
+        }
+        pending = { token, viewer, name: handoffFileName(markdownUrl, "text/markdown"), mimeType: "text/markdown", ...read };
+      }
       pendingHandoff.current = pending;
       const tab = await chrome.tabs.create({
         url: handoffUrl(viewer.url, token),
@@ -1226,7 +1250,7 @@ export function App() {
       {state.status === "analyzing" && (
         <p class="status" role="status" data-testid="analyzing">
           {state.handoff
-            ? "ビューアーに PDF を渡しています…"
+            ? "ビューアーにファイルを渡しています…"
             : state.pdf
               ? `PDF から文字を取り出しています…${state.pdf.total > 0 ? ` ${fmt(state.pdf.done)} / ${fmt(state.pdf.total)} ページ` : ""}`
               : "分析中…"}
@@ -1343,9 +1367,22 @@ export function App() {
             {result.pdf && pdfViewer && (
               <p class="open-viewer">
                 <button
-                  onClick={openInViewer}
+                  onClick={() => void openInViewer("pdf")}
                   disabled={openingViewer}
                   title={`${pdfViewer.name}の新しいタブで開きます`}
+                  data-testid="open-in-viewer"
+                >
+                  ビューアーで開く
+                </button>
+              </p>
+            )}
+            {!result.pdf && markdownViewer && isLocalMarkdownUrl(result.page.url) && (
+              // パソコンの中の Markdown（spec 3.7）。Chrome は文字のまま表示するので、ビューアーで整形し、相対パスの画像も表示する
+              <p class="open-viewer">
+                <button
+                  onClick={() => void openInViewer("markdown")}
+                  disabled={openingViewer}
+                  title={`${markdownViewer.name}の新しいタブで、整形して開きます（相対パスの画像も表示します）`}
                   data-testid="open-in-viewer"
                 >
                   ビューアーで開く

@@ -8,7 +8,7 @@ import { handoffToken, isHandoffToViewer, type HandoffToViewer, type ViewerToHan
 export const HANDOFF_WAIT_MS = 30_000;
 
 export const HANDOFF_NOT_RECEIVED =
-  "mojilytics から PDF を受け取れませんでした。PDF のタブに戻って、mojilytics のパネルの「ビューアーで開く」をもう一度押してください。";
+  "mojilytics からファイルを受け取れませんでした。元のタブに戻って、mojilytics のパネルの「ビューアーで開く」をもう一度押してください。";
 
 /** 受け取ったファイルを開いている途中で、別のファイルを開いたとき（返事の理由） */
 export const HANDOFF_SUPERSEDED = "受け取ったファイルを開く前に、別のファイルが開かれました。";

@@ -2,6 +2,10 @@
 // Web ページは、開いたファイルの隣のファイルを読めないので、画像のあるフォルダーを選んでもらう。
 // 読むのは、選んだフォルダーの中の画像だけ。読んだ画像は表示するだけで、送らず、保存しない
 
+import { IMAGE_EXTENSIONS, imageKey, MARKDOWN_FILE, srcSegments } from "@/src/bridge/markdown-images";
+
+export { isImagePath, srcSegments } from "@/src/bridge/markdown-images";
+
 /** フォルダーの中のファイル（path はフォルダーからの相対パスの区切り。size は Markdown だけ。画像は -1 のこともある） */
 export interface FolderEntry {
   path: string[];
@@ -15,29 +19,11 @@ export interface ImageFolder {
   entries: () => Promise<FolderEntry[]>;
 }
 
-/** 画像として探す拡張子 */
-const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i;
-/** 開いた Markdown を探すための拡張子 */
-const MARKDOWN_FILE = /\.(md|markdown)$/i;
 /** フォルダーをたどる上限（大きなフォルダーを選んでも止まらない） */
 const MAX_ENTRIES = 20000;
 const MAX_DEPTH = 12;
 /** たどらないフォルダー */
 const SKIP_DIRS = /^(?:\.|node_modules$)/;
-
-/** 画像の src（相対パス）を区切りにする。? と # の後を除き、%xx を戻す。区切りは / と \ */
-export function srcSegments(src: string): string[] {
-  let path = src.replace(/[?#].*$/, "");
-  try {
-    path = decodeURIComponent(path);
-  } catch {
-    // %xx が壊れていればそのまま
-  }
-  return path.split(/[\\/]+/).filter((s) => s !== "" && s !== ".");
-}
-
-/** フォルダーから探せる画像の src（画像の拡張子で終わる相対パス） */
-export const isImagePath = (src: string) => IMAGE_EXTENSIONS.test(srcSegments(src).at(-1) ?? "");
 
 const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "accent" }) === 0;
 
@@ -145,4 +131,21 @@ export async function pickImageFolder(): Promise<ImageFolder | null> {
     .filter((f) => IMAGE_EXTENSIONS.test(f.name) || MARKDOWN_FILE.test(f.name))
     .map((f) => ({ path: f.webkitRelativePath.split("/").slice(1), size: f.size, file: async () => f }));
   return { name: files[0]!.webkitRelativePath.split("/")[0] ?? "", entries: async () => entries };
+}
+
+/** mojilytics から受け取った画像（src は Markdown に書いてあるとおり。spec 3.7） */
+export interface HandedImage {
+  src: string;
+  file: Blob;
+}
+
+/** 受け取った画像のうち、表示していない画像の src（Markdown を HTML にしたもの）と同じ画像を指すもの */
+export function matchHandedImages(handed: readonly HandedImage[], srcs: readonly string[]): Map<string, Blob> {
+  const byKey = new Map(handed.map((h) => [imageKey(h.src), h.file]));
+  const found = new Map<string, Blob>();
+  for (const src of srcs) {
+    const file = byKey.get(imageKey(src));
+    if (file) found.set(src, file);
+  }
+  return found;
 }

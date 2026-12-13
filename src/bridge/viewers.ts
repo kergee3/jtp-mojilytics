@@ -5,8 +5,8 @@
 
 import { chooseProtocol, withoutHash } from "./handoff";
 
-/** ビューアーに渡せる形式 */
-export type ViewerFormat = "pdf";
+/** ビューアーに渡せる形式（markdown はパソコンの中の Markdown と、その相対パスの画像） */
+export type ViewerFormat = "pdf" | "markdown";
 
 export interface ViewerInfo {
   /** 設定に保存する名前（変えない） */
@@ -28,7 +28,7 @@ export const MOJILYTICS_VIEWER: ViewerInfo = {
   id: "mojilytics-viewer",
   name: "mojilytics ビューアー",
   url: "https://kergee3.github.io/jtp-mojilytics/",
-  formats: ["pdf"],
+  formats: ["pdf", "markdown"],
   protocols: [1],
 };
 

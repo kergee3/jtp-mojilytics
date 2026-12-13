@@ -44,6 +44,9 @@ describe("受け渡しの約束", () => {
     expect(handoffFileName("https://example.com/report.PDF")).toBe("report.PDF");
     expect(handoffFileName("https://example.com/")).toBe("document.pdf");
     expect(handoffFileName("file:///C:/Users/me/%E6%97%A5%E6%9C%AC%20%E8%AA%9E.pdf")).toBe("日本 語.pdf");
+    // Markdown は拡張子を足さない
+    expect(handoffFileName("file:///C:/notes/%E3%83%A1%E3%83%A2.md", "text/markdown")).toBe("メモ.md");
+    expect(handoffFileName("file:///", "text/markdown")).toBe("document.md");
   });
 
   it("ビューアーの index.html の印は、拡張機能と同じ版を扱う", () => {
@@ -57,6 +60,11 @@ describe("受け渡しの約束", () => {
     expect(isHandoffToViewer(msg)).toBe(true);
     expect(isHandoffToViewer({ ...msg, data: "AAAA" })).toBe(false);
     expect(isHandoffToViewer({ ...msg, token: undefined })).toBe(false);
+    // Markdown と一緒に渡す画像
+    const image = { src: "../png/a.png", mimeType: "image/png", data: new ArrayBuffer(2) };
+    expect(isHandoffToViewer({ ...msg, mimeType: "text/markdown", images: [image] })).toBe(true);
+    expect(isHandoffToViewer({ ...msg, mimeType: "text/markdown", images: [{ ...image, data: "AA" }] })).toBe(false);
+    expect(isHandoffToViewer({ ...msg, images: "a.png" })).toBe(false);
     expect(isHandoffToViewer(null)).toBe(false);
     expect(isViewerToHandoff({ type: "mojilytics:handoff-result", token: "t", ok: true })).toBe(true);
     expect(isViewerToHandoff({ type: "mojilytics:handoff-result", token: "t", ok: false, message: "理由" })).toBe(true);
@@ -68,6 +76,7 @@ describe("受け渡しの約束", () => {
 describe("ビューアーの一覧", () => {
   it("viewersFor: 形式を扱い、受け渡しの版が合うものだけ", () => {
     expect(viewersFor("pdf")).toEqual([MOJILYTICS_VIEWER]);
+    expect(viewersFor("markdown")).toEqual([MOJILYTICS_VIEWER]);
     const future: ViewerInfo = { ...MOJILYTICS_VIEWER, id: "future", protocols: [99] };
     expect(viewersFor("pdf", [future, MOJILYTICS_VIEWER])).toEqual([MOJILYTICS_VIEWER]);
   });

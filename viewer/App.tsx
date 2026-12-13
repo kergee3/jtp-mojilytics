@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from "./loaders/text";
 import { BINARY_MESSAGES, binaryKind } from "./loaders/binary";
 import { isMarkdownName, renderMarkdown } from "./loaders/markdown";
-import { matchImages, pickImageFolder, type ImageFolder } from "./loaders/local-images";
+import { matchHandedImages, matchImages, pickImageFolder, type HandedImage, type ImageFolder } from "./loaders/local-images";
 import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
 import { fetchFile, UrlLoadError, urlFailureMessage, type FetchedFile } from "./loaders/url";
 import { fromDataTransfer, PASTE_MESSAGES, pastedFormat, pastedName, readClipboard, type PastedContent } from "./loaders/paste";
@@ -246,6 +246,8 @@ export function App() {
       // 画像などの文字でないファイルは開かない（表示中のファイルを残す）
       const binary = binaryKind(bytes, file.mimeType);
       if (binary) return fail(BINARY_MESSAGES[binary]);
+      // mojilytics から受け取った Markdown は、一緒に受け取った画像を表示する（viewer-spec 4.5）。画像がなくても、受け取ったことを覚える
+      if ("images" in file && file.images) handedImages.current = { bytes, images: file.images };
       setDoc({
         kind: "text",
         id: gen,
@@ -273,7 +275,15 @@ export function App() {
       return;
     }
     // 中身は写さずに開く（PDF は pdf.js の Worker に移る）
-    const result = await open({ name: msg.name, bytes: new Uint8Array(msg.data), mimeType: msg.mimeType.toLowerCase() }, true);
+    const result = await open(
+      {
+        name: msg.name,
+        bytes: new Uint8Array(msg.data),
+        mimeType: msg.mimeType.toLowerCase(),
+        ...(msg.images && { images: msg.images.map((i) => ({ src: i.src, file: new Blob([i.data], { type: i.mimeType }) })) }),
+      },
+      true,
+    );
     if (result?.ok) await nextPaint();
     replyHandoff(msg.token, result?.ok ?? false, result === null ? HANDOFF_SUPERSEDED : result.ok ? undefined : result.message);
   };
@@ -463,8 +473,11 @@ export function App() {
 
   // 手元の Markdown の相対パスの画像は、利用者が選んだフォルダーから読む（viewer-spec 4.2）。フォルダーは選び直すまで、次に開く
   // Markdown でも使う。読んだ画像（blob: の URL）は、開いたファイル（bytes）ごとに持ち、別のファイルを開いたら捨てる
+  // mojilytics から Markdown と一緒に受け取った画像（パソコンの中の Markdown。viewer-spec 4.5）は、フォルダーを選ばずに表示する
   const imageFolder = useRef<ImageFolder | null>(null);
-  const [images, setImages] = useState<{ bytes: Uint8Array; urls: Map<string, string>; folder: string } | null>(null);
+  const handedImages = useRef<{ bytes: Uint8Array; images: HandedImage[] } | null>(null);
+  /** 読んだ画像。folder は選んだフォルダーの名前（null は mojilytics から受け取った画像） */
+  const [images, setImages] = useState<{ bytes: Uint8Array; urls: Map<string, string>; folder: string | null } | null>(null);
   const [imagesBusy, setImagesBusy] = useState(false);
   const docImages = images && text && images.bytes === text.bytes ? images : null;
   useEffect(() => {
@@ -501,10 +514,19 @@ export function App() {
     imageFolder.current = folder;
     await loadImages(folder, text, missingImages);
   };
-  // 前に選んだフォルダーがあれば、次に開いた Markdown の画像も、選び直さずに探す
+  // mojilytics から画像を受け取った Markdown はその画像を、前に選んだフォルダーがあれば、次に開いた Markdown の画像も、
+  // 選び直さずに探す
   useEffect(() => {
+    if (!text || docImages) return;
+    const handed = handedImages.current?.bytes === text.bytes ? handedImages.current.images : null;
+    if (handed) {
+      const urls = new Map<string, string>();
+      for (const [src, file] of matchHandedImages(handed, missingImages)) urls.set(src, URL.createObjectURL(file));
+      setImages({ bytes: text.bytes, urls, folder: null });
+      return;
+    }
     const folder = imageFolder.current;
-    if (folder && text && missingImages.length && !docImages) void loadImages(folder, text, missingImages);
+    if (folder && missingImages.length) void loadImages(folder, text, missingImages);
   }, [text?.bytes, missingImages.length > 0]);
 
   const chooseEncoding = (value: string) => {
@@ -659,11 +681,11 @@ export function App() {
           {imagesBusy
             ? "画像を探しています…"
             : docImages
-              ? `フォルダー「${docImages.folder}」に見つからない画像が ${missingImages.length} 個あります（${decodeSrc(missingImages[0]!)}${missingImages.length > 1 ? " ほか" : ""}）。`
+              ? `${docImages.folder === null ? "mojilytics が読めなかった" : `フォルダー「${docImages.folder}」に見つからない`}画像が ${missingImages.length} 個あります（${decodeSrc(missingImages[0]!)}${missingImages.length > 1 ? " ほか" : ""}）。`
               : `この Markdown の画像 ${missingImages.length} 個は、画像のファイルのあるフォルダーを選ぶと表示します（${folderHint(missingImages)}）。`}
           {!imagesBusy && (
             <button type="button" onClick={() => void chooseImageFolder()} data-testid="choose-image-folder">
-              {docImages ? "別のフォルダーを選ぶ" : "画像のフォルダーを選ぶ"}
+              {docImages?.folder ? "別のフォルダーを選ぶ" : "画像のフォルダーを選ぶ"}
             </button>
           )}
         </p>
@@ -696,7 +718,7 @@ export function App() {
           <PdfBody view={pdf.view} loading={!!pdf.progress} />
         ) : pdf ? null : receiving ? (
           <p class="progress" role="status" data-mojilytics-ui="" data-testid="handoff-waiting">
-            mojilytics から PDF を受け取っています…
+            mojilytics からファイルを受け取っています…
           </p>
         ) : (
           <section class="welcome" data-mojilytics-ui="">

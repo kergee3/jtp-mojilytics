@@ -17,8 +17,18 @@ export const VIEWER_META_NAME = "mojilytics-viewer";
 /** ビューアーを開く URL の `#` の後ろで、一度だけ使う番号を入れる名前（`#handoff=番号`） */
 export const HANDOFF_HASH_KEY = "handoff";
 
-/** 渡すファイルの形式（2.2.0 は PDF だけ） */
-export type HandoffMimeType = "application/pdf";
+/** 渡すファイルの形式（2.2.0 は PDF と、パソコンの中の Markdown） */
+export type HandoffMimeType = "application/pdf" | "text/markdown";
+
+/**
+ * Markdown と一緒に渡す、相対パスの画像（spec 3.7。拡張機能がパソコンの中から読んだもの）。src は Markdown に書いてあるとおり。
+ * 版 1 に後から足した（2.2.0 の提出前。知らないビューアーは無視して、画像なしで表示する）
+ */
+export interface HandoffImage {
+  src: string;
+  mimeType: string;
+  data: ArrayBuffer;
+}
 
 /** Content Script → ビューアーのページ（window.postMessage。data は transfer で写さずに移す） */
 export interface HandoffToViewer {
@@ -30,6 +40,8 @@ export interface HandoffToViewer {
   name: string;
   mimeType: HandoffMimeType;
   data: ArrayBuffer;
+  /** Markdown の相対パスの画像（Markdown のときだけ） */
+  images?: HandoffImage[];
 }
 
 /** ビューアーのページ → Content Script（window.postMessage）。表示し終えたか（ok）、開けなかったか（message に理由） */
@@ -71,14 +83,18 @@ export function chooseProtocol(theirs: readonly number[], ours: readonly number[
   return common.length ? Math.max(...common) : null;
 }
 
-/** 渡すファイル名: URL の最後の部分（エンコードを戻したもの）。`.pdf` で終わらなければ足す。なければ document.pdf */
-export function handoffFileName(url: string): string {
+/** 渡すファイル名: URL の最後の部分（エンコードを戻したもの）。PDF は `.pdf` で終わらなければ足す。なければ document.pdf・document.md */
+export function handoffFileName(url: string, mimeType: HandoffMimeType = "application/pdf"): string {
   const name = fileNameOf(url).trim();
+  if (mimeType === "text/markdown") return name || "document.md";
   if (!name) return "document.pdf";
   return /\.pdf$/i.test(name) ? name : `${name}.pdf`;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+const isHandoffImage = (v: unknown): v is HandoffImage =>
+  isRecord(v) && typeof v.src === "string" && typeof v.mimeType === "string" && v.data instanceof ArrayBuffer;
 
 export function isHandoffToViewer(data: unknown): data is HandoffToViewer {
   return (
@@ -88,7 +104,8 @@ export function isHandoffToViewer(data: unknown): data is HandoffToViewer {
     typeof data.token === "string" &&
     typeof data.name === "string" &&
     typeof data.mimeType === "string" &&
-    data.data instanceof ArrayBuffer
+    data.data instanceof ArrayBuffer &&
+    (data.images === undefined || (Array.isArray(data.images) && data.images.every(isHandoffImage)))
   );
 }
 

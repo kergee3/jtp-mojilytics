@@ -8,6 +8,7 @@ import {
   isViewerToHandoff,
   parseProtocols,
   VIEWER_META_NAME,
+  type HandoffImage,
   type HandoffToViewer,
 } from "@/src/bridge/handoff";
 import { decodeBase64 } from "@/src/shared/base64";
@@ -30,6 +31,7 @@ export async function deliverHandoff(msg: HandoffRequest, timeoutMs = HANDOFF_TI
   if (protocol === null) return reply("protocol", `ビューアーの受け渡しの版: ${meta.content}`);
 
   const data = await decodeBase64(msg.data);
+  const images: HandoffImage[] | undefined = msg.images && (await Promise.all(msg.images.map(async (i) => ({ ...i, data: await decodeBase64(i.data) }))));
   return new Promise((resolve) => {
     const finish = (result: HandoffResultMessage) => {
       window.removeEventListener("message", onMessage);
@@ -42,8 +44,16 @@ export async function deliverHandoff(msg: HandoffRequest, timeoutMs = HANDOFF_TI
     };
     const timer = setTimeout(() => finish(reply("timeout")), timeoutMs);
     window.addEventListener("message", onMessage);
-    const handoff: HandoffToViewer = { type: "mojilytics:handoff", protocol, token: msg.token, name: msg.name, mimeType: msg.mimeType, data };
+    const handoff: HandoffToViewer = {
+      type: "mojilytics:handoff",
+      protocol,
+      token: msg.token,
+      name: msg.name,
+      mimeType: msg.mimeType,
+      data,
+      ...(images && { images }),
+    };
     // 中身は写さずにページへ移す（Content Script の側は空になる）
-    window.postMessage(handoff, location.origin, [data]);
+    window.postMessage(handoff, location.origin, [data, ...(images ?? []).map((i) => i.data)]);
   });
 }

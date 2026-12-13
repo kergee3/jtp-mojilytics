@@ -58,6 +58,11 @@ test("読めない URL は理由と、ダウンロードしてドロップする
   await openUrl(viewer, "javascript:alert(1)");
   await expect(error).toContainText("URL が正しくありません");
 
+  // パソコンの中のファイルのパス（エクスプローラーの「パスのコピー」）は、開き方を案内する
+  await openUrl(viewer, '"C:\\webapp\\note\\published\\kanji-digital-1.md"');
+  await expect(error).toContainText("パソコンの中のファイルは、パスでは開けません");
+  await expect(error).toContainText("mojilytics のパネルの「ビューアーで開く」");
+
   // 読めたら警告を消す
   await openUrl(viewer, `${origin}/files/memo.md`);
   await expect(viewer.getByTestId("file-name")).toHaveText("memo.md");

@@ -2,6 +2,7 @@
 // 中継のサーバーは置かない（ファイルをどこにも送らない約束のため）。Cookie は送らない（credentials: "omit"）
 
 import { fileNameOf } from "@/src/core/pdf-text";
+import type { HandedImage } from "./local-images";
 
 export interface FetchedFile {
   /** URL のパスの最後の部分（なければホスト名） */
@@ -11,10 +12,14 @@ export interface FetchedFile {
   mimeType: string;
   /** 読んだ URL（リダイレクトの後。Markdown の相対パスのリンクの基準）。手元のファイル・受け渡しではなし */
   url?: string;
+  /** mojilytics から Markdown と一緒に受け取った、相対パスの画像（viewer-spec 4.5） */
+  images?: HandedImage[];
 }
 
 export type UrlFailure =
   | { reason: "invalid" }
+  /** パソコンの中のファイルのパス（C:\…）・file:// の URL（Web ページからは読めない） */
+  | { reason: "localPath" }
   /** https のページから http の URL は読めない（混在コンテンツ） */
   | { reason: "insecure" }
   /** CORS で断られた・サーバーに届かない（ブラウザーはどちらか区別させない） */
@@ -43,8 +48,15 @@ export function parseUrl(input: string): URL | null {
   }
 }
 
+/** パソコンの中のファイルのパスか（エクスプローラーの「パスのコピー」の引用符付きも）。C:\… ・\\サーバー\… ・/… ・~/… ・file:// */
+export function isLocalPath(input: string): boolean {
+  const s = input.trim().replace(/^"(.*)"$/, "$1");
+  return /^(?:[a-z]:[\\/]|\\\\|~?\/|file:)/i.test(s);
+}
+
 /** URL のファイルを読む。読めなければ UrlLoadError を投げる */
 export async function fetchFile(input: string, pageProtocol = location.protocol): Promise<FetchedFile> {
+  if (isLocalPath(input)) throw new UrlLoadError({ reason: "localPath" });
   const url = parseUrl(input);
   if (!url) throw new UrlLoadError({ reason: "invalid" });
   if (pageProtocol === "https:" && url.protocol === "http:") throw new UrlLoadError({ reason: "insecure" });
@@ -67,6 +79,8 @@ export function urlFailureMessage(f: UrlFailure): string {
   switch (f.reason) {
     case "invalid":
       return "URL が正しくありません（http:// か https:// で始まる URL を入力してください）。";
+    case "localPath":
+      return "パソコンの中のファイルは、パスでは開けません（ブラウザーが Web ページにファイルを読ませません）。この画面にドロップするか「ファイルを開く」で選んでください。Markdown の相対パスの画像も表示するには、Markdown を Chrome のタブで開き、mojilytics のパネルの「ビューアーで開く」を押してください。";
     case "insecure":
       return "http:// の URL は読めません（このページは https なので、ブラウザーが読ませません）。https:// の URL にするか、ダウンロードしてこの画面にドロップしてください。";
     case "network":

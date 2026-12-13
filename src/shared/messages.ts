@@ -52,9 +52,17 @@ export type PanelToContent =
   | { type: "showMainArea"; show: boolean }
   /**
    * ビューアーのタブにファイルを渡す（spec 3.7。2.2.0 から）。data は base64。Content Script はページがビューアーである
-   * ことを確かめ、受け渡しの版を選んで（src/bridge/handoff.ts）ページに渡し、ビューアーの返事を handoffResult で返す
+   * ことを確かめ、受け渡しの版を選んで（src/bridge/handoff.ts）ページに渡し、ビューアーの返事を handoffResult で返す。
+   * images は Markdown の相対パスの画像（data は base64）
    */
-  | { type: "handoff"; token: string; name: string; mimeType: HandoffMimeType; data: string };
+  | { type: "handoff"; token: string; name: string; mimeType: HandoffMimeType; data: string; images?: HandoffImageData[] };
+
+/** パネルから Content Script へ渡す、Markdown の相対パスの画像（data は base64。src/bridge/handoff.ts の HandoffImage） */
+export interface HandoffImageData {
+  src: string;
+  mimeType: string;
+  data: string;
+}
 
 /** ヒット一覧に表示する 1 件（前後の文字付き） */
 export interface SearchHitView {
