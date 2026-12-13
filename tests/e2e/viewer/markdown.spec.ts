@@ -193,3 +193,80 @@ test("手元の Markdown の相対パスの画像は、選んだフォルダー�
   await expect(notice).toHaveCount(0);
   expect(await viewer.evaluate(() => (window as unknown as { __picked: number }).__picked)).toBe(1);
 });
+
+test("選んだフォルダーは覚え、ページを開き直した後も、その中の Markdown を「ファイルを開く」で開けば画像を表示する", async ({ context, origin }) => {
+  // 本物のフォルダーを指すもの（IndexedDB に覚えられるもの）が要るので、ブラウザーの中のファイル置き場（OPFS）に
+  // note/published/a.md・b.md と note/png/図.png を置き、ファイル・フォルダーを選ぶ画面をそれに差し替える
+  const a = "# 一つ目\n\n![図の説明](../png/図.png)\n";
+  const b = "# 二つ目\n\n![同じ図](../png/図.png)\n\n![ない画像](../png/none.png)\n";
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEUlEQVR4nGP4z8DwH4QZMBgAoXkL9U3EmgcAAAAASUVORK5CYII=";
+  const viewer = await context.newPage();
+  await viewer.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const note = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("note", { create: true });
+    w.__picked = 0;
+    w.showDirectoryPicker = async (o: { startIn?: FileSystemHandle }) => {
+      w.__picked = (w.__picked as number) + 1;
+      w.__startIn = o?.startIn?.name;
+      return note();
+    };
+    w.showOpenFilePicker = async () => [await (await (await note()).getDirectoryHandle("published")).getFileHandle(w.__next as string)];
+  });
+  await viewer.goto(`${origin}/viewer/index.html`);
+  await viewer.evaluate(
+    async ({ a, b, png }) => {
+      const write = async (dir: FileSystemDirectoryHandle, name: string, data: BlobPart) => {
+        const out = await (await dir.getFileHandle(name, { create: true })).createWritable();
+        await out.write(new Blob([data]));
+        await out.close();
+      };
+      const note = await (await navigator.storage.getDirectory()).getDirectoryHandle("note", { create: true });
+      const published = await note.getDirectoryHandle("published", { create: true });
+      await write(published, "a.md", a);
+      await write(published, "b.md", b);
+      await write(await note.getDirectoryHandle("png", { create: true }), "図.png", Uint8Array.from(atob(png), (c) => c.charCodeAt(0)));
+    },
+    { a, b, png: PNG },
+  );
+  const openFile = async (name: string) => {
+    await viewer.evaluate((n) => ((window as unknown as Record<string, unknown>).__next = n), name);
+    await viewer.getByTestId("open-file").click();
+  };
+  const content = viewer.getByTestId("content");
+  const notice = viewer.getByTestId("image-notice");
+
+  // 初めは選ぶ。選ぶ画面は、開いた Markdown のフォルダーから始める
+  await openFile("a.md");
+  await expect(notice).toContainText("この Markdown の画像 1 個は、画像のファイルのあるフォルダーを選ぶと表示します");
+  await viewer.getByTestId("choose-image-folder").click();
+  await expect(content.locator("img")).toHaveJSProperty("naturalWidth", 2);
+  await expect(notice).toHaveCount(0);
+  expect(await viewer.evaluate(() => (window as unknown as Record<string, unknown>).__startIn)).toBe("a.md");
+
+  // 開き直した後（タブを閉じたのと同じ）も、覚えたフォルダーの中の Markdown は選ばずに表示する
+  await viewer.reload();
+  await openFile("b.md");
+  await expect(content.locator("img")).toHaveAttribute("alt", "同じ図");
+  await expect(content.locator("img")).toHaveJSProperty("naturalHeight", 3);
+  await expect(notice).toHaveText("フォルダー「note」に見つからない画像が 1 個あります（../png/none.png）。別のフォルダーを選ぶ");
+  expect(await viewer.evaluate(() => (window as unknown as Record<string, unknown>).__picked)).toBe(0);
+
+  // ブラウザーを起動し直した後（読み取りの許可が「確認」に戻る）は、ボタンで許可してから表示する
+  await viewer.reload();
+  await viewer.evaluate(() => {
+    const proto = FileSystemHandle.prototype as unknown as Record<string, unknown>;
+    let allowed = false;
+    proto.queryPermission = async () => (allowed ? "granted" : "prompt");
+    proto.requestPermission = async () => {
+      allowed = true;
+      return "granted";
+    };
+  });
+  await openFile("a.md");
+  await expect(notice).toHaveText(
+    "この Markdown の画像 1 個は、前に選んだフォルダー「note」にあります。表示するには、フォルダーの読み取りを許可してください。画像を表示画像のフォルダーを選ぶ",
+  );
+  await viewer.getByTestId("allow-image-folder").click();
+  await expect(content.locator("img")).toHaveJSProperty("naturalWidth", 2);
+  await expect(notice).toHaveCount(0);
+});

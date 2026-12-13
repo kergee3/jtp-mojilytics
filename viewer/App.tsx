@@ -7,7 +7,18 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from "./loaders/text";
 import { BINARY_MESSAGES, binaryKind } from "./loaders/binary";
 import { isMarkdownName, renderMarkdown } from "./loaders/markdown";
-import { matchHandedImages, matchImages, pickImageFolder, type HandedImage, type ImageFolder } from "./loaders/local-images";
+import {
+  canRead,
+  findHome,
+  matchHandedImages,
+  matchImages,
+  pickImageFolder,
+  readFromHome,
+  requestRead,
+  type HandedImage,
+  type ImageFolder,
+} from "./loaders/local-images";
+import { loadRememberedFolders, rememberFolder } from "./loaders/folder-store";
 import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
 import { fetchFile, UrlLoadError, urlFailureMessage, type FetchedFile } from "./loaders/url";
 import { fromDataTransfer, PASTE_MESSAGES, pastedFormat, pastedName, readClipboard, type PastedContent } from "./loaders/paste";
@@ -101,6 +112,9 @@ function folderHint(srcs: string[]): string {
     : "Markdown のファイルのあるフォルダーを選んでください。中の画像だけを読み、送りません";
 }
 
+/** ドロップしたものから、ファイルを指すもの（File System Access API）を取る（TypeScript の DOM の型にないため） */
+type FileHandleItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> };
+
 /** 入力欄・編集できる要素（そこでの Ctrl+V は、開かずにその要素に貼り付ける） */
 const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || !!target.closest("input, textarea, select"));
@@ -190,7 +204,7 @@ export function App() {
    * ファイル（ドロップ・選択・貼り付け）か URL、mojilytics から受け取った中身（FetchedFile）、貼り付けた文字（PastedContent）を開く。
    * 形式は名前・MIME タイプ・中身の先頭で決める（貼り付けた文字は paste.ts）。受け取りを待っている間に別のファイルを開いたら、待つのをやめる
    */
-  const open = async (source: File | string | FetchedFile | PastedContent, fromHandoff = false): Promise<OpenResult> => {
+  const open = async (source: File | string | FetchedFile | PastedContent, fromHandoff = false, handle?: FileSystemFileHandle): Promise<OpenResult> => {
     const gen = ++generation.current;
     const current = () => gen === generation.current;
     if (!fromHandoff && stopWaiting.current) {
@@ -248,6 +262,8 @@ export function App() {
       if (binary) return fail(BINARY_MESSAGES[binary]);
       // mojilytics から受け取った Markdown は、一緒に受け取った画像を表示する（viewer-spec 4.5）。画像がなくても、受け取ったことを覚える
       if ("images" in file && file.images) handedImages.current = { bytes, images: file.images };
+      // 「ファイルを開く」・ドロップで、ファイルを指すもの（handle）が取れたら、覚えたフォルダーの中にあるかを確かめる（viewer-spec 4.2）
+      if (handle) openedHandle.current = { bytes, handle };
       setDoc({
         kind: "text",
         id: gen,
@@ -326,6 +342,25 @@ export function App() {
   }, []);
 
   /** 「貼り付けて開く」。クリップボードを読む（初めてのときはブラウザーが許可を求める） */
+  /**
+   * 「ファイルを開く」。File System Access API があれば、ファイルを指すもの（handle）も受け取る（覚えた画像のフォルダーの中に
+   * あるかを確かめるため。viewer-spec 4.2）。なければ、今までどおりファイルを選ぶ入力欄
+   */
+  const chooseFile = async () => {
+    const picker = (window as unknown as { showOpenFilePicker?: (o?: object) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker;
+    if (!picker) {
+      input.current?.click();
+      return;
+    }
+    let handle: FileSystemFileHandle | undefined;
+    try {
+      [handle] = await picker({ id: "mojilytics-open" });
+    } catch {
+      return; // 選ぶ画面を閉じた
+    }
+    if (handle) void open(await handle.getFile(), false, handle);
+  };
+
   const openClipboard = async () => {
     let content: PastedContent | null;
     try {
@@ -367,7 +402,14 @@ export function App() {
       depth = 0;
       setDragging(false);
       const file = e.dataTransfer?.files[0];
-      if (file) void open(file);
+      // ファイルを指すもの（File System Access API）は、ドロップの処理の中で求める（後からは取れない）
+      const item = [...(e.dataTransfer?.items ?? [])].find((i) => i.kind === "file") as FileHandleItem | undefined;
+      const handle = item?.getAsFileSystemHandle?.().catch(() => null);
+      if (file)
+        void (async () => {
+          const h = await handle;
+          void open(file, false, h?.kind === "file" ? (h as FileSystemFileHandle) : undefined);
+        })();
     };
     window.addEventListener("dragstart", onStart);
     window.addEventListener("dragend", onEnd);
@@ -474,8 +516,13 @@ export function App() {
   // 手元の Markdown の相対パスの画像は、利用者が選んだフォルダーから読む（viewer-spec 4.2）。フォルダーは選び直すまで、次に開く
   // Markdown でも使う。読んだ画像（blob: の URL）は、開いたファイル（bytes）ごとに持ち、別のファイルを開いたら捨てる
   // mojilytics から Markdown と一緒に受け取った画像（パソコンの中の Markdown。viewer-spec 4.5）は、フォルダーを選ばずに表示する
+  // 選んだフォルダーは、このビューアーの IndexedDB にも覚え（folder-store.ts）、タブ・ブラウザーを閉じた後も、開いた Markdown が
+  // その中にあれば選ばずに表示する（ブラウザーを起動し直した後は、読み取りの許可が要る）
   const imageFolder = useRef<ImageFolder | null>(null);
   const handedImages = useRef<{ bytes: Uint8Array; images: HandedImage[] } | null>(null);
+  const openedHandle = useRef<{ bytes: Uint8Array; handle: FileSystemFileHandle } | null>(null);
+  /** 覚えたフォルダーの中にあるが、読み取りの許可が要る Markdown */
+  const [needsPermission, setNeedsPermission] = useState<{ bytes: Uint8Array; dir: FileSystemDirectoryHandle; path: string[] } | null>(null);
   /** 読んだ画像。folder は選んだフォルダーの名前（null は mojilytics から受け取った画像） */
   const [images, setImages] = useState<{ bytes: Uint8Array; urls: Map<string, string>; folder: string | null } | null>(null);
   const [imagesBusy, setImagesBusy] = useState(false);
@@ -507,12 +554,41 @@ export function App() {
       setImagesBusy(false);
     }
   };
+  /** 覚えたフォルダーの中の Markdown（path）から、相対パスをたどって画像を読む */
+  const loadFromHome = async (dir: FileSystemDirectoryHandle, path: string[], target: TextDocument, srcs: string[]) => {
+    setImagesBusy(true);
+    try {
+      const found = await readFromHome(dir, path, srcs);
+      const urls = new Map(images?.bytes === target.bytes ? images.urls : []);
+      for (const [src, file] of found) urls.set(src, URL.createObjectURL(file));
+      setImages({ bytes: target.bytes, urls, folder: dir.name });
+    } finally {
+      setImagesBusy(false);
+    }
+  };
+  const handleOf = (target: TextDocument) => (openedHandle.current?.bytes === target.bytes ? openedHandle.current.handle : undefined);
   const chooseImageFolder = async () => {
     if (!text) return;
-    const folder = await pickImageFolder();
+    const handle = handleOf(text);
+    const folder = await pickImageFolder(handle);
     if (!folder) return;
     imageFolder.current = folder;
+    setNeedsPermission(null);
+    if (folder.handle) {
+      await rememberFolder(folder.handle);
+      // 開いた Markdown が選んだフォルダーの中にあれば、その場所から相対パスをたどる（同じ名前の Markdown と取り違えない）
+      const home = handle && (await findHome([folder.handle], handle));
+      if (home) return loadFromHome(home.dir, home.path, text, missingImages);
+    }
     await loadImages(folder, text, missingImages);
+  };
+  /** 覚えたフォルダーの読み取りを許可して、画像を読む（ボタンの処理の中で求める） */
+  const allowRememberedFolder = async () => {
+    if (!text || !needsPermission || needsPermission.bytes !== text.bytes) return;
+    const { dir, path } = needsPermission;
+    if (!(await requestRead(dir))) return;
+    setNeedsPermission(null);
+    await loadFromHome(dir, path, text, missingImages);
   };
   // mojilytics から画像を受け取った Markdown はその画像を、前に選んだフォルダーがあれば、次に開いた Markdown の画像も、
   // 選び直さずに探す
@@ -525,8 +601,27 @@ export function App() {
       setImages({ bytes: text.bytes, urls, folder: null });
       return;
     }
-    const folder = imageFolder.current;
-    if (folder && missingImages.length) void loadImages(folder, text, missingImages);
+    if (!missingImages.length) return;
+    const target = text;
+    const srcs = missingImages;
+    const handle = handleOf(target);
+    let stale = false;
+    void (async () => {
+      // 覚えたフォルダーの中にあれば、そこから読む。許可が要るときは、ボタンで許可してもらう
+      const home = handle && (await findHome(await loadRememberedFolders(), handle));
+      if (stale) return;
+      if (home) {
+        if (await canRead(home.dir)) {
+          if (!stale) void loadFromHome(home.dir, home.path, target, srcs);
+        } else if (!stale) setNeedsPermission({ bytes: target.bytes, ...home });
+        return;
+      }
+      const folder = imageFolder.current;
+      if (folder) void loadImages(folder, target, srcs);
+    })();
+    return () => {
+      stale = true;
+    };
   }, [text?.bytes, missingImages.length > 0]);
 
   const chooseEncoding = (value: string) => {
@@ -540,7 +635,7 @@ export function App() {
       <header class="toolbar" data-mojilytics-ui="">
         <img class="logo" src="./icon/32.png" alt="" width={24} height={24} />
         <h1>{APP_TITLE}</h1>
-        <button onClick={() => input.current?.click()} data-testid="open-file">
+        <button onClick={() => void chooseFile()} data-testid="open-file">
           ファイルを開く
         </button>
         <button onClick={() => void openClipboard()} title="コピーした文字・Web ページや Word の内容を開きます（Ctrl+V でも開けます）" data-testid="open-paste">
@@ -680,9 +775,16 @@ export function App() {
         <p class="image-notice" role="status" data-mojilytics-ui="" data-testid="image-notice">
           {imagesBusy
             ? "画像を探しています…"
-            : docImages
+            : !docImages && needsPermission?.bytes === text.bytes
+              ? `この Markdown の画像 ${missingImages.length} 個は、前に選んだフォルダー「${needsPermission.dir.name}」にあります。表示するには、フォルダーの読み取りを許可してください。`
+              : docImages
               ? `${docImages.folder === null ? "mojilytics が読めなかった" : `フォルダー「${docImages.folder}」に見つからない`}画像が ${missingImages.length} 個あります（${decodeSrc(missingImages[0]!)}${missingImages.length > 1 ? " ほか" : ""}）。`
               : `この Markdown の画像 ${missingImages.length} 個は、画像のファイルのあるフォルダーを選ぶと表示します（${folderHint(missingImages)}）。`}
+          {!imagesBusy && !docImages && needsPermission?.bytes === text.bytes && (
+            <button type="button" onClick={() => void allowRememberedFolder()} data-testid="allow-image-folder">
+              画像を表示
+            </button>
+          )}
           {!imagesBusy && (
             <button type="button" onClick={() => void chooseImageFolder()} data-testid="choose-image-folder">
               {docImages?.folder ? "別のフォルダーを選ぶ" : "画像のフォルダーを選ぶ"}

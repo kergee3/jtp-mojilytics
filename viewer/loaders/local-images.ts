@@ -13,10 +13,14 @@ export interface FolderEntry {
   file: () => Promise<File>;
 }
 
-/** 選んだフォルダー。entries は、選び直さずに次の Markdown でも使うため、読むたびに作り直す（フォルダーの中が変わってもよい） */
+/**
+ * 選んだフォルダー。entries は、選び直さずに次の Markdown でも使うため、読むたびに作り直す（フォルダーの中が変わってもよい）。
+ * handle は File System Access API のフォルダー（覚えておき、次に開いたファイルがその中にあるかを確かめる。folder-store.ts）
+ */
 export interface ImageFolder {
   name: string;
   entries: () => Promise<FolderEntry[]>;
+  handle?: FileSystemDirectoryHandle;
 }
 
 /** フォルダーをたどる上限（大きなフォルダーを選んでも止まらない） */
@@ -105,17 +109,20 @@ async function walk(root: DirHandle): Promise<FolderEntry[]> {
   return out;
 }
 
-/** 選べないとき（フォルダーを選ぶ画面を閉じた）は null */
-export async function pickImageFolder(): Promise<ImageFolder | null> {
+/**
+ * 選べないとき（フォルダーを選ぶ画面を閉じた）は null。startIn は開いた Markdown（そのフォルダーから選び始める。
+ * 「1 つ上のフォルダー」へ上がるだけで済む）
+ */
+export async function pickImageFolder(startIn?: FileSystemFileHandle): Promise<ImageFolder | null> {
   const picker = (window as unknown as { showDirectoryPicker?: (o?: object) => Promise<DirHandle> }).showDirectoryPicker;
   if (picker) {
     let dir: DirHandle;
     try {
-      dir = await picker({ id: "mojilytics-images", mode: "read" });
+      dir = await picker(startIn ? { startIn, mode: "read" } : { id: "mojilytics-images", mode: "read" });
     } catch {
       return null;
     }
-    return { name: dir.name, entries: () => walk(dir) };
+    return { name: dir.name, entries: () => walk(dir), handle: dir as unknown as FileSystemDirectoryHandle };
   }
   // File System Access API のないブラウザーは、フォルダーを選ぶ入力欄（中のファイルを一度に受け取る）
   const files = await new Promise<File[] | null>((done) => {
@@ -146,6 +153,60 @@ export function matchHandedImages(handed: readonly HandedImage[], srcs: readonly
   for (const src of srcs) {
     const file = byKey.get(imageKey(src));
     if (file) found.set(src, file);
+  }
+  return found;
+}
+
+/** 覚えたフォルダーのうち、開いた Markdown を中に持つもの（path はフォルダーから Markdown までの区切り）。なければ null */
+export async function findHome(
+  folders: readonly FileSystemDirectoryHandle[],
+  file: FileSystemFileHandle,
+): Promise<{ dir: FileSystemDirectoryHandle; path: string[] } | null> {
+  for (const dir of folders) {
+    try {
+      const path = await dir.resolve(file);
+      if (path?.length) return { dir, path };
+    } catch {
+      // 消えたフォルダーなど
+    }
+  }
+  return null;
+}
+
+/** 権限の確かめと求め（TypeScript の DOM の型にないため） */
+interface PermissionHandle {
+  queryPermission?: (o: { mode: "read" }) => Promise<PermissionState>;
+  requestPermission?: (o: { mode: "read" }) => Promise<PermissionState>;
+}
+
+/** フォルダーを読めるか（ブラウザーを起動し直した後は、もう一度許可が要る） */
+export async function canRead(dir: FileSystemDirectoryHandle): Promise<boolean> {
+  const query = (dir as unknown as PermissionHandle).queryPermission;
+  return !query || (await query.call(dir, { mode: "read" }).catch(() => "denied")) === "granted";
+}
+
+/** フォルダーの読み取りを求める（ボタンを押した処理の中で呼ぶ）。許可されたら真 */
+export async function requestRead(dir: FileSystemDirectoryHandle): Promise<boolean> {
+  const request = (dir as unknown as PermissionHandle).requestPermission;
+  return !request || (await request.call(dir, { mode: "read" }).catch(() => "denied")) === "granted";
+}
+
+/**
+ * フォルダーの中の Markdown（home はフォルダーから Markdown までの区切り）から、画像の src の相対パスをたどって読む。
+ * フォルダーの外に出るもの・ないものは除く（フォルダーはたどらないので、大きなフォルダーでも速い）
+ */
+export async function readFromHome(dir: FileSystemDirectoryHandle, home: readonly string[], srcs: readonly string[]): Promise<Map<string, File>> {
+  const found = new Map<string, File>();
+  for (const src of new Set(srcs)) {
+    const path = resolve(home.slice(0, -1), srcSegments(src));
+    if (!path?.length) continue;
+    try {
+      let current = dir;
+      for (const name of path.slice(0, -1)) current = await current.getDirectoryHandle(name);
+      found.set(src, await (await current.getFileHandle(path.at(-1)!)).getFile());
+    } catch {
+      // ない画像
+    }
   }
   return found;
 }
