@@ -1,8 +1,8 @@
 // ファイルビューアー（docs/viewer-spec.md。Phase 18）のテキスト。ビルド（.output/viewer）をテスト用サーバーの /viewer/ で開き、
 // ファイルを選んで表示し、そのタブを mojilytics で分析する。
 
-import { test, expect, showWords, countOf } from "../fixtures";
-import { openViewer, openPanelFor, num } from "./helpers";
+import { test, expect, showWords, countOf, waitUntilSettled } from "../fixtures";
+import { openViewer, openPanelFor, num, pdfFile } from "./helpers";
 
 // 「日本語のテキスト。ABC 123」の Shift_JIS（Node.js には Shift_JIS のエンコーダーがないので、バイト列で書く）
 const SJIS = Buffer.from([0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea, 0x82, 0xcc, 0x83, 0x65, 0x83, 0x4c, 0x83, 0x58, 0x83, 0x67, 0x81, 0x42, 0x41, 0x42, 0x43, 0x20, 0x31, 0x32, 0x33]);
@@ -31,6 +31,37 @@ test("Shift_JIS のテキストを自動で判定して表示し、mojilytics �
 
   await showWords(panel);
   expect(await countOf(panel, "テキスト")).toBe(1);
+});
+
+test("分析した後に別のファイルを開くと、「ページが変更されました」を出さずに自動で数え直す。PDF は読み終えてから数える", async ({
+  context,
+  extensionId,
+  origin,
+}) => {
+  const viewer = await openViewer(context, origin, { name: "日本語.txt", mimeType: "text/plain", buffer: SJIS });
+  const panel = await openPanelFor(context, extensionId, viewer);
+  const total = () => num(panel, '[data-testid="total"]');
+  expect(await total()).toBe(15);
+  await panel.getByTestId("tab-search").click();
+  await panel.getByTestId("search-input").fill("文章");
+  await expect(panel.getByTestId("search-count")).toHaveText("見つかりません");
+  // 読み込み直後の自動の数え直し（spec 20 章）の時間が過ぎてから開く
+  await waitUntilSettled(viewer);
+
+  await viewer.getByTestId("file-input").setInputFiles({ name: "次.txt", mimeType: "text/plain", buffer: Buffer.from("次の文章です。別の文章も数える。") });
+  await expect(panel.getByTestId("page-title")).toHaveText("次.txt - mojilytics ビューアー");
+  await expect.poll(total).toBe(16);
+  await expect(panel.getByTestId("changed")).toHaveCount(0);
+  // 検索は付け直す
+  await expect(panel.getByTestId("search-count")).toHaveText("1 / 2 件");
+
+  // PDF は、読み込みの途中（読めたページまでの表示）では数えず、知らせも出さない。読み終えたら数え直す
+  await viewer.getByTestId("file-input").setInputFiles(await pdfFile(origin, "large-300"));
+  await expect(viewer.getByTestId("pdf-loading")).toBeVisible();
+  await expect(viewer.getByTestId("pdf-loading")).toHaveCount(0, { timeout: 60_000 });
+  await expect(panel.getByTestId("page-title")).toHaveText("large-300.pdf - mojilytics ビューアー");
+  expect(await total()).toBeGreaterThan(300 * 1000);
+  await expect(panel.getByTestId("changed")).toHaveCount(0);
 });
 
 test("文字コードを選び直すと読み直し、読めない文字があれば知らせる", async ({ context, origin }) => {

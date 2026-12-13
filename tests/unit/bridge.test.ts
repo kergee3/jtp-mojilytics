@@ -15,6 +15,7 @@ import {
   parseProtocols,
   withoutHash,
 } from "@/src/bridge/handoff";
+import { viewerOpenedAnother } from "@/src/bridge/viewer-document";
 import { isViewerUrl, MOJILYTICS_VIEWER, viewerHost, viewerPermission, viewersFor, withViewerUrl, type ViewerInfo } from "@/src/bridge/viewers";
 
 describe("受け渡しの約束", () => {
@@ -92,5 +93,21 @@ describe("ビューアーの一覧", () => {
     expect(withViewerUrl(MOJILYTICS_VIEWER, "http://localhost:5173/").url).toBe("http://localhost:5173/");
     expect(withViewerUrl(MOJILYTICS_VIEWER, "not a url")).toBe(MOJILYTICS_VIEWER);
     expect(withViewerUrl(MOJILYTICS_VIEWER, undefined)).toBe(MOJILYTICS_VIEWER);
+  });
+});
+
+describe("ビューアーが表示しているファイルの印", () => {
+  it("viewerOpenedAnother: 別のファイルを開いて表示し終えたとき、分析したときに読み込み中だったものを読み終えたときだけ真", () => {
+    const shown = (id: string) => ({ id, loading: false });
+    const loading = (id: string) => ({ id, loading: true });
+    expect(viewerOpenedAnother(shown("1"), shown("2"))).toBe(true);
+    expect(viewerOpenedAnother(loading("2"), shown("2"))).toBe(true);
+    // 何も表示していなかった（ようこその画面）ときに開いた
+    expect(viewerOpenedAnother(shown(""), shown("3"))).toBe(true);
+    // 同じファイル（表示の切り替え・文字コードの選び直し）、読み込みの途中、開けなかった（何も表示していない）、ビューアーでないページ
+    expect(viewerOpenedAnother(shown("1"), shown("1"))).toBe(false);
+    expect(viewerOpenedAnother(shown("1"), loading("2"))).toBe(false);
+    expect(viewerOpenedAnother(shown("1"), shown(""))).toBe(false);
+    expect(viewerOpenedAnother(null, null)).toBe(false);
   });
 });

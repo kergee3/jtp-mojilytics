@@ -10,6 +10,7 @@ import { VariantPopup } from "@/src/content/variant-popup";
 import { currentSelectionRange, isUsableRange, watchSelection } from "@/src/content/selection";
 import { isPdfDocument, readPdf } from "@/src/content/pdf";
 import { deliverHandoff } from "@/src/content/handoff";
+import { viewerDocumentOf, viewerOpenedAnother, type ViewerDocumentState } from "@/src/bridge/viewer-document";
 import { analyzeText } from "@/src/core/stats";
 import { graphemes } from "@/src/core/segment";
 import { charTypeOf } from "@/src/core/char-type";
@@ -77,6 +78,8 @@ export default defineContentScript({
     /** 分析したときの URL（# 以降を除く）。同じタブの中での画面の切り替え（SPA）を検知する */
     let analyzedUrl = "";
     let urlChangeNotified = false;
+    /** 分析したときにビューアー（viewer-spec）が表示していたファイル。ビューアーでないページは null */
+    let analyzedViewerDoc: ViewerDocumentState | null = null;
     /** 選択部分を分析したときの範囲。選択がないときの「再分析」で数え直す（DOM が変わっても位置は追従する） */
     let scopeRange: Range | null = null;
     let stopSelectionWatch: (() => void) | null = null;
@@ -120,6 +123,7 @@ export default defineContentScript({
         bodyFontFamily = document.body ? getComputedStyle(document.body).fontFamily : "";
         analyzedUrl = urlKey();
         urlChangeNotified = false;
+        analyzedViewerDoc = viewerDocumentOf(document);
         send({
           type: "analysis",
           extractionId: ++extractionId,
@@ -132,8 +136,10 @@ export default defineContentScript({
           elapsedMs: Math.round(performance.now() - t0),
         });
         watchChanges(options, target, (changedAt, latest) => {
-          // 読み込み直後の変化（同じ画面のまま）は数え直す。サイドパネルはハイライトと検索を付け直す
-          if (!isUrlChanged() && isSettling(changedAt)) {
+          // 読み込み直後の変化（同じ画面のまま）と、ビューアーで別のファイルを開いて表示し終えたときは、数え直す。
+          // サイドパネルはハイライトと検索を付け直す。選択部分の分析は、別のファイルを開いても数え直さない（選んだ範囲がない）
+          const opened = target.scope !== "selection" && viewerOpenedAnother(analyzedViewerDoc, viewerDocumentOf(document));
+          if (!isUrlChanged() && (isSettling(changedAt) || opened)) {
             try {
               analyze(options, target, latest);
             } catch (e) {
@@ -291,6 +297,8 @@ export default defineContentScript({
           if (observer !== current) return; // 再分析・切断の後に残ったタイマー
           const at = changedAt!;
           changedAt = null;
+          // ビューアーがファイルを読み込んでいる途中は、読み終えるまで待つ（読み終えて表示を変えると、また検知する）
+          if (viewerDocumentOf(document)?.loading) return;
           const latest = extractFor(options, target);
           if (extracted && latest.extracted.text === extracted.text) return; // 監視を続ける
           current.disconnect();

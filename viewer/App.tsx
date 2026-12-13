@@ -25,6 +25,7 @@ import {
   waitForHandoff,
 } from "./loaders/handoff";
 import { HANDOFF_PROTOCOLS, type HandoffToViewer } from "@/src/bridge/handoff";
+import { VIEWER_DOCUMENT_ATTR, VIEWER_LOADING_ATTR } from "@/src/bridge/viewer-document";
 
 const APP_TITLE = "mojilytics ビューアー";
 const REPO_URL = "https://github.com/kergee3/jtp-mojilytics";
@@ -33,6 +34,8 @@ const STORE_URL = "https://chromewebstore.google.com/detail/mojilytics/epcmppfeb
 
 interface TextDocument {
   kind: "text";
+  /** 開いた回数（generation）。文字コードや表示を切り替えても変わらない */
+  id: number;
   name: string;
   bytes: Uint8Array;
   /** 手動で選んだ文字コード（なければ自動） */
@@ -50,7 +53,7 @@ interface TextDocument {
 
 interface PdfDocument {
   kind: "pdf";
-  /** 開いた回数（generation）。読み込みの途中の表示と読み終えた表示は同じ番号 */
+  /** 開いた回数（generation）。読み込みの途中の表示と読み終えた表示は同じ番号（mojilytics が別のファイルかを見分ける） */
   id: number;
   name: string;
   /** 読み込み中の進み具合（読み終えたらなくなる） */
@@ -67,10 +70,11 @@ const fmt = (n: number) => n.toLocaleString("ja-JP");
 type OpenResult = { ok: true } | { ok: false; message: string } | null;
 
 /** 貼り付けた内容の表示（viewer-spec 4.6）。文字は UTF-8 のバイト列にして持つ（文字コードは選ばせない） */
-function pastedDocument(content: PastedContent): TextDocument {
+function pastedDocument(content: PastedContent, id: number): TextDocument {
   const format = pastedFormat(content);
   return {
     kind: "text",
+    id,
     name: pastedName(),
     bytes: new TextEncoder().encode(content.text),
     decoded: { text: content.text, encoding: "utf-8", bom: false, replaced: false },
@@ -202,7 +206,7 @@ export function App() {
     setError(null);
     setLoadingUrl(typeof source === "string");
     if (typeof source === "object" && "kind" in source) {
-      setDoc(pastedDocument(source));
+      setDoc(pastedDocument(source, gen));
       return { ok: true };
     }
     try {
@@ -244,6 +248,7 @@ export function App() {
       if (binary) return fail(BINARY_MESSAGES[binary]);
       setDoc({
         kind: "text",
+        id: gen,
         name: file.name,
         bytes,
         decoded: decodeText(bytes),
@@ -673,7 +678,14 @@ export function App() {
           PDF を読み込んでいます…{pdf.progress.total > 0 && `（${fmt(pdf.progress.done)} / ${fmt(pdf.progress.total)} ページ）`}
         </p>
       )}
-      <main id="content" data-testid="content" onClick={followInPageLink}>
+      <main
+        id="content"
+        data-testid="content"
+        onClick={followInPageLink}
+        // 表示しているファイルの番号と、読み込み中か（src/bridge/viewer-document.ts）。mojilytics は、別のファイルを開いて
+        // 表示し終えたら自動で数え直す（viewer-spec 4 章）
+        {...{ [VIEWER_DOCUMENT_ATTR]: doc ? String(doc.id) : "", [VIEWER_LOADING_ATTR]: pdf?.progress ? "" : undefined }}
+      >
         {text?.markdown?.view === "rendered" ? (
           <article class="markdown-body" dangerouslySetInnerHTML={{ __html: markdown.html }} />
         ) : text?.html?.view === "rendered" ? (
