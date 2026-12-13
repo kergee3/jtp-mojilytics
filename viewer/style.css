@@ -83,6 +83,17 @@ main {
   padding: 0 24px;
   color: var(--error);
 }
+/* 手元の Markdown の画像を読むフォルダーを選ぶ案内（viewer-spec 4.2） */
+.image-notice {
+  max-width: 48em;
+  margin: 12px auto 0;
+  padding: 0 24px;
+  color: var(--muted);
+}
+.image-notice button {
+  margin-left: 8px;
+  font: inherit;
+}
 .drop-overlay {
   position: fixed;
   inset: 8px;

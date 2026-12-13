@@ -139,3 +139,57 @@ test("URL で開いた Markdown の相対パスのリンクは、その URL を�
   await expect(content.getByRole("link", { name: "まとめ" })).toHaveAttribute("href", /^#/);
   await expect(content.locator(".link-unavailable")).toHaveCount(0);
 });
+
+test("手元の Markdown の相対パスの画像は、選んだフォルダーから読んで表示する。選んだフォルダーは次の Markdown でも使う", async ({ context, origin }) => {
+  // note/published/a.md・b.md から ../png/ の画像を参照する。フォルダーを選ぶ画面は、テストでは開けないので差し替える
+  const a = "# 一つ目\n\n![図の説明](../png/図.png)\n\n![外の画像](https://example.com/a.png)\n\n![ない画像](../png/none.png)\n";
+  const b = "# 二つ目\n\n![同じ図](../png/図.png)\n";
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEUlEQVR4nGP4z8DwH4QZMBgAoXkL9U3EmgcAAAAASUVORK5CYII=";
+  const viewer = await context.newPage();
+  await viewer.addInitScript(
+    ({ a, b, png }) => {
+      const file = (name: string, parts: BlobPart[], type = "") => ({ kind: "file", name, getFile: async () => new File(parts, name, { type }) });
+      const dir = (name: string, children: object[]) => ({
+        kind: "directory",
+        name,
+        async *values() {
+          yield* children;
+        },
+      });
+      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+      const note = dir("note", [
+        dir("published", [file("a.md", [a]), file("b.md", [b])]),
+        dir("png", [file("図.png", [bytes], "image/png")]),
+      ]);
+      const w = window as unknown as { showDirectoryPicker: () => Promise<object>; __picked: number };
+      w.__picked = 0;
+      w.showDirectoryPicker = async () => {
+        w.__picked++;
+        return note;
+      };
+    },
+    { a, b, png: PNG },
+  );
+  await viewer.goto(`${origin}/viewer/index.html`);
+  await viewer.getByTestId("file-input").setInputFiles({ name: "a.md", mimeType: "text/markdown", buffer: Buffer.from(a) });
+  const content = viewer.getByTestId("content");
+  const notice = viewer.getByTestId("image-notice");
+  await expect(content.locator(".image-skipped")).toHaveText(["［画像: 図の説明］", "［画像: 外の画像］", "［画像: ない画像］"]);
+  await expect(notice).toContainText("この Markdown の画像 2 個は、画像のファイルのあるフォルダーを選ぶと表示します");
+  await expect(notice).toContainText("1 つ上のフォルダー");
+
+  await viewer.getByTestId("choose-image-folder").click();
+  const img = content.locator("img");
+  await expect(img).toHaveAttribute("alt", "図の説明");
+  await expect(img).toHaveJSProperty("naturalWidth", 2);
+  // 外の画像は読みに行かない。見つからない画像は残す
+  await expect(content.locator(".image-skipped")).toHaveText(["［画像: 外の画像］", "［画像: ない画像］"]);
+  await expect(notice).toHaveText("フォルダー「note」に見つからない画像が 1 個あります（../png/none.png）。別のフォルダーを選ぶ");
+
+  // 次に開いた Markdown は、選び直さずに同じフォルダーから読む
+  await viewer.getByTestId("file-input").setInputFiles({ name: "b.md", mimeType: "text/markdown", buffer: Buffer.from(b) });
+  await expect(content.locator("img")).toHaveAttribute("alt", "同じ図");
+  await expect(content.locator("img")).toHaveJSProperty("naturalHeight", 3);
+  await expect(notice).toHaveCount(0);
+  expect(await viewer.evaluate(() => (window as unknown as { __picked: number }).__picked)).toBe(1);
+});

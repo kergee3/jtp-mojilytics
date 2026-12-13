@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from "./loaders/text";
 import { BINARY_MESSAGES, binaryKind } from "./loaders/binary";
 import { isMarkdownName, renderMarkdown } from "./loaders/markdown";
+import { matchImages, pickImageFolder, type ImageFolder } from "./loaders/local-images";
 import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
 import { fetchFile, UrlLoadError, urlFailureMessage, type FetchedFile } from "./loaders/url";
 import { fromDataTransfer, PASTE_MESSAGES, pastedFormat, pastedName, readClipboard, type PastedContent } from "./loaders/paste";
@@ -74,6 +75,23 @@ function pastedDocument(content: PastedContent): TextDocument {
     ...(format.kind === "markdown" && { markdown: { view: "rendered" as const } }),
     ...(format.kind === "html" && { html: { body: format.body, view: "rendered" as const } }),
   };
+}
+
+/** 画像の src を表示用に（%xx を戻す） */
+function decodeSrc(src: string): string {
+  try {
+    return decodeURI(src);
+  } catch {
+    return src;
+  }
+}
+
+/** どのフォルダーを選べばよいかの説明。「../」で始まる画像があれば、Markdown のフォルダーの上のフォルダー */
+function folderHint(srcs: string[]): string {
+  const up = Math.max(...srcs.map((s) => /^(?:\.\.\/)*/.exec(s)![0].length / 3));
+  return up > 0
+    ? `Markdown のファイルのある所から ${up} つ上のフォルダーを選んでください。中の画像だけを読み、送りません`
+    : "Markdown のファイルのあるフォルダーを選んでください。中の画像だけを読み、送りません";
 }
 
 /** 入力欄・編集できる要素（そこでの Ctrl+V は、開かずにその要素に貼り付ける） */
@@ -373,12 +391,51 @@ export function App() {
     input.blur(); // ← → で戻れるように、入力欄から出る
   };
 
-  // 整形した HTML は、文字コードを選び直したときだけ作り直す（表示の切り替えでは作り直さない）。
+  // 手元の Markdown の相対パスの画像は、利用者が選んだフォルダーから読む（viewer-spec 4.2）。フォルダーは選び直すまで、次に開く
+  // Markdown でも使う。読んだ画像（blob: の URL）は、開いたファイル（bytes）ごとに持ち、別のファイルを開いたら捨てる
+  const imageFolder = useRef<ImageFolder | null>(null);
+  const [images, setImages] = useState<{ bytes: Uint8Array; urls: Map<string, string>; folder: string } | null>(null);
+  const [imagesBusy, setImagesBusy] = useState(false);
+  const docImages = images && text && images.bytes === text.bytes ? images : null;
+  useEffect(() => {
+    if (!images) return;
+    return () => images.urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [images]);
+
+  // 整形した HTML は、文字コードを選び直したとき・画像を読んだときだけ作り直す（表示の切り替えでは作り直さない）。
   // 相対パスのリンクは、URL で開いたファイルならその URL を基準にする
-  const markdownHtml = useMemo(
-    () => (text?.markdown ? renderMarkdown(text.decoded.text, text.url) : ""),
-    [text?.markdown && text.decoded, text?.url],
+  const markdown = useMemo(
+    () => (text?.markdown ? renderMarkdown(text.decoded.text, text.url, docImages?.urls) : { html: "", missingImages: [] }),
+    [text?.markdown && text.decoded, text?.url, docImages],
   );
+  const missingImages = text?.pasted ? [] : markdown.missingImages;
+
+  /** フォルダーから、表示していない画像を探して読む */
+  const loadImages = async (folder: ImageFolder, target: TextDocument, srcs: string[]) => {
+    setImagesBusy(true);
+    try {
+      const found = matchImages(await folder.entries(), { name: target.name, size: target.bytes.length }, srcs);
+      const urls = new Map(images?.bytes === target.bytes ? images.urls : []);
+      for (const [src, entry] of found) urls.set(src, URL.createObjectURL(await entry.file()));
+      setImages({ bytes: target.bytes, urls, folder: folder.name });
+    } catch {
+      setImages({ bytes: target.bytes, urls: new Map(images?.bytes === target.bytes ? images.urls : []), folder: folder.name });
+    } finally {
+      setImagesBusy(false);
+    }
+  };
+  const chooseImageFolder = async () => {
+    if (!text) return;
+    const folder = await pickImageFolder();
+    if (!folder) return;
+    imageFolder.current = folder;
+    await loadImages(folder, text, missingImages);
+  };
+  // 前に選んだフォルダーがあれば、次に開いた Markdown の画像も、選び直さずに探す
+  useEffect(() => {
+    const folder = imageFolder.current;
+    if (folder && text && missingImages.length && !docImages) void loadImages(folder, text, missingImages);
+  }, [text?.bytes, missingImages.length > 0]);
 
   const chooseEncoding = (value: string) => {
     if (!text) return;
@@ -521,6 +578,20 @@ export function App() {
           {ENCODING_LABELS[text.decoded.encoding]} として読めない文字があります（� で表示しています）。文字コードを選び直してください。
         </p>
       )}
+      {text?.markdown?.view === "rendered" && missingImages.length > 0 && (
+        <p class="image-notice" role="status" data-mojilytics-ui="" data-testid="image-notice">
+          {imagesBusy
+            ? "画像を探しています…"
+            : docImages
+              ? `フォルダー「${docImages.folder}」に見つからない画像が ${missingImages.length} 個あります（${decodeSrc(missingImages[0]!)}${missingImages.length > 1 ? " ほか" : ""}）。`
+              : `この Markdown の画像 ${missingImages.length} 個は、画像のファイルのあるフォルダーを選ぶと表示します（${folderHint(missingImages)}）。`}
+          {!imagesBusy && (
+            <button type="button" onClick={() => void chooseImageFolder()} data-testid="choose-image-folder">
+              {docImages ? "別のフォルダーを選ぶ" : "画像のフォルダーを選ぶ"}
+            </button>
+          )}
+        </p>
+      )}
       {loadingUrl && (
         <p class="progress" role="status" data-mojilytics-ui="" data-testid="url-loading">
           URL のファイルを読み込んでいます…
@@ -533,7 +604,7 @@ export function App() {
       )}
       <main id="content" data-testid="content" onClick={followInPageLink}>
         {text?.markdown?.view === "rendered" ? (
-          <article class="markdown-body" dangerouslySetInnerHTML={{ __html: markdownHtml }} />
+          <article class="markdown-body" dangerouslySetInnerHTML={{ __html: markdown.html }} />
         ) : text?.html?.view === "rendered" ? (
           <article class="markdown-body pasted-html" dangerouslySetInnerHTML={{ __html: text.html.body }} />
         ) : text ? (

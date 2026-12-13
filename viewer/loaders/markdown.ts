@@ -6,6 +6,7 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { JA } from "@/src/core/pdf-text";
 import { MD_ID_PREFIX } from "../links";
+import { isImagePath } from "./local-images";
 
 /** Markdown として開く拡張子 */
 export const MARKDOWN_EXTENSIONS = [".md", ".markdown"];
@@ -56,6 +57,10 @@ let hooked = false;
 let baseUrl: string | undefined;
 /** 相対パスのリンクに付ける説明（無害化している間だけ使う） */
 let relativeNote: string | undefined;
+/** 手元のフォルダーから読んだ画像（src → blob: の URL。無害化している間だけ使う） */
+let localImages: ReadonlyMap<string, string> | undefined;
+/** 表示しなかった相対パスの画像の src（画像の拡張子のもの。無害化している間に集める） */
+let skippedRelative: string[] = [];
 
 /** スキームで始まる URL（https:・mailto: など）と、// で始まる URL */
 const ABSOLUTE_URL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
@@ -67,7 +72,7 @@ export const OWN_CLASSES = ["image-skipped", "link-unavailable"];
 export const RELATIVE_LINK_NOTE = "手元のファイルの中の相対パスのリンクは開けません（URL で開いたファイルなら開けます）";
 
 /**
- * 外部・相対パスの画像は読みに行かない（data: だけ表示する）。リンクは新しいタブで開く。ただし、ページの中へのリンク（# で始まる）は
+ * 外部・相対パスの画像は読みに行かない（data: と、利用者が選んだフォルダーから読んだ画像（localImages）だけ表示する）。リンクは新しいタブで開く。ただし、ページの中へのリンク（# で始まる）は
  * 同じタブで、見出しまでスクロールする（viewer/links.ts）。相対パスのリンクは、URL で開いたファイルならその URL を基準にし、
  * 手元のファイルなら開けないのでリンクにしない
  */
@@ -75,7 +80,12 @@ function addHooks() {
   if (hooked) return;
   hooked = true;
   DOMPurify.addHook("afterSanitizeAttributes", (node) => {
-    if (node instanceof HTMLImageElement && !/^data:image\//i.test(node.getAttribute("src") ?? "")) {
+    const src = node instanceof HTMLImageElement ? (node.getAttribute("src") ?? "").trim() : "";
+    const local = src ? localImages?.get(src) : undefined;
+    if (local) {
+      node.setAttribute("src", local);
+    } else if (node instanceof HTMLImageElement && !/^data:image\//i.test(src)) {
+      if (src && !ABSOLUTE_URL.test(src) && !baseUrl && isImagePath(src)) skippedRelative.push(src);
       const alt = node.getAttribute("alt");
       const note = document.createElement("span");
       note.className = "image-skipped";
@@ -120,11 +130,15 @@ export function headingSlug(text: string, used: Map<string, number>): string {
   return slug;
 }
 
-/** 無害化の設定。base は相対パスのリンクの基準、note は基準がないときの説明、forbidAttr は取り除く属性（style のほか） */
+/**
+ * 無害化の設定。base は相対パスのリンクの基準、note は基準がないときの説明、forbidAttr は取り除く属性（style のほか）、
+ * images は手元のフォルダーから読んだ画像（src → blob: の URL）
+ */
 export interface CleanOptions {
   base?: string;
   note?: string;
   forbidAttr?: string[];
+  images?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -135,6 +149,7 @@ export function cleanHtml(html: string, options: CleanOptions = {}): Element | n
   addHooks();
   baseUrl = options.base;
   relativeNote = options.note;
+  localImages = options.images;
   let body: Element | null;
   try {
     body = DOMPurify.sanitize(html, {
@@ -147,6 +162,7 @@ export function cleanHtml(html: string, options: CleanOptions = {}): Element | n
   } finally {
     baseUrl = undefined;
     relativeNote = undefined;
+    localImages = undefined;
   }
   if (!body) return null;
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
@@ -166,7 +182,22 @@ export function cleanHtml(html: string, options: CleanOptions = {}): Element | n
   return body;
 }
 
-/** Markdown を、無害化した HTML（文字列）にする。base は Markdown の URL（相対パスのリンクの基準。手元のファイルではなし） */
-export function renderMarkdown(source: string, base?: string): string {
-  return cleanHtml(marked.parse(source, { async: false, gfm: true }), { base })?.innerHTML ?? "";
+/** 整形した Markdown。missingImages は、表示しなかった相対パスの画像の src（手元のファイルで、フォルダーから読めていないもの） */
+export interface RenderedMarkdown {
+  html: string;
+  missingImages: string[];
+}
+
+/**
+ * Markdown を、無害化した HTML（文字列）にする。base は Markdown の URL（相対パスのリンクの基準。手元のファイルではなし）、
+ * images は手元のフォルダーから読んだ画像（src → blob: の URL）
+ */
+export function renderMarkdown(source: string, base?: string, images?: ReadonlyMap<string, string>): RenderedMarkdown {
+  skippedRelative = [];
+  try {
+    const html = cleanHtml(marked.parse(source, { async: false, gfm: true }), { base, images })?.innerHTML ?? "";
+    return { html, missingImages: [...new Set(skippedRelative)] };
+  } finally {
+    skippedRelative = [];
+  }
 }
