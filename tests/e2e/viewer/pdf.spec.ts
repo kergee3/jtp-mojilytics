@@ -158,23 +158,25 @@ test("styles.pdf: 太字・斜体・下線・字の大きさ・明朝の段落�
   const page = viewer.locator(".pdf-page");
   // 本文はゴシック（いちばん多い書体）
   await expect(viewer.locator(".pdf-body")).toHaveClass(/pdf-sans/);
+  // 段落の数は数えない。長い段落の折り返しの位置は、印刷するフォント（Windows・Linux）で変わり、
+  // 段落が分かれることがある（行をつなぐ規則による）。行は中の文で探す
   const lines = page.locator(":scope > p");
-  await expect(lines).toHaveCount(7);
+  const line = (text: string) => lines.filter({ hasText: text });
   // 題名は太字で、本文より大きい
   const title = lines.first();
   await expect(title).toHaveText("町の図書館だより");
   await expect(title.locator("b")).toHaveText("町の図書館だより");
   const fontSize = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
-  const body = await lines.nth(1).evaluate(fontSize);
+  const body = await line("平日は夜八時まで").evaluate(fontSize);
   expect(await title.evaluate(fontSize)).toBeGreaterThan(body * 1.5);
   // 行の一部の太字・斜体・下線
-  await expect(lines.nth(1).locator("b")).toHaveText("平日は夜八時まで");
-  await expect(lines.nth(2).locator("i")).toHaveText("入り口の右の棚");
-  await expect(lines.nth(3).locator("u")).toHaveText("貸出の日から二週間");
+  await expect(line("平日は夜八時まで").locator("b")).toHaveText("平日は夜八時まで");
+  await expect(line("入り口の右の棚").locator("i")).toHaveText("入り口の右の棚");
+  await expect(line("貸出の日から二週間").locator("u")).toHaveText("貸出の日から二週間");
   // 明朝の段落
-  await expect(lines.nth(4).locator(".pdf-serif")).toHaveText("読書週間には、昔の町の写真の展示も行います。");
+  await expect(line("読書週間には").locator(".pdf-serif")).toHaveText("読書週間には、昔の町の写真の展示も行います。");
   // 小さい注は本文より小さい
-  expect(await lines.nth(6).evaluate(fontSize)).toBeLessThan(body);
+  expect(await line("祝日は夕方五時").evaluate(fontSize)).toBeLessThan(body);
 
   // 書体はインラインの要素なので、数は変わらない
   const panel = await openPanelFor(context, extensionId, viewer);
