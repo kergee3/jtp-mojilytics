@@ -52,11 +52,16 @@ export function joinJapaneseBreaks(texts: readonly string[]): string[] {
 const KEEP_BREAKS = "pre, code, textarea";
 
 let hooked = false;
-/** 整形している Markdown の URL（相対パスのリンクの基準。手元のファイルではなし） */
+/** 整形している Markdown の URL（相対パスのリンクの基準。手元のファイル・貼り付けた内容ではなし） */
 let baseUrl: string | undefined;
+/** 相対パスのリンクに付ける説明（無害化している間だけ使う） */
+let relativeNote: string | undefined;
 
 /** スキームで始まる URL（https:・mailto: など）と、// で始まる URL */
 const ABSOLUTE_URL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+
+/** 無害化のときにビューアーが付けるクラス（画像の代わりの表示・開けないリンク） */
+export const OWN_CLASSES = ["image-skipped", "link-unavailable"];
 
 /** 相対パスのリンクを開けないときの説明（ツールチップ） */
 export const RELATIVE_LINK_NOTE = "手元のファイルの中の相対パスのリンクは開けません（URL で開いたファイルなら開けます）";
@@ -88,7 +93,7 @@ function addHooks() {
           node.removeAttribute("href");
           node.removeAttribute("target");
           node.className = "link-unavailable";
-          node.title = RELATIVE_LINK_NOTE;
+          node.title = relativeNote ?? RELATIVE_LINK_NOTE;
           return;
         }
         node.href = new URL(href, baseUrl).href;
@@ -115,27 +120,35 @@ export function headingSlug(text: string, used: Map<string, number>): string {
   return slug;
 }
 
+/** 無害化の設定。base は相対パスのリンクの基準、note は基準がないときの説明、forbidAttr は取り除く属性（style のほか） */
+export interface CleanOptions {
+  base?: string;
+  note?: string;
+  forbidAttr?: string[];
+}
+
 /**
- * Markdown を、無害化した HTML（文字列）にする。base は Markdown の URL（相対パスのリンクの基準。手元のファイルではなし）。
- * 見出しには id を付け、Markdown の中の id（HTML で書いたもの）と一緒に MD_ID_PREFIX を前に付ける（ビューアーの画面の id と重ねない）
+ * HTML を無害化し、日本語の文字どうしの間の改行を取り除き、id を付けた要素（body）にする（Markdown と貼り付けた HTML で共通）。
+ * 見出しには id を付け、HTML の中の id と一緒に MD_ID_PREFIX を前に付ける（ビューアーの画面の id と重ねない）
  */
-export function renderMarkdown(source: string, base?: string): string {
+export function cleanHtml(html: string, options: CleanOptions = {}): Element | null {
   addHooks();
-  const html = marked.parse(source, { async: false, gfm: true });
-  baseUrl = base;
+  baseUrl = options.base;
+  relativeNote = options.note;
   let body: Element | null;
   try {
     body = DOMPurify.sanitize(html, {
       RETURN_DOM: true,
       // フォームの部品・スタイルは要らない（ページの見た目を崩す・入力欄が mojilytics の対象外になる）
       FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "option"],
-      FORBID_ATTR: ["style"],
+      FORBID_ATTR: ["style", ...(options.forbidAttr ?? [])],
       ADD_ATTR: ["target"],
     });
   } finally {
     baseUrl = undefined;
+    relativeNote = undefined;
   }
-  if (!body) return "";
+  if (!body) return null;
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
@@ -150,5 +163,10 @@ export function renderMarkdown(source: string, base?: string): string {
     const slug = headingSlug(h.textContent ?? "", used);
     if (!h.id && slug) h.id = MD_ID_PREFIX + slug;
   }
-  return body.innerHTML;
+  return body;
+}
+
+/** Markdown を、無害化した HTML（文字列）にする。base は Markdown の URL（相対パスのリンクの基準。手元のファイルではなし） */
+export function renderMarkdown(source: string, base?: string): string {
+  return cleanHtml(marked.parse(source, { async: false, gfm: true }), { base })?.innerHTML ?? "";
 }

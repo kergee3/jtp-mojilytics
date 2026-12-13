@@ -20,6 +20,7 @@
 | V4 | PDF: テキスト表示（ページの区切り、ヘッダー・フッターは本文の外） | 作った |
 | V5 | URL を入力して開く（CORS を許すサーバーだけ） | 作った |
 | V6 | mojilytics から受け取る: Chrome の PDF ビューアーで開いた PDF を、mojilytics のパネルの「ビューアーで開く」で受け取って開く（4.5） | 作った（Phase 19） |
+| V7 | 貼り付けて開く: クリップボードの文字・書式付きの内容（Web ページ・Word・Excel）・Markdown・ファイルを、Ctrl+V か「貼り付けて開く」で開く（4.6） | 作った（Phase 19） |
 
 **扱わないもの**: パス（`C:\...`）の入力（ブラウザーが Web ページにパスでファイルを読ませない）、CORS を許さないサーバーのファイル（中継のサーバーが要る）、DOCX・EPUB（後で検討する）、ページの見た目どおりの PDF の表示（4.4）。
 
@@ -27,7 +28,7 @@
 
 | 項目 | 内容 |
 |------|------|
-| ソース | `viewer/`（`index.html`・`main.tsx`・`App.tsx`・`style.css`、`loaders/` に形式ごとの読み込み: `text.ts`・`markdown.ts`・`pdf.ts`、PDF の図: `PdfFigure.tsx`、PDF の行の書体とリンク: `PdfLine.tsx`、ページの中へのリンク: `links.ts`）。UI は拡張機能と同じ Preact。拡張機能と共通の処理は、PDF の行のつなぎ直し（`src/core/pdf-text.ts`）と pdf.js での取り出し（`src/shared/pdf-read.ts`）|
+| ソース | `viewer/`（`index.html`・`main.tsx`・`App.tsx`・`style.css`、`loaders/` に形式ごとの読み込み: `text.ts`・`markdown.ts`・`pdf.ts`、URL: `url.ts`、受け取り: `handoff.ts`、貼り付け: `paste.ts`、PDF の図: `PdfFigure.tsx`、PDF の行の書体とリンク: `PdfLine.tsx`、ページの中へのリンク: `links.ts`）。UI は拡張機能と同じ Preact。拡張機能と共通の処理は、PDF の行のつなぎ直し（`src/core/pdf-text.ts`）と pdf.js での取り出し（`src/shared/pdf-read.ts`）|
 | ビルド | `npm run viewer:build`（`vite build --config viewer/vite.config.ts`）。WXT とは別の Vite の設定で、出力は `.output/viewer`。`base: "./"` なので、どのパスに置いても動く。アイコンは拡張機能と同じ `public/icon/` を使う。pdf.js の Worker と日本語の CMap は、拡張機能と同じ一覧（`scripts/pdfjs-assets.ts`）を `pdf/` に置く。図の画像の復号の WebAssembly（`openjpeg.wasm`・`jbig2.wasm`。約 320KB）は、ビューアーにだけ `pdf/wasm/` に置く。pdf.js の本体は PDF を開いたときだけ読み込む（別のファイルに分かれる）。開発中は `npm run viewer:dev`（Worker と CMap は node_modules から返す）。Pages に出さずに手元で試す手順は [development.md](development.md) の「I. ビューアーを手元で試す」 |
 | 公開 | `.github/workflows/pages.yml`。`viewer/`・`src/`・アイコン・依存関係を変えたときと、手動で実行したときに、型チェック・単体テスト・ビルドをして Pages に置く |
 | CSP | `index.html` の `<meta>` で `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https: http: data: blob:; object-src 'none'; base-uri 'none'`。スクリプトは自分の出どころのものだけ。`connect-src` の `https:`・`http:` は URL を入力して開くため（V5。Pages は https なので、http の URL はブラウザーが読ませない。`http:` は手元のサーバーで動かすときのため） |
@@ -48,7 +49,7 @@
 ```
 
 - **名前と見た目**: 「mojilytics ビューアー」。拡張機能と同じアイコンと色を使い、mojilytics の一部と分かるようにする
-- **ツールバー**: アイコン・名前・「ファイルを開く」・URL の入力欄と「開く」・ファイル名・形式ごとの操作（テキストは文字コードの選択、Markdown は表示の切り替え、PDF はページ数）。上に固定する
+- **ツールバー**: アイコン・名前・「ファイルを開く」・「貼り付けて開く」・URL の入力欄と「開く」・ファイル名・形式ごとの操作（テキストは文字コードの選択、Markdown と書式付きで貼り付けた内容は表示の切り替え、PDF はページ数）。上に固定する
 - **本文**: `<main id="content">` に置く。ファイルを開く前は、開き方とプライバシーの案内を出す
 - **題名**: ファイルを開いたら `<title>` を「<ファイル名> - mojilytics ビューアー」にする（mojilytics のパネルの題名になる）
 - **ドロップ**: ウィンドウのどこにドロップしても開く。ファイルを持って入ると「ここにドロップして開く」を重ねて出す。複数のファイルをドロップしたときは最初の 1 つを開く
@@ -160,6 +161,19 @@ Chrome の PDF ビューアーで開いた PDF を、mojilytics のパネルの�
 - **実装**: `viewer/loaders/handoff.ts`（待つ・返事をする・番号を消す）と `App.tsx` の `receive`。印の版と拡張機能の `HANDOFF_PROTOCOLS` が同じことは、単体テスト（`tests/unit/bridge.test.ts`）で確かめる
 - **ほかの形式**: 受け渡しの型には `mimeType` があるが、2.2.0 の拡張機能が渡すのは PDF だけ。ほかの形式が来たら、ファイルを選んだときと同じく名前と `mimeType` で形式を決める
 
+### 4.6 貼り付けて開く（V7）
+
+（`viewer/loaders/paste.ts`。2.2.0 の拡張機能と同じ時期に加えた）
+
+- **操作**: 入力欄の外で Ctrl+V（Mac は ⌘V）を押す（`paste` イベント。許可は要らない）か、ツールバーの「貼り付けて開く」を押す（`navigator.clipboard.read`。初めてのときはブラウザーが読み取りの許可を求める）。URL の入力欄など、入力できる要素の中の Ctrl+V は、開かずにその要素に貼り付ける。表示中のファイルは置き換える
+- **形式の決め方**（上から順に）
+  1. **ファイル**（Ctrl+V だけ）: 画像ではないファイルが入っていれば、最初の 1 つをドロップと同じく開く（4 章の始めのとおり形式を決める）。「貼り付けて開く」ではファイルを読めない（ブラウザーが渡すのは文字と画像だけ）
+  2. **Markdown**: 文字（`text/plain`）が Markdown らしければ、4.2 と同じく整形する（「整形」と「元の文字」を切り替えられる）。見出し（`# `）・閉じたコードブロック（```` ``` ````）・表の区切り（`|---|`）・リンク（`[文字](URL)`）のどれかがあれば Markdown とする。リスト・引用・強調（`**`）は普通の文章にもあり得るので、2 種類以上あるときだけ。エディターからのコピーには色付けの HTML も付くので、HTML より先に見る
+  3. **書式付きの内容**: HTML（`text/html`）に段落・見出し・リスト・表・引用・整形済みの要素があれば、その HTML を表示する。4.2 と同じく DOMPurify で無害化し、日本語の文字どうしの間の改行を取り除き（Word の HTML は段落の途中で改行する）、画像は `data:` のものだけ表示し、リンクは新しいタブで開く。加えて、コピー元の見た目（`class`・`width`・`height`・`align`・`bgcolor`・`border` などの属性）は持ち込まず、コピー元の `<main>` は `<div>` にする（ビューアーの `<main>` は 1 つ）。相対パスのリンクは、元の場所が分からないのでリンクにしない（Chrome でコピーしたものは、Chrome が絶対 URL にしている）。ツールバーで「書式あり」と「文字だけ」（クリップボードの文字。4.1 と同じ表示）を切り替えられる。`div` と `span` だけの HTML（コードエディターからのコピーなど）は、文字で表示する
+  4. **文字**: どれでもなければ、4.1 と同じく `<pre>` に表示する
+- **名前**: 「貼り付けた内容（14:05）」のように貼り付けた時刻を付け、ツールバーと `<title>` に出す。文字コードの選択は出さない（クリップボードの文字は文字コードの判定が要らない）
+- **開けないとき**: 空白だけ・画像だけのときは「貼り付けた内容に、開ける文字がありません。…」、「貼り付けて開く」で読み取りを断られたときは「クリップボードを読めませんでした（ブラウザーが読み取りを許可していません）。この画面で Ctrl+V を押しても開けます。」と出す。表示中のファイルは残す
+
 ## 5. 大きさの上限
 
 上限は設けない（2026-12-11。下の計測で決めた）。拡張機能の PDF の上限（30MB）は、Content Script からパネルへメッセージで送るためのもので、ビューアーには関係しない。PDF は 100MB でも、ファイルの中身は pdf.js の Worker に移すので、ビューアーのページのメモリーは増えない。表示の時間と mojilytics の分析の時間は、ファイルの大きさではなく文字の量で決まり、拡張機能が Web ページで測った範囲（spec.md 20 章。300 万文字）に収まる。
@@ -193,6 +207,7 @@ Chrome の PDF ビューアーで開いた PDF を、mojilytics のパネルの�
 - 開いたファイルは保存しない（タブを閉じると消える）
 - Markdown の HTML は無害化し、CSP でも自分の出どころのスクリプトしか動かさない
 - mojilytics から受け取る PDF（4.5）も、ブラウザーの中で表示するだけで、サーバーには送らない。受け取るのは、URL の番号が合うものだけ
+- クリップボードは、利用者が Ctrl+V か「貼り付けて開く」を押したときだけ読む（4.6）。読んだ内容は表示するだけで、送らず、保存しない。貼り付けた HTML も 4.2 と同じく無害化し、外部の画像は読みに行かない
 
 ## 8. 決定事項の記録
 
@@ -206,3 +221,4 @@ Chrome の PDF ビューアーで開いた PDF を、mojilytics のパネルの�
 | V-Q6 | 2026-12-11 | 自分の UI に `data-mojilytics-ui` を付け、mojilytics に数えさせない | 拡張機能を変えずに、「すべて」でもファイルの文字だけを数えられる |
 | V-Q7 | 2026-12-11 | ファイルの大きさの上限は設けない | 100MB の PDF・1,000 ページの PDF・300 万字のテキストでも、表示は 3 秒以内、mojilytics の分析は 1 秒ほどで、メモリーも増えない（5 章の計測） |
 | V-Q8 | 2026-12-11 | mojilytics からは、Content Script を通して `window.postMessage` で受け取る。`<meta name="mojilytics-viewer">` を印にし、一度だけ使う番号で取り違えを防ぐ | 拡張機能の ID を使わないので、ストア版・開発版のどちらからでも受け取れ、別のビューアーも同じ約束で受け取れる（spec.md 3.7・Q55・Q56） |
+| V-Q9 | 2026-12-13 | 貼り付けは Ctrl+V と「貼り付けて開く」の両方。書式付きの内容は見出し・表などを再現し、Markdown は自動で判定する | Ctrl+V は許可が要らず、ボタンは操作が分かりやすい。Web ページ・Word の段落と見出しが残れば、mojilytics の本文の判断と読みやすさに効く。判定を誤っても「元の文字」「文字だけ」に切り替えられる |

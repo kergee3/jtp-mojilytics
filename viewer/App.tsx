@@ -7,6 +7,7 @@ import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from
 import { isMarkdownName, renderMarkdown } from "./loaders/markdown";
 import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
 import { fetchFile, UrlLoadError, urlFailureMessage, type FetchedFile } from "./loaders/url";
+import { fromDataTransfer, PASTE_MESSAGES, pastedFormat, pastedName, readClipboard, type PastedContent } from "./loaders/paste";
 import { PdfFigure } from "./PdfFigure";
 import { familyClass, PdfLine } from "./PdfLine";
 import { inPageTarget, scrollToTarget } from "./links";
@@ -37,6 +38,10 @@ interface TextDocument {
   markdown?: { view: "rendered" | "source" };
   /** URL で開いたときの URL（リダイレクトの後。Markdown の相対パスのリンクの基準） */
   url?: string;
+  /** クリップボードから貼り付けた（文字コードの選択を出さない） */
+  pasted?: true;
+  /** 書式付きで貼り付けた内容（無害化した HTML）。source は「文字だけ」の表示 */
+  html?: { body: string; view: "rendered" | "source" };
 }
 
 interface PdfDocument {
@@ -55,6 +60,37 @@ const fmt = (n: number) => n.toLocaleString("ja-JP");
 /** ファイルを開いた結果。null は、開いている途中で別のファイルを開いた（受け渡しの返事に使う。viewer-spec 4.5） */
 type OpenResult = { ok: true } | { ok: false; message: string } | null;
 
+/** 貼り付けた内容の表示（viewer-spec 4.6）。文字は UTF-8 のバイト列にして持つ（文字コードは選ばせない） */
+function pastedDocument(content: PastedContent): TextDocument {
+  const format = pastedFormat(content);
+  return {
+    kind: "text",
+    name: pastedName(),
+    bytes: new TextEncoder().encode(content.text),
+    decoded: { text: content.text, encoding: "utf-8", bom: false, replaced: false },
+    pasted: true,
+    ...(format.kind === "markdown" && { markdown: { view: "rendered" as const } }),
+    ...(format.kind === "html" && { html: { body: format.body, view: "rendered" as const } }),
+  };
+}
+
+/** 入力欄・編集できる要素（そこでの Ctrl+V は、開かずにその要素に貼り付ける） */
+const isEditable = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || !!target.closest("input, textarea, select"));
+
+/** 表示の切り替え（Markdown の「整形・元の文字」、貼り付けた内容の「書式あり・文字だけ」） */
+function ViewSwitch(props: { label: string; names: [string, string]; view: "rendered" | "source"; onChange: (view: "rendered" | "source") => void }) {
+  return (
+    <div class="view-switch" role="group" aria-label={props.label}>
+      {(["rendered", "source"] as const).map((view, i) => (
+        <button key={view} aria-pressed={props.view === view} onClick={() => props.onChange(view)} data-testid={`view-${view}`}>
+          {props.names[i]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function App() {
   const [doc, setDoc] = useState<ViewerDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,10 +107,10 @@ export function App() {
   const stopWaiting = useRef<(() => void) | null>(null);
 
   /**
-   * ファイル（ドロップ・選択）か URL、mojilytics から受け取った中身（FetchedFile）を開く。形式は名前・MIME タイプ・中身の先頭で決める。
-   * 受け取りを待っている間に別のファイルを開いたら、待つのをやめる
+   * ファイル（ドロップ・選択・貼り付け）か URL、mojilytics から受け取った中身（FetchedFile）、貼り付けた文字（PastedContent）を開く。
+   * 形式は名前・MIME タイプ・中身の先頭で決める（貼り付けた文字は paste.ts）。受け取りを待っている間に別のファイルを開いたら、待つのをやめる
    */
-  const open = async (source: File | string | FetchedFile, fromHandoff = false): Promise<OpenResult> => {
+  const open = async (source: File | string | FetchedFile | PastedContent, fromHandoff = false): Promise<OpenResult> => {
     const gen = ++generation.current;
     const current = () => gen === generation.current;
     if (!fromHandoff && stopWaiting.current) {
@@ -89,6 +125,10 @@ export function App() {
     };
     setError(null);
     setLoadingUrl(typeof source === "string");
+    if (typeof source === "object" && "kind" in source) {
+      setDoc(pastedDocument(source));
+      return { ok: true };
+    }
     try {
       const file =
         typeof source === "string"
@@ -172,6 +212,32 @@ export function App() {
     return () => stopWaiting.current?.();
   }, []);
 
+  // 入力欄の外で Ctrl+V を押すと、クリップボードの内容を開く（viewer-spec 4.6）
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (isEditable(e.target) || !e.clipboardData) return;
+      e.preventDefault();
+      const content = fromDataTransfer(e.clipboardData);
+      if (content) void open(content);
+      else setError(PASTE_MESSAGES.empty);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, []);
+
+  /** 「貼り付けて開く」。クリップボードを読む（初めてのときはブラウザーが許可を求める） */
+  const openClipboard = async () => {
+    let content: PastedContent | null;
+    try {
+      content = await readClipboard();
+    } catch {
+      setError(PASTE_MESSAGES.denied);
+      return;
+    }
+    if (content) void open(content);
+    else setError(PASTE_MESSAGES.empty);
+  };
+
   // ウィンドウのどこにドロップしても開く
   useEffect(() => {
     let depth = 0;
@@ -248,6 +314,9 @@ export function App() {
         <button onClick={() => input.current?.click()} data-testid="open-file">
           ファイルを開く
         </button>
+        <button onClick={() => void openClipboard()} title="コピーした文字・Web ページや Word の内容を開きます（Ctrl+V でも開けます）" data-testid="open-paste">
+          貼り付けて開く
+        </button>
         <input
           ref={input}
           type="file"
@@ -285,7 +354,7 @@ export function App() {
             {doc.name}
           </span>
         )}
-        {text && (
+        {text && !text.pasted && (
           <label class="encoding">
             文字コード
             <select value={text.chosen ?? "auto"} onChange={(e) => chooseEncoding(e.currentTarget.value)} data-testid="encoding">
@@ -299,18 +368,15 @@ export function App() {
           </label>
         )}
         {text?.markdown && (
-          <div class="view-switch" role="group" aria-label="Markdown の表示">
-            {(
-              [
-                ["rendered", "整形"],
-                ["source", "元の文字"],
-              ] as const
-            ).map(([view, label]) => (
-              <button key={view} aria-pressed={text.markdown!.view === view} onClick={() => setDoc({ ...text, markdown: { view } })} data-testid={`view-${view}`}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <ViewSwitch label="Markdown の表示" names={["整形", "元の文字"]} view={text.markdown.view} onChange={(view) => setDoc({ ...text, markdown: { view } })} />
+        )}
+        {text?.html && (
+          <ViewSwitch
+            label="貼り付けた内容の表示"
+            names={["書式あり", "文字だけ"]}
+            view={text.html.view}
+            onChange={(view) => setDoc({ ...text, html: { ...text.html!, view } })}
+          />
         )}
         {pdf?.view && (
           <span class="pdf-info" data-testid="pdf-info">
@@ -341,6 +407,8 @@ export function App() {
       <main id="content" data-testid="content" onClick={followInPageLink}>
         {text?.markdown?.view === "rendered" ? (
           <article class="markdown-body" dangerouslySetInnerHTML={{ __html: markdownHtml }} />
+        ) : text?.html?.view === "rendered" ? (
+          <article class="markdown-body pasted-html" dangerouslySetInnerHTML={{ __html: text.html.body }} />
         ) : text ? (
           <pre class="text-body">{text.decoded.text}</pre>
         ) : pdf?.view ? (
@@ -390,6 +458,9 @@ export function App() {
         ) : (
           <section class="welcome" data-mojilytics-ui="">
             <p>テキスト・Markdown・PDF のファイルをこの画面にドロップするか、「ファイルを開く」で選んでください。</p>
+            <p>
+              コピーした文字や、Web ページ・Word・Excel からコピーした内容は、この画面で Ctrl+V（Mac は ⌘V）を押すか「貼り付けて開く」で開けます。見出し・表などの書式も表示します。
+            </p>
             <p>
               URL を入力しても開けます。ただし、読めるのはほかのサイトからの読み込みを許しているサーバーのファイルだけです。読めないときは、ダウンロードしてドロップしてください。
             </p>
