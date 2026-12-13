@@ -129,10 +129,15 @@ test("ページ内ポップアップ: 特別ハイライトの文字をクリッ
   await expect(popup).toHaveCount(0);
   await target.keyboard.up("Escape");
 
-  // もう一度開いて、候補をクリックしてコピーする
+  // もう一度開いて、候補をクリックしてコピーする。
+  // ポップアップ（別プロセスの iframe）は開いた直後に高さが変わり、その直後のクリックは、Chrome が当たり判定を
+  // 更新する前だと iframe に届かず外側のページに届く（40〜60 回に 1 回ほど。外側では自分の UI へのクリックとして無視する）。
+  // 人の操作では起きない間合いなので、トーストが出るまでクリックし直す
   await clickChar(target, "#link", 0);
-  await cards.nth(1).click();
-  await expect(frame.getByTestId("toast")).toContainText("U+845B U+E0100");
+  await expect(async () => {
+    await cards.nth(1).click();
+    await expect(frame.getByTestId("toast")).toContainText("U+845B U+E0100", { timeout: 1000 });
+  }).toPass();
   expect(await readClipboard(panel.page)).toBe("葛" + VS17);
 
   // 外側のクリックで閉じる
