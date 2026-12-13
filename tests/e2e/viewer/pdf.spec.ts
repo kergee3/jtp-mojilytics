@@ -62,6 +62,30 @@ test("PDF をページごとのテキストにし、ヘッダー・フッター�
   await expect.poll(() => total(panel)).toBe(pdfTotal + (10 + 3) * 3);
 });
 
+test("大きな PDF は、読み終える前に読めたページまでを表示する。途中の表示は mojilytics に数えさせず、読み終えたら外す", async ({
+  context,
+  extensionId,
+  origin,
+}) => {
+  const viewer = await openViewer(context, origin, await pdfFile(origin, "large-300"));
+  // 読み込みの途中: 読めたページまでを表示し、ページの数の欄に進み具合を出す（本文の上の「PDF を読み込んでいます…」は消す）
+  const loading = viewer.getByTestId("pdf-loading");
+  await expect(loading).toBeVisible();
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 300 ページ");
+  await expect(viewer.getByTestId("pdf-progress")).toHaveCount(0);
+  const article = viewer.locator("article.pdf-body");
+  await expect(article).toHaveAttribute("data-mojilytics-ui", "");
+  await expect(article).toHaveAttribute("aria-busy", "true");
+  expect(await viewer.locator(".pdf-page").count()).toBeLessThan(300);
+  // 読み終えたら、全ページを組み立て直し、印を外す
+  await expect(loading).toHaveCount(0, { timeout: 60_000 });
+  await expect(viewer.locator(".pdf-page")).toHaveCount(300);
+  await expect(article).not.toHaveAttribute("data-mojilytics-ui");
+  await expect(article).not.toHaveAttribute("aria-busy");
+  const panel = await openPanelFor(context, extensionId, viewer);
+  expect(await total(panel)).toBeGreaterThan(300 * 1000);
+});
+
 test("行をまたぐ語をつないで表示し、ページの中でハイライト・出現の移動ができる", async ({ context, extensionId, origin }) => {
   const viewer = await openViewer(context, origin, await pdfFile(origin, "large-3"));
   await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 3 ページ");

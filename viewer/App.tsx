@@ -2,6 +2,7 @@
 // 本文は <main> に置き、ファイル名を <title> にする。ツールバーには data-mojilytics-ui を付け、mojilytics に数えさせない
 // （mojilytics は自分の UI としてその要素を抽出と変更の検知から除く）。
 
+import { memo } from "preact/compat";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from "./loaders/text";
 import { BINARY_MESSAGES, binaryKind } from "./loaders/binary";
@@ -49,10 +50,12 @@ interface TextDocument {
 
 interface PdfDocument {
   kind: "pdf";
+  /** 開いた回数（generation）。読み込みの途中の表示と読み終えた表示は同じ番号 */
+  id: number;
   name: string;
   /** 読み込み中の進み具合（読み終えたらなくなる） */
   progress?: { done: number; total: number };
-  /** 読み終えた内容 */
+  /** 読み終えた内容。読み込み中（progress があるとき）は、読めたページまでの仮の内容（viewer-spec 4.4 の「読み込み」） */
   view?: PdfView;
 }
 
@@ -111,6 +114,59 @@ function ViewSwitch(props: { label: string; names: [string, string]; view: "rend
   );
 }
 
+/**
+ * PDF の本文（viewer-spec 4.4）。読み込みの途中は、進み具合が変わるたびに App を描き直すので、内容（view）と読み込み中かが
+ * 変わったときだけ描き直す（大きな PDF で、ページを読むごとに全ページを描き直さない）
+ */
+const PdfBody = memo(function PdfBody({ view, loading }: { view: PdfView; loading: boolean }) {
+  return (
+    <article
+      class={["pdf-body", familyClass(view.bodyStyle.family)].filter(Boolean).join(" ")}
+      // 読み込みの途中は mojilytics に数えさせない（仮の内容。読み終えたら組み立て直す。viewer-spec 4.4 の「読み込み」）
+      data-mojilytics-ui={loading ? "" : undefined}
+      aria-busy={loading ? "true" : undefined}
+    >
+      {view.pages.map((page, i) => (
+        <section key={i} class="pdf-page" data-page={i + 1}>
+          {i > 0 && (
+            // ページの区切り。番号は CSS の生成内容で描き、テキストを持たない。ページをまたいで選んでコピーしても、
+            // 区切りと番号は入らず、前後の文だけが入る（viewer-spec 4.4）
+            <h2 class="page-break" data-mojilytics-ui="" data-label={fmt(i + 1)} aria-label={`${fmt(i + 1)} ページ`} />
+          )}
+          {page.blocks.map((block, j) =>
+            typeof block === "string" ? (
+              <p key={j}>{block}</p>
+            ) : "runs" in block ? (
+              // 書体を付けた行（spec.md 3.6 の「書体」）
+              <PdfLine key={j} text={block.text} runs={block.runs} body={view.bodyStyle} />
+            ) : "box" in block ? (
+              // 図（spec.md 3.6）。見えたときに描く
+              <PdfFigure key={j} renderer={view.renderer} page={i} box={block.box} />
+            ) : (
+              // 表（spec.md 3.6）。セルはブロックの境界になり、セルの間で語がつながらない
+              <table key={j} class="pdf-table">
+                <tbody>
+                  {block.rows.map((row, r) => (
+                    <tr key={r}>
+                      {row.map((cell, c) => (
+                        <td key={c} rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined} colSpan={cell.colSpan > 1 ? cell.colSpan : undefined}>
+                          {cell.lines.map((line, k) => (
+                            <PdfLine key={k} text={line} runs={cell.runs?.[k]} body={view.bodyStyle} />
+                          ))}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ),
+          )}
+        </section>
+      ))}
+    </article>
+  );
+});
+
 export function App() {
   const [doc, setDoc] = useState<ViewerDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -160,11 +216,17 @@ export function App() {
       setLoadingUrl(false);
       const { bytes } = file;
       if (isPdfName(file.name) || file.mimeType === "application/pdf" || isPdfBytes(bytes)) {
-        setDoc({ kind: "pdf", name: file.name, progress: { done: 0, total: 0 } });
+        const loading: PdfDocument = { kind: "pdf", id: gen, name: file.name, progress: { done: 0, total: 0 } };
+        setDoc(loading);
+        // 読めたページまでの仮の内容は、進み具合と一緒に出す
+        let partial: PdfView | undefined;
         const view = await loadPdf(
           bytes,
-          (done, total) => current() && setDoc({ kind: "pdf", name: file.name, progress: { done, total } }),
+          (done, total) => current() && setDoc({ ...loading, progress: { done, total }, ...(partial && { view: partial }) }),
           () => !current(),
+          (view) => {
+            partial = view;
+          },
         );
         if (!view || !current()) {
           view?.renderer?.close();
@@ -174,7 +236,7 @@ export function App() {
           setDoc(null);
           return fail(PDF_MESSAGES.noText);
         }
-        setDoc({ kind: "pdf", name: file.name, view });
+        setDoc({ kind: "pdf", id: gen, name: file.name, view });
         return { ok: true };
       }
       // 画像などの文字でないファイルは開かない（表示中のファイルを残す）
@@ -327,14 +389,15 @@ export function App() {
     if (target) jumpTo(target);
   };
 
-  // 戻る・進む（viewer-spec 3.2）。リンクとページ番号で移動する前の位置を覚える。表示を変えたら（別のファイル・表示の切り替え）消す
+  // 戻る・進む（viewer-spec 3.2）。リンクとページ番号で移動する前の位置を覚える。表示を変えたら（別のファイル・表示の切り替え）消す。
+  // PDF の読み込みの途中でページが増えても消さない
   const jumps = useRef(new JumpHistory<ViewPosition>());
   const [, setNavVersion] = useState(0);
   const navChanged = () => setNavVersion((v) => v + 1);
   useEffect(() => {
     jumps.current.clear();
     navChanged();
-  }, [doc]);
+  }, [pdf ? pdf.id : doc]);
   /** 戻る・進むを使う表示（ページの中へのリンクかページ番号で移動できるもの） */
   const navigable = !!pdf?.view || text?.markdown?.view === "rendered" || text?.html?.view === "rendered";
   const jumpTo = (target: HTMLElement) => {
@@ -363,7 +426,9 @@ export function App() {
   // PDF の今のページの番号（スクロールに合わせて変える）と、番号を入れて移動する欄。入力している間は番号を変えない
   const [page, setPage] = useState(0);
   const [pageInput, setPageInput] = useState<string | null>(null);
+  /** 表示しているページの数（読み込み中は読めたページまで）と、PDF のページの数 */
   const pageCount = pdf?.view?.pages.length ?? 0;
+  const pdfLoading = pdf?.view && pdf.progress;
   useEffect(() => {
     if (!pageCount) return;
     let frame = 0;
@@ -564,7 +629,13 @@ export function App() {
               title="ページ番号を入れて Enter で移動"
               data-testid="page-input"
             />
-            <span data-testid="pdf-info">/ {fmt(pageCount)} ページ</span>
+            <span data-testid="pdf-info">/ {fmt(pdfLoading ? pdfLoading.total : pageCount)} ページ</span>
+            {pdfLoading && (
+              // 読めたページまで表示している間の進み具合（本文の上に出すと、読み終えて消したときに本文が動く）
+              <span class="pdf-loading" role="status" data-testid="pdf-loading">
+                （読み込み中 {fmt(pdfLoading.done)}）
+              </span>
+            )}
           </form>
         )}
       </header>
@@ -597,7 +668,7 @@ export function App() {
           URL のファイルを読み込んでいます…
         </p>
       )}
-      {pdf?.progress && (
+      {pdf?.progress && !pdf.view && (
         <p class="progress" role="status" data-mojilytics-ui="" data-testid="pdf-progress">
           PDF を読み込んでいます…{pdf.progress.total > 0 && `（${fmt(pdf.progress.done)} / ${fmt(pdf.progress.total)} ページ）`}
         </p>
@@ -610,45 +681,7 @@ export function App() {
         ) : text ? (
           <pre class="text-body">{text.decoded.text}</pre>
         ) : pdf?.view ? (
-          <article class={["pdf-body", familyClass(pdf.view.bodyStyle.family)].filter(Boolean).join(" ")}>
-            {pdf.view.pages.map((page, i) => (
-              <section key={i} class="pdf-page" data-page={i + 1}>
-                {i > 0 && (
-                  // ページの区切り。番号は CSS の生成内容で描き、テキストを持たない。ページをまたいで選んでコピーしても、
-                  // 区切りと番号は入らず、前後の文だけが入る（viewer-spec 4.4）
-                  <h2 class="page-break" data-mojilytics-ui="" data-label={fmt(i + 1)} aria-label={`${fmt(i + 1)} ページ`} />
-                )}
-                {page.blocks.map((block, j) =>
-                  typeof block === "string" ? (
-                    <p key={j}>{block}</p>
-                  ) : "runs" in block ? (
-                    // 書体を付けた行（spec.md 3.6 の「書体」）
-                    <PdfLine key={j} text={block.text} runs={block.runs} body={pdf.view!.bodyStyle} />
-                  ) : "box" in block ? (
-                    // 図（spec.md 3.6）。見えたときに描く
-                    <PdfFigure key={j} renderer={renderer} page={i} box={block.box} />
-                  ) : (
-                    // 表（spec.md 3.6）。セルはブロックの境界になり、セルの間で語がつながらない
-                    <table key={j} class="pdf-table">
-                      <tbody>
-                        {block.rows.map((row, r) => (
-                          <tr key={r}>
-                            {row.map((cell, c) => (
-                              <td key={c} rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined} colSpan={cell.colSpan > 1 ? cell.colSpan : undefined}>
-                                {cell.lines.map((line, k) => (
-                                  <PdfLine key={k} text={line} runs={cell.runs?.[k]} body={pdf.view!.bodyStyle} />
-                                ))}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  ),
-                )}
-              </section>
-            ))}
-          </article>
+          <PdfBody view={pdf.view} loading={!!pdf.progress} />
         ) : pdf ? null : receiving ? (
           <p class="progress" role="status" data-mojilytics-ui="" data-testid="handoff-waiting">
             mojilytics から PDF を受け取っています…
@@ -669,7 +702,7 @@ export function App() {
           </section>
         )}
       </main>
-      {pdf?.view?.pages.some((p) => p.headerFooter.length) && (
+      {pdf?.view && !pdf.progress && pdf.view.pages.some((p) => p.headerFooter.length) && (
         // ヘッダー・フッター・ページ番号は本文（<main>）の外に置く。mojilytics の「本文」では数えず、「すべて」では数える（viewer-spec 4.4）
         <aside class="pdf-margins" aria-labelledby="pdf-margins-title" data-testid="pdf-margins">
           <h2 id="pdf-margins-title" data-mojilytics-ui="">

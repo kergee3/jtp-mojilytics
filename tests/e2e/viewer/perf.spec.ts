@@ -16,13 +16,17 @@ test.setTimeout(600_000);
 const heapMb = (page: Page) =>
   page.evaluate(() => Math.round((performance as unknown as { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize / 1024 / 1024));
 
-/** ビューアーでファイルを開き、表示されるまでの時間と、DOM の大きさ・メモリーを記録する */
+/**
+ * ビューアーでファイルを開き、表示されるまでの時間と、DOM の大きさ・メモリーを記録する。
+ * PDF は読み終える前に読めたページまでを表示するので、最初の表示（shown）と読み終えるまで（loaded）を分けて測る
+ */
 async function openInViewer(
   context: BrowserContext,
   origin: string,
   file: { name: string; mimeType: string; buffer: Buffer },
   shown: (viewer: Page) => Promise<void>,
   report: Report,
+  loaded?: (viewer: Page) => Promise<void>,
 ): Promise<Page> {
   const viewer = await context.newPage();
   await viewer.goto(`${origin}/viewer/index.html`);
@@ -35,8 +39,14 @@ async function openInViewer(
   await viewer.getByTestId("file-input").setInputFiles(path);
   await shown(viewer);
   // 表示を描き終えるまで（次のフレーム）
-  await viewer.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const painted = () => viewer.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await painted();
   report["開いてから表示されるまで"] = `${Date.now() - t0} ms`;
+  if (loaded) {
+    await loaded(viewer);
+    await painted();
+    report["開いてから読み終えるまで"] = `${Date.now() - t0} ms`;
+  }
   const dom = await viewer.evaluate(() => ({ elements: document.getElementsByTagName("*").length, chars: document.querySelector("main")!.textContent!.length }));
   report["DOM"] = `要素 ${dom.elements.toLocaleString()}・本文の文字（空白を含む） ${dom.chars.toLocaleString()}`;
   report["ビューアーの JS ヒープ"] = `${await heapMb(viewer)} MB`;
@@ -63,12 +73,13 @@ const pdfFile = async (origin: string, name: string) => ({
 });
 
 const pdfShown = (viewer: Page) => expect(viewer.getByTestId("pdf-info")).toBeVisible({ timeout: 300_000 });
+const pdfLoaded = (viewer: Page) => expect(viewer.getByTestId("pdf-loading")).toHaveCount(0, { timeout: 300_000 });
 
 // 生成した PDF（1 ページに約 1,500 字。拡張機能の PDF の計測と同じもの）。初回は PDF を印刷して作るので、時間がかかる
 for (const pages of [14, 100, 500, 1000]) {
   test(`ビューアー: 生成した PDF（${pages} ページ）`, async ({ context, extensionId, origin }) => {
     const report: Report = { file: `pdf/large-${pages}.pdf` };
-    const viewer = await openInViewer(context, origin, await pdfFile(origin, `large-${pages}`), pdfShown, report);
+    const viewer = await openInViewer(context, origin, await pdfFile(origin, `large-${pages}`), pdfShown, report, pdfLoaded);
     const panel = await openPanel(context, extensionId, viewer, report);
     await measureChars(panel, report);
     console.log(JSON.stringify(report, null, 2));
@@ -84,7 +95,7 @@ for (const pages of [14, 100, 500, 1000]) {
 for (const mb of [29, 60, 100]) {
   test(`ビューアー: ${mb} MB の PDF`, async ({ context, origin }) => {
     const report: Report = { file: `pdf/padded-${mb}.pdf` };
-    await openInViewer(context, origin, await pdfFile(origin, `padded-${mb}`), pdfShown, report);
+    await openInViewer(context, origin, await pdfFile(origin, `padded-${mb}`), pdfShown, report, pdfLoaded);
     console.log(JSON.stringify(report, null, 2));
   });
 }

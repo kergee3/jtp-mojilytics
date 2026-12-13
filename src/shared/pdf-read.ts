@@ -56,14 +56,16 @@ export interface PdfPageRenderer {
  * PDF のページごとのテキストの断片を取り出す。onProgress には取り出し終えたページの数を渡す。
  * isCancelled が真になったら途中でやめる（null を返す）。keepOpen なら PDF を閉じずに、ページの一部を描く renderer を付けて返す。
  * styles なら、書体を見分けるためのもの（フォントの名前・傾けた字・縁取りした字の並び）も集める（ビューアー。spec 3.6 の「書体」）。
- * links なら、リンクの範囲と行き先（Link の注釈）も集める（ビューアー。spec 3.6 の「リンク」）
+ * links なら、リンクの範囲と行き先（Link の注釈）も集める（ビューアー。spec 3.6 の「リンク」）。
+ * onPage なら、1 ページ取り出すごとに、それまでのページを渡す（ビューアーが読めた分から表示する。viewer-spec 4.4 の「読み込み」）。
+ * pages は取り出しの途中で増えていく配列なので、とっておくなら写す。renderer は keepOpen のときだけ、最後に返すものと同じ
  */
 export async function readPdfText(
   data: ArrayBuffer,
   assets: PdfjsAssetUrls,
   onProgress: (done: number, total: number) => void,
   isCancelled: () => boolean,
-  options: { keepOpen?: boolean; styles?: boolean; links?: boolean } = {},
+  options: { keepOpen?: boolean; styles?: boolean; links?: boolean; onPage?: (partial: PdfDocumentText, total: number) => void } = {},
 ): Promise<PdfDocumentText | null> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = assets.workerSrc;
@@ -85,7 +87,9 @@ export async function readPdfText(
     const doc = await task.promise;
     const meta = await doc.getMetadata().catch(() => null);
     const info = (meta?.info ?? {}) as { Title?: unknown };
+    const title = typeof info.Title === "string" ? info.Title.trim() : "";
     const pages: PdfPageText[] = [];
+    const renderer = options.keepOpen ? pageRenderer(doc, () => void task.destroy(), pdfjs.AnnotationMode.DISABLE) : undefined;
     /** 名前の付いた行き先（目次などが同じ行き先を何度も指す） */
     const dests = new Map<string, Promise<PdfLink | null>>();
     onProgress(0, doc.numPages);
@@ -126,12 +130,12 @@ export async function readPdfText(
         ...(links.length && { links }),
       });
       page.cleanup();
+      options.onPage?.({ title, pages, ...(renderer && { renderer }) }, doc.numPages);
       onProgress(n, doc.numPages);
     }
-    const title = typeof info.Title === "string" ? info.Title.trim() : "";
-    if (!options.keepOpen) return { title, pages };
+    if (!renderer) return { title, pages };
     keep = true;
-    return { title, pages, renderer: pageRenderer(doc, () => void task.destroy(), pdfjs.AnnotationMode.DISABLE) };
+    return { title, pages, renderer };
   } catch (e) {
     if (e instanceof pdfjs.PasswordException) throw new PdfReadError("password", e.message);
     if (e instanceof pdfjs.InvalidPDFException) throw new PdfReadError("invalid", e.message);
