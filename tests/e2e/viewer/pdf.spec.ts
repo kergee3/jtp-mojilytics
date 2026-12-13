@@ -2,13 +2,7 @@
 // 読んで、ファイルとして選ぶ。拡張機能のパネルの PDF の分析（tests/e2e/pdf.spec.ts）と同じ数になることも確かめる
 
 import { test, expect, openTarget, showWords, countOf } from "../fixtures";
-import { openViewer, openPanelFor, num } from "./helpers";
-
-const pdfFile = async (origin: string, name: string) => ({
-  name: `${name}.pdf`,
-  mimeType: "application/pdf",
-  buffer: Buffer.from(await (await fetch(`${origin}/pdf/${name}.pdf`)).arrayBuffer()),
-});
+import { openViewer, openPanelFor, num, pdfFile } from "./helpers";
 
 const total = (panel: Parameters<typeof num>[0]) => num(panel, '[data-testid="total"]');
 
@@ -23,7 +17,7 @@ test("PDF をページごとのテキストにし、ヘッダー・フッター�
   const pdfTotal = await total(ext.panel);
 
   const viewer = await openViewer(context, origin, await pdfFile(origin, "long-header-footer"));
-  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・3 ページ");
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 3 ページ");
   await expect(viewer.getByTestId("pdf-progress")).toHaveCount(0);
   const pages = viewer.locator(".pdf-page");
   await expect(pages).toHaveCount(3);
@@ -70,7 +64,7 @@ test("PDF をページごとのテキストにし、ヘッダー・フッター�
 
 test("行をまたぐ語をつないで表示し、ページの中でハイライト・出現の移動ができる", async ({ context, extensionId, origin }) => {
   const viewer = await openViewer(context, origin, await pdfFile(origin, "large-3"));
-  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・3 ページ");
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 3 ページ");
   const panel = await openPanelFor(context, extensionId, viewer);
 
   await showWords(panel);
@@ -88,7 +82,7 @@ test("行をまたぐ語をつないで表示し、ページの中でハイラ�
 
 test("basic.pdf: 行・セルで折り返した語をつなぎ、検索のハイライトがページに付く", async ({ context, extensionId, origin }) => {
   const viewer = await openViewer(context, origin, await pdfFile(origin, "basic"));
-  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・1 ページ");
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 1 ページ");
   const panel = await openPanelFor(context, extensionId, viewer);
   await panel.getByTestId("tab-search").click();
   await panel.getByTestId("search-input").fill("コミュニケーション");
@@ -110,7 +104,7 @@ test("table.pdf: 罫線で囲まれた表を、結合セルも含めて表の形
   await expect(ext.panel.getByTestId("search-count")).toHaveText("1 / 1 件");
 
   const viewer = await openViewer(context, origin, await pdfFile(origin, "table"));
-  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・1 ページ");
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 1 ページ");
   const page = viewer.locator(".pdf-page");
   // 題名・前の段落・表・備考の順
   await expect(page.locator(":scope > p, :scope > table")).toHaveCount(4);
@@ -144,7 +138,7 @@ test("figure.pdf: ページに貼られた画像を、本文の間に図とし�
   const pdfTotal = await total(ext.panel);
 
   const viewer = await openViewer(context, origin, await pdfFile(origin, "figure"));
-  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・1 ページ");
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 1 ページ");
   const page = viewer.locator(".pdf-page");
   // 題名・前の段落・図・図の題・後の段落の順。アイコンは図にしない
   await expect(page.locator(":scope > p, :scope > figure")).toHaveCount(5);
@@ -179,7 +173,7 @@ test("styles.pdf: 太字・斜体・下線・字の大きさ・明朝の段落�
   const pdfTotal = await total(ext.panel);
 
   const viewer = await openViewer(context, origin, await pdfFile(origin, "styles"));
-  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・1 ページ");
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 1 ページ");
   const page = viewer.locator(".pdf-page");
   // 本文はゴシック（いちばん多い書体）
   await expect(viewer.locator(".pdf-body")).toHaveClass(/pdf-sans/);
@@ -218,7 +212,7 @@ test("links.pdf: Web のページへのリンクと文の中の URL は新しい
   const pdfTotal = await total(ext.panel);
 
   const viewer = await openViewer(context, origin, await pdfFile(origin, "links"));
-  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・3 ページ");
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 3 ページ");
   const body = viewer.locator(".pdf-body");
   // リンクの注釈の字だけをリンクにする
   const guide = body.getByRole("link", { name: "利用の手引き" });
@@ -263,6 +257,6 @@ test("文字のない PDF・パスワード付きの PDF は、理由を示す",
   // 拡張子が違っても、中身が PDF なら PDF として開く
   const basic = await pdfFile(origin, "basic");
   await viewer.getByTestId("file-input").setInputFiles({ ...basic, name: "basic.bin", mimeType: "application/octet-stream" });
-  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・1 ページ");
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 1 ページ");
   await expect(viewer.getByTestId("error")).toHaveCount(0);
 });

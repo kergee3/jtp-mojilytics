@@ -11,6 +11,7 @@ import { fromDataTransfer, PASTE_MESSAGES, pastedFormat, pastedName, readClipboa
 import { PdfFigure } from "./PdfFigure";
 import { familyClass, PdfLine } from "./PdfLine";
 import { inPageTarget, scrollToTarget } from "./links";
+import { currentPdfPage, currentPosition, JumpHistory, parsePageNumber, restorePosition, type ViewPosition } from "./history";
 import {
   clearHandoffHash,
   currentHandoffToken,
@@ -290,7 +291,71 @@ export function App() {
     const target = inPageTarget(a, pdf?.view);
     if (target === undefined) return;
     e.preventDefault();
-    if (target) scrollToTarget(target);
+    if (target) jumpTo(target);
+  };
+
+  // 戻る・進む（viewer-spec 3.2）。リンクとページ番号で移動する前の位置を覚える。表示を変えたら（別のファイル・表示の切り替え）消す
+  const jumps = useRef(new JumpHistory<ViewPosition>());
+  const [, setNavVersion] = useState(0);
+  const navChanged = () => setNavVersion((v) => v + 1);
+  useEffect(() => {
+    jumps.current.clear();
+    navChanged();
+  }, [doc]);
+  /** 戻る・進むを使う表示（ページの中へのリンクかページ番号で移動できるもの） */
+  const navigable = !!pdf?.view || text?.markdown?.view === "rendered" || text?.html?.view === "rendered";
+  const jumpTo = (target: HTMLElement) => {
+    jumps.current.push(currentPosition());
+    scrollToTarget(target);
+    navChanged();
+  };
+  const go = (direction: "back" | "forward"): boolean => {
+    const to = jumps.current[direction](currentPosition());
+    if (!to) return false;
+    restorePosition(to);
+    navChanged();
+    return true;
+  };
+  // キーボードの ← → でも戻る・進む。入力欄の中と、ほかのキーと一緒に押したとき（Alt+← はブラウザーの戻る）は使わない
+  useEffect(() => {
+    if (!navigable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isEditable(e.target)) return;
+      if ((e.key === "ArrowLeft" && go("back")) || (e.key === "ArrowRight" && go("forward"))) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigable]);
+
+  // PDF の今のページの番号（スクロールに合わせて変える）と、番号を入れて移動する欄。入力している間は番号を変えない
+  const [page, setPage] = useState(0);
+  const [pageInput, setPageInput] = useState<string | null>(null);
+  const pageCount = pdf?.view?.pages.length ?? 0;
+  useEffect(() => {
+    if (!pageCount) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      setPage(currentPdfPage());
+    };
+    const onScroll = () => {
+      frame ||= requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [pdf?.view]);
+  const jumpToPage = (input: HTMLInputElement) => {
+    const n = parsePageNumber(input.value, pageCount);
+    setPageInput(null);
+    const section = n && document.querySelectorAll<HTMLElement>("main#content .pdf-page")[n - 1];
+    if (section) jumpTo(section);
+    input.blur(); // ← → で戻れるように、入力欄から出る
   };
 
   // 整形した HTML は、文字コードを選び直したときだけ作り直す（表示の切り替えでは作り直さない）。
@@ -367,6 +432,28 @@ export function App() {
             </select>
           </label>
         )}
+        {navigable && (
+          <div class="nav" role="group" aria-label="戻る・進む">
+            <button
+              disabled={!jumps.current.canBack}
+              onClick={() => go("back")}
+              aria-label="戻る"
+              title="リンクやページ番号で移動する前の位置に戻る（←）"
+              data-testid="nav-back"
+            >
+              ←
+            </button>
+            <button
+              disabled={!jumps.current.canForward}
+              onClick={() => go("forward")}
+              aria-label="進む"
+              title="戻る前の位置に進む（→）"
+              data-testid="nav-forward"
+            >
+              →
+            </button>
+          </div>
+        )}
         {text?.markdown && (
           <ViewSwitch label="Markdown の表示" names={["整形", "元の文字"]} view={text.markdown.view} onChange={(view) => setDoc({ ...text, markdown: { view } })} />
         )}
@@ -379,9 +466,34 @@ export function App() {
           />
         )}
         {pdf?.view && (
-          <span class="pdf-info" data-testid="pdf-info">
-            PDF・{fmt(pdf.view.pages.length)} ページ
-          </span>
+          <form
+            class="pdf-info"
+            onSubmit={(e) => {
+              e.preventDefault();
+              jumpToPage(e.currentTarget.querySelector("input")!);
+            }}
+          >
+            PDF・
+            <input
+              class="page-input"
+              type="text"
+              inputMode="numeric"
+              value={pageInput ?? String(page + 1)}
+              style={{ width: `${Math.max(2, String(pageCount).length) + 2}ch` }}
+              onFocus={(e) => e.currentTarget.select()}
+              onInput={(e) => setPageInput(e.currentTarget.value)}
+              onBlur={() => setPageInput(null)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                setPageInput(null);
+                e.currentTarget.blur();
+              }}
+              aria-label={`ページ番号（1〜${pageCount}。入れて Enter で移動）`}
+              title="ページ番号を入れて Enter で移動"
+              data-testid="page-input"
+            />
+            <span data-testid="pdf-info">/ {fmt(pageCount)} ページ</span>
+          </form>
         )}
       </header>
       {error && (

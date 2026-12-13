@@ -33,7 +33,7 @@ test("「ビューアーで開く」で PDF をビューアーに渡し、その
   const viewer = await openInViewer(context, panel);
   // ビューアーが受け取って表示する。受け取ったら URL の番号を消す
   await expect(viewer.getByTestId("file-name")).toHaveText("long-header-footer.pdf");
-  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・3 ページ");
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 3 ページ");
   await expect(viewer).toHaveTitle("long-header-footer.pdf - mojilytics ビューアー");
   await expect(viewer.getByTestId("pdf-margins")).toBeVisible();
   expect(viewer.url()).toBe(`${origin}/viewer/index.html`);

@@ -28,7 +28,7 @@ test("同じ出どころ・CORS を許すサーバーのファイルを、URL �
 
   // 同じ出どころの PDF（application/pdf）とテキスト
   await openUrl(viewer, `${origin}/pdf/basic.pdf`);
-  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・1 ページ");
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 1 ページ");
   await expect(viewer.getByTestId("file-name")).toHaveText("basic.pdf");
   await openUrl(viewer, `${origin}/files/memo.txt`);
   await expect(viewer.locator("main pre")).toHaveText("これはテキストのファイルです。URL を入力して開きます。\n");

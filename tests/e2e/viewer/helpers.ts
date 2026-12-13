@@ -12,6 +12,13 @@ export async function openViewer(context: BrowserContext, origin: string, file: 
   return viewer;
 }
 
+/** テスト用サーバーの PDF（tests/fixtures/pdf/ の HTML を印刷したもの）を、ファイルとして選べる形にする */
+export const pdfFile = async (origin: string, name: string) => ({
+  name: `${name}.pdf`,
+  mimeType: "application/pdf",
+  buffer: Buffer.from(await (await fetch(`${origin}/pdf/${name}.pdf`)).arrayBuffer()),
+});
+
 /** ビューアーのタブを対象にしたサイドパネルを開き、文字種のタブの結果を待つ */
 export async function openPanelFor(context: BrowserContext, extensionId: string, viewer: Page) {
   const [sw] = context.serviceWorkers();

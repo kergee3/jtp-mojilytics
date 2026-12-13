@@ -35,7 +35,8 @@ body {
   padding: 8px 16px;
   border-bottom: 1px solid var(--border);
   background: Canvas;
-  z-index: 1;
+  /* 本文（ページの区切りの番号など）より手前に出す */
+  z-index: 10;
 }
 .toolbar h1 {
   margin: 0;
@@ -188,6 +189,41 @@ main {
 .progress {
   color: var(--muted);
 }
+/* 戻る・進むと、PDF のページ番号の欄（viewer-spec 3.2） */
+.nav {
+  display: flex;
+}
+.nav button {
+  min-width: 2.2em;
+  border: 1px solid var(--border);
+  background: Canvas;
+  color: inherit;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.nav button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.nav button:last-child {
+  border-left: none;
+  border-radius: 0 4px 4px 0;
+}
+.nav button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.pdf-info {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+}
+.page-input {
+  font: inherit;
+  text-align: right;
+  color: CanvasText;
+  padding: 1px 4px;
+}
 .progress {
   max-width: 48em;
   margin: 12px auto 0;
@@ -204,6 +240,8 @@ main {
   color: var(--muted);
   font-family: var(--ui-font);
   user-select: none;
+  /* 番号を破線より手前に出す z-index は、区切りの中だけで効かせる（ツールバーより手前に出さない） */
+  isolation: isolate;
 }
 .page-break::after {
   content: "";
