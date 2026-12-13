@@ -295,8 +295,35 @@ main {
   font-family: ui-monospace, "Cascadia Mono", Consolas, "BIZ UDGothic", monospace;
 }
 .pdf-figure {
+  position: relative;
   max-width: 100%;
   margin: 0 0 0.8em;
+}
+/* 図をコピーするボタン。図にポインターを載せたとき・ボタンにフォーカスがあるときに、右上に出す */
+.pdf-figure-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 10px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: var(--ui-font);
+  background: Canvas;
+  color: CanvasText;
+  cursor: pointer;
+  opacity: 0;
+  user-select: none;
+  transition: opacity 0.15s;
+}
+.pdf-figure:hover .pdf-figure-copy,
+.pdf-figure-copy:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .pdf-figure-copy {
+    opacity: 1;
+  }
 }
 .pdf-figure img {
   display: block;

@@ -167,6 +167,57 @@ test("figure.pdf: ページに貼られた画像を、本文の間に図とし�
   expect(await total(panel)).toBe(pdfTotal);
 });
 
+test("figure.pdf: 図の「コピー」で図を PNG の画像としてコピーする。図をこのページの中にドロップしても開かず、ほかから来た画像は開かずに理由を示す", async ({
+  context,
+  origin,
+}) => {
+  const viewer = await openViewer(context, origin, await pdfFile(origin, "figure"));
+  const figure = viewer.getByTestId("pdf-figure");
+  const img = figure.locator("img");
+  await expect(img).toHaveJSProperty("complete", true);
+
+  // ボタンは図にポインターを載せたときに出す
+  const button = figure.getByTestId("figure-copy");
+  await expect(button).toHaveCSS("opacity", "0");
+  await figure.hover();
+  await expect(button).toHaveCSS("opacity", "1");
+  await button.click();
+  await expect(button).toHaveText("コピーしました");
+  const copied = await viewer.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const blob = await item!.getType("image/png");
+    const bitmap = await createImageBitmap(blob);
+    return { types: item!.types, width: bitmap.width, height: bitmap.height };
+  });
+  const natural = await img.evaluate((el: HTMLImageElement) => ({ width: el.naturalWidth, height: el.naturalHeight }));
+  expect(copied).toEqual({ types: ["image/png"], ...natural });
+  await expect(button).toHaveText("コピー");
+  // ボタンの文字は、選んだ文字のコピーに入らない
+  const selected = await viewer.evaluate(() => {
+    getSelection()!.selectAllChildren(document.querySelector("main#content")!);
+    return getSelection()!.toString();
+  });
+  expect(selected).toContain("図 1 連携の概要");
+  expect(selected).not.toContain("コピー");
+
+  // 図の画像をファイルとしてドロップする（このページの中からのドラッグか、ほかのウィンドウからか）
+  const drop = (fromThisPage: boolean) =>
+    img.evaluate(async (el: HTMLImageElement, fromThisPage) => {
+      const data = new DataTransfer();
+      data.items.add(new File([await (await fetch(el.src)).blob()], "figure.png", { type: "image/png" }));
+      if (fromThisPage) el.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: data }));
+      document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+      if (fromThisPage) el.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: data }));
+    }, fromThisPage);
+  await drop(true);
+  await expect(viewer.getByTestId("error")).toHaveCount(0);
+  await drop(false);
+  await expect(viewer.getByTestId("error")).toHaveText("画像のファイルは開けません。開けるのはテキスト・Markdown・PDF のファイルです。");
+  // 表示中の PDF は残す
+  await expect(viewer.getByTestId("file-name")).toHaveText("figure.pdf");
+  await expect(figure).toHaveCount(1);
+});
+
 test("styles.pdf: 太字・斜体・下線・字の大きさ・明朝の段落を反映する。数はパネルの PDF の分析と同じ", async ({ context, extensionId, origin }) => {
   const ext = await openTarget(context, extensionId, `${origin}/pdf/styles.pdf`);
   await expect(ext.panel.getByTestId("pdf-label")).toHaveText("PDF・1 ページ");

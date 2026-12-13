@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from "./loaders/text";
+import { BINARY_MESSAGES, binaryKind } from "./loaders/binary";
 import { isMarkdownName, renderMarkdown } from "./loaders/markdown";
 import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
 import { fetchFile, UrlLoadError, urlFailureMessage, type FetchedFile } from "./loaders/url";
@@ -158,6 +159,9 @@ export function App() {
         setDoc({ kind: "pdf", name: file.name, view });
         return { ok: true };
       }
+      // 画像などの文字でないファイルは開かない（表示中のファイルを残す）
+      const binary = binaryKind(bytes, file.mimeType);
+      if (binary) return fail(BINARY_MESSAGES[binary]);
       setDoc({
         kind: "text",
         name: file.name,
@@ -239,10 +243,17 @@ export function App() {
     else setError(PASTE_MESSAGES.empty);
   };
 
-  // ウィンドウのどこにドロップしても開く
+  // ウィンドウのどこにドロップしても開く。このページの中からドラッグしたもの（図の画像など）は開かない
   useEffect(() => {
     let depth = 0;
-    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    let internal = false;
+    const hasFiles = (e: DragEvent) => !internal && !!e.dataTransfer?.types.includes("Files");
+    const onStart = () => {
+      internal = true;
+    };
+    const onEnd = () => {
+      internal = false;
+    };
     const onEnter = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       depth++;
@@ -263,11 +274,15 @@ export function App() {
       const file = e.dataTransfer?.files[0];
       if (file) void open(file);
     };
+    window.addEventListener("dragstart", onStart);
+    window.addEventListener("dragend", onEnd);
     window.addEventListener("dragenter", onEnter);
     window.addEventListener("dragleave", onLeave);
     window.addEventListener("dragover", onOver);
     window.addEventListener("drop", onDrop);
     return () => {
+      window.removeEventListener("dragstart", onStart);
+      window.removeEventListener("dragend", onEnd);
       window.removeEventListener("dragenter", onEnter);
       window.removeEventListener("dragleave", onLeave);
       window.removeEventListener("dragover", onOver);
