@@ -129,8 +129,7 @@ function pdfFixture(origin: string, name: string): Promise<Buffer> {
 /**
  * テスト用 HTML を返すサーバー。127.0.0.1 と localhost は別オリジンになるので、
  * HTML 内の {{CROSS_ORIGIN}} を http://localhost:<port> に置き換えてクロスオリジンの iframe を作る。
- * パスのクエリ文字列は無視する（?q=… を付けて URL の表示を確かめられる）。ただし ?cors=1 を付けると CORS を許すヘッダーを付ける。
- * .md・.txt は text/markdown・text/plain で返す（files/ にビューアーの URL の入力を確かめるファイルがある）。
+ * パスのクエリ文字列は無視する（?q=… を付けて URL の表示を確かめられる）。
  * pdf/<名前>.pdf は PDF のフィクスチャー（上の pdfFixture。password・too-large・padded-<MB> は、ここで作る）。
  * viewer/ はファイルビューアーのビルド（.output/viewer）。requests はパスごとの要求の数（PDF を読み直したかを確かめる）
  */
@@ -140,8 +139,6 @@ async function startServer(): Promise<{ server: Server; origin: string; requests
     try {
       const reqUrl = new URL(req.url ?? "/", "http://x");
       const name = decodeURIComponent(reqUrl.pathname).replace(/^\/+/, "");
-      // ?cors=1 を付けると、ほかの出どころからの読み込みを許す（ビューアーの URL の入力を確かめる）
-      const cors: Record<string, string> = reqUrl.searchParams.get("cors") === "1" ? { "access-control-allow-origin": "*" } : {};
       if (name.includes("..")) throw new Error("bad path");
       requests.set(name, (requests.get(name) ?? 0) + 1);
       const port = (server.address() as AddressInfo).port;
@@ -162,7 +159,7 @@ async function startServer(): Promise<{ server: Server; origin: string; requests
               : /^padded-\d+$/.test(base)
                 ? paddedPdf(Number(base.slice(7)) * 1024 * 1024)
                 : await pdfFixture(`http://127.0.0.1:${port}`, base);
-        res.writeHead(200, { "content-type": "application/pdf", "content-length": String(pdf.length), ...cors }).end(pdf);
+        res.writeHead(200, { "content-type": "application/pdf", "content-length": String(pdf.length) }).end(pdf);
         return;
       }
       const body = (await readFile(join(FIXTURES_DIR, name), "utf8")).replaceAll("{{CROSS_ORIGIN}}", `http://localhost:${port}`);
@@ -174,7 +171,6 @@ async function startServer(): Promise<{ server: Server; origin: string; requests
             : name.endsWith(".txt")
               ? "text/plain; charset=utf-8"
               : "text/html; charset=utf-8",
-        ...cors,
       };
       // csp- で始まるファイルは、スタイルを一切許可しない CSP で返す（ハイライトのスタイルが CSP に妨げられないかを確かめる）。
       // csp-strict- で始まるファイルは、iframe・フォントを含めてすべてを禁止する（異体字ポップアップの iframe を確かめる）

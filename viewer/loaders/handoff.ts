@@ -3,6 +3,17 @@
 // 表示し終えたら（開けなければ理由を付けて）返事をする。約束の型は src/bridge/handoff.ts（拡張機能と共有）
 
 import { handoffToken, isHandoffToViewer, type HandoffToViewer, type ViewerToHandoff } from "@/src/bridge/handoff";
+import type { HandedImage } from "./local-images";
+
+/** 開くファイル（選んだ・ドロップしたファイルの中身と、mojilytics から受け取ったもの） */
+export interface ReceivedFile {
+  name: string;
+  bytes: Uint8Array;
+  /** MIME タイプ（小文字。パラメーターは除く） */
+  mimeType: string;
+  /** mojilytics から Markdown と一緒に受け取った、相対パスの画像（viewer-spec 4.5） */
+  images?: HandedImage[];
+}
 
 /** 番号があるのに届かないとき、待つのをやめるまでの時間（ms） */
 export const HANDOFF_WAIT_MS = 30_000;

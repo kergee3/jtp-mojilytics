@@ -121,15 +121,17 @@ test("Markdown の文字は整形して表示する（エディターが付け�
   await expect(viewer.getByTestId("view-rendered")).toHaveCount(0);
 });
 
-test("「貼り付けて開く」でクリップボードを読んで開く。URL の入力欄の中の Ctrl+V は入力欄に貼り付ける。文字がなければ知らせる", async ({
+test("「貼り付けて開く」でクリップボードを読んで開く。入力欄の中の Ctrl+V は入力欄に貼り付ける。文字がなければ知らせる", async ({
   context,
   origin,
 }) => {
   const viewer = await openEmptyViewer(context, origin);
   await copy(viewer, { "text/plain": "https://example.com/memo.md" });
-  await viewer.getByTestId("url-input").focus();
+  // 入力欄（PDF のページ番号の欄など）の中では開かない。ここでは仮の入力欄で確かめる
+  await viewer.evaluate(() => document.querySelector("header")!.append(Object.assign(document.createElement("input"), { id: "scratch" })));
+  await viewer.locator("#scratch").focus();
   await viewer.keyboard.press("Control+V");
-  await expect(viewer.getByTestId("url-input")).toHaveValue("https://example.com/memo.md");
+  await expect(viewer.locator("#scratch")).toHaveValue("https://example.com/memo.md");
   await expect(viewer.getByTestId("file-name")).toHaveCount(0);
 
   await copy(viewer, { "text/html": WORD_HTML, "text/plain": WORD_TEXT });

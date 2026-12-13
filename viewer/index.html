@@ -3,11 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- ファイルは端末の中で読むだけで、どこにも送らない。外部のスクリプト・フォント・画像は読み込まない（docs/viewer-spec.md）。
-         connect-src の https: http: は URL を入力して開くため（Pages は https なので、http の URL はブラウザーが読ませない。http: は手元のサーバーで動かすときのため） -->
+    <!-- ファイルは端末の中で読むだけで、どこにも送らない。外部のスクリプト・フォント・画像は読み込まず、外部と通信しない（docs/viewer-spec.md） -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https: http: data: blob:; object-src 'none'; base-uri 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'"
     />
     <!-- mojilytics から受け取れるビューアーの印。content は扱える受け渡しの版（src/bridge/handoff.ts。viewer-spec 4.5） -->
     <meta name="mojilytics-viewer" content="1" />

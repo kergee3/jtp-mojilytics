@@ -127,19 +127,6 @@ test("ページの中へのリンクは見出しまでスクロールし、Web �
   await expect(relative).toHaveAttribute("title", /相対パスのリンクは開けません/);
 });
 
-test("URL で開いた Markdown の相対パスのリンクは、その URL を基準にして新しいタブで開く", async ({ context, origin }) => {
-  const viewer = await context.newPage();
-  await viewer.goto(`${origin}/viewer/index.html`);
-  await viewer.getByTestId("url-input").fill(`${origin}/files/links.md`);
-  await viewer.getByTestId("open-url").click();
-  const content = viewer.getByTestId("content");
-  await expect(content.locator("h1")).toHaveText("リンクの見本");
-  await expect(content.getByRole("link", { name: "お知らせ" })).toHaveAttribute("href", `${origin}/files/memo.md`);
-  await expect(content.getByRole("link", { name: "お知らせ" })).toHaveAttribute("target", "_blank");
-  await expect(content.getByRole("link", { name: "まとめ" })).toHaveAttribute("href", /^#/);
-  await expect(content.locator(".link-unavailable")).toHaveCount(0);
-});
-
 test("手元の Markdown の相対パスの画像は、選んだフォルダーから読んで表示する。選んだフォルダーは次の Markdown でも使う", async ({ context, origin }) => {
   // note/published/a.md・b.md から ../png/ の画像を参照する。フォルダーを選ぶ画面は、テストでは開けないので差し替える
   const a = "# 一つ目\n\n![図の説明](../png/図.png)\n\n![外の画像](https://example.com/a.png)\n\n![ない画像](../png/none.png)\n";

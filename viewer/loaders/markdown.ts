@@ -53,8 +53,6 @@ export function joinJapaneseBreaks(texts: readonly string[]): string[] {
 const KEEP_BREAKS = "pre, code, textarea";
 
 let hooked = false;
-/** 整形している Markdown の URL（相対パスのリンクの基準。手元のファイル・貼り付けた内容ではなし） */
-let baseUrl: string | undefined;
 /** 相対パスのリンクに付ける説明（無害化している間だけ使う） */
 let relativeNote: string | undefined;
 /** 手元のフォルダーから読んだ画像（src → blob: の URL。無害化している間だけ使う） */
@@ -69,12 +67,12 @@ const ABSOLUTE_URL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 export const OWN_CLASSES = ["image-skipped", "link-unavailable"];
 
 /** 相対パスのリンクを開けないときの説明（ツールチップ） */
-export const RELATIVE_LINK_NOTE = "手元のファイルの中の相対パスのリンクは開けません（URL で開いたファイルなら開けます）";
+export const RELATIVE_LINK_NOTE = "手元のファイルの中の相対パスのリンクは開けません";
 
 /**
  * 外部・相対パスの画像は読みに行かない（data: と、利用者が選んだフォルダーから読んだ画像（localImages）だけ表示する）。リンクは新しいタブで開く。ただし、ページの中へのリンク（# で始まる）は
- * 同じタブで、見出しまでスクロールする（viewer/links.ts）。相対パスのリンクは、URL で開いたファイルならその URL を基準にし、
- * 手元のファイルなら開けないのでリンクにしない
+ * 同じタブで、見出しまでスクロールする（viewer/links.ts）。相対パスのリンクは、開けない（ビューアーは開いたファイルの
+ * 隣のファイルを読めない）のでリンクにしない
  */
 function addHooks() {
   if (hooked) return;
@@ -85,7 +83,7 @@ function addHooks() {
     if (local) {
       node.setAttribute("src", local);
     } else if (node instanceof HTMLImageElement && !/^data:image\//i.test(src)) {
-      if (src && !ABSOLUTE_URL.test(src) && !baseUrl && isImagePath(src)) skippedRelative.push(src);
+      if (src && !ABSOLUTE_URL.test(src) && isImagePath(src)) skippedRelative.push(src);
       const alt = node.getAttribute("alt");
       const note = document.createElement("span");
       note.className = "image-skipped";
@@ -99,14 +97,11 @@ function addHooks() {
         return;
       }
       if (!ABSOLUTE_URL.test(href)) {
-        if (!baseUrl || !URL.canParse(href, baseUrl)) {
-          node.removeAttribute("href");
-          node.removeAttribute("target");
-          node.className = "link-unavailable";
-          node.title = relativeNote ?? RELATIVE_LINK_NOTE;
-          return;
-        }
-        node.href = new URL(href, baseUrl).href;
+        node.removeAttribute("href");
+        node.removeAttribute("target");
+        node.className = "link-unavailable";
+        node.title = relativeNote ?? RELATIVE_LINK_NOTE;
+        return;
       }
       node.target = "_blank";
       node.rel = "noopener noreferrer";
@@ -131,11 +126,10 @@ export function headingSlug(text: string, used: Map<string, number>): string {
 }
 
 /**
- * 無害化の設定。base は相対パスのリンクの基準、note は基準がないときの説明、forbidAttr は取り除く属性（style のほか）、
+ * 無害化の設定。note は相対パスのリンクを開けないときの説明、forbidAttr は取り除く属性（style のほか）、
  * images は手元のフォルダーから読んだ画像（src → blob: の URL）
  */
 export interface CleanOptions {
-  base?: string;
   note?: string;
   forbidAttr?: string[];
   images?: ReadonlyMap<string, string>;
@@ -147,7 +141,6 @@ export interface CleanOptions {
  */
 export function cleanHtml(html: string, options: CleanOptions = {}): Element | null {
   addHooks();
-  baseUrl = options.base;
   relativeNote = options.note;
   localImages = options.images;
   let body: Element | null;
@@ -160,7 +153,6 @@ export function cleanHtml(html: string, options: CleanOptions = {}): Element | n
       ADD_ATTR: ["target"],
     });
   } finally {
-    baseUrl = undefined;
     relativeNote = undefined;
     localImages = undefined;
   }
@@ -188,14 +180,11 @@ export interface RenderedMarkdown {
   missingImages: string[];
 }
 
-/**
- * Markdown を、無害化した HTML（文字列）にする。base は Markdown の URL（相対パスのリンクの基準。手元のファイルではなし）、
- * images は手元のフォルダーから読んだ画像（src → blob: の URL）
- */
-export function renderMarkdown(source: string, base?: string, images?: ReadonlyMap<string, string>): RenderedMarkdown {
+/** Markdown を、無害化した HTML（文字列）にする。images は手元のフォルダーから読んだ画像（src → blob: の URL） */
+export function renderMarkdown(source: string, images?: ReadonlyMap<string, string>): RenderedMarkdown {
   skippedRelative = [];
   try {
-    const html = cleanHtml(marked.parse(source, { async: false, gfm: true }), { base, images })?.innerHTML ?? "";
+    const html = cleanHtml(marked.parse(source, { async: false, gfm: true }), { images })?.innerHTML ?? "";
     return { html, missingImages: [...new Set(skippedRelative)] };
   } finally {
     skippedRelative = [];

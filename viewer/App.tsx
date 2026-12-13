@@ -20,7 +20,6 @@ import {
 } from "./loaders/local-images";
 import { loadRememberedFolders, rememberFolder } from "./loaders/folder-store";
 import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
-import { fetchFile, UrlLoadError, urlFailureMessage, type FetchedFile } from "./loaders/url";
 import { fromDataTransfer, PASTE_MESSAGES, pastedFormat, pastedName, readClipboard, type PastedContent } from "./loaders/paste";
 import { PdfFigure } from "./PdfFigure";
 import { familyClass, PdfLine } from "./PdfLine";
@@ -34,6 +33,7 @@ import {
   nextPaint,
   replyHandoff,
   waitForHandoff,
+  type ReceivedFile,
 } from "./loaders/handoff";
 import { HANDOFF_PROTOCOLS, type HandoffToViewer } from "@/src/bridge/handoff";
 import { VIEWER_DOCUMENT_ATTR, VIEWER_LOADING_ATTR } from "@/src/bridge/viewer-document";
@@ -54,8 +54,6 @@ interface TextDocument {
   decoded: DecodedText;
   /** Markdown（拡張子で決める）。source は「元の文字」の表示 */
   markdown?: { view: "rendered" | "source" };
-  /** URL で開いたときの URL（リダイレクトの後。Markdown の相対パスのリンクの基準） */
-  url?: string;
   /** クリップボードから貼り付けた（文字コードの選択を出さない） */
   pasted?: true;
   /** 書式付きで貼り付けた内容（無害化した HTML）。source は「文字だけ」の表示 */
@@ -193,18 +191,16 @@ export function App() {
   /** 開いた回数。PDF の読み込みの途中で別のファイルを開いたら、前の読み込みをやめる */
   const generation = useRef(0);
 
-  const [loadingUrl, setLoadingUrl] = useState(false);
-  const urlInput = useRef<HTMLInputElement>(null);
 
   /** mojilytics からの受け渡しを待っている（viewer-spec 4.5）。stopWaiting で待つのをやめる */
   const [receiving, setReceiving] = useState(false);
   const stopWaiting = useRef<(() => void) | null>(null);
 
   /**
-   * ファイル（ドロップ・選択・貼り付け）か URL、mojilytics から受け取った中身（FetchedFile）、貼り付けた文字（PastedContent）を開く。
+   * ファイル（ドロップ・選択・貼り付け）、mojilytics から受け取った中身（ReceivedFile）、貼り付けた文字（PastedContent）を開く。
    * 形式は名前・MIME タイプ・中身の先頭で決める（貼り付けた文字は paste.ts）。受け取りを待っている間に別のファイルを開いたら、待つのをやめる
    */
-  const open = async (source: File | string | FetchedFile | PastedContent, fromHandoff = false, handle?: FileSystemFileHandle): Promise<OpenResult> => {
+  const open = async (source: File | ReceivedFile | PastedContent, fromHandoff = false, handle?: FileSystemFileHandle): Promise<OpenResult> => {
     const gen = ++generation.current;
     const current = () => gen === generation.current;
     if (!fromHandoff && stopWaiting.current) {
@@ -218,20 +214,14 @@ export function App() {
       return { ok: false, message };
     };
     setError(null);
-    setLoadingUrl(typeof source === "string");
-    if (typeof source === "object" && "kind" in source) {
+    if ("kind" in source) {
       setDoc(pastedDocument(source, gen));
       return { ok: true };
     }
     try {
-      const file =
-        typeof source === "string"
-          ? await fetchFile(source)
-          : source instanceof File
-            ? { name: source.name, bytes: new Uint8Array(await source.arrayBuffer()), mimeType: source.type.toLowerCase() }
-            : source;
+      const file: ReceivedFile =
+        source instanceof File ? { name: source.name, bytes: new Uint8Array(await source.arrayBuffer()), mimeType: source.type.toLowerCase() } : source;
       if (!current()) return null;
-      setLoadingUrl(false);
       const { bytes } = file;
       if (isPdfName(file.name) || file.mimeType === "application/pdf" || isPdfBytes(bytes)) {
         const loading: PdfDocument = { kind: "pdf", id: gen, name: file.name, progress: { done: 0, total: 0 } };
@@ -270,15 +260,11 @@ export function App() {
         name: file.name,
         bytes,
         decoded: decodeText(bytes),
-        ...(file.url && { url: file.url }),
         ...((isMarkdownName(file.name) || file.mimeType === "text/markdown") && { markdown: { view: "rendered" as const } }),
       });
       return { ok: true };
     } catch (e) {
       if (!current()) return null;
-      setLoadingUrl(false);
-      // URL が読めなかったときは、表示中のファイルを残す（入力を直して開き直せる）
-      if (e instanceof UrlLoadError) return fail(urlFailureMessage(e.failure));
       setDoc(null);
       return fail(e instanceof PdfReadError ? PDF_MESSAGES[e.kind] : `ファイルを読み込めませんでした（${e instanceof Error ? e.message : String(e)}）。`);
     }
@@ -532,11 +518,10 @@ export function App() {
     return () => images.urls.forEach((url) => URL.revokeObjectURL(url));
   }, [images]);
 
-  // 整形した HTML は、文字コードを選び直したとき・画像を読んだときだけ作り直す（表示の切り替えでは作り直さない）。
-  // 相対パスのリンクは、URL で開いたファイルならその URL を基準にする
+  // 整形した HTML は、文字コードを選び直したとき・画像を読んだときだけ作り直す（表示の切り替えでは作り直さない）
   const markdown = useMemo(
-    () => (text?.markdown ? renderMarkdown(text.decoded.text, text.url, docImages?.urls) : { html: "", missingImages: [] }),
-    [text?.markdown && text.decoded, text?.url, docImages],
+    () => (text?.markdown ? renderMarkdown(text.decoded.text, docImages?.urls) : { html: "", missingImages: [] }),
+    [text?.markdown && text.decoded, docImages],
   );
   const missingImages = text?.pasted ? [] : markdown.missingImages;
 
@@ -652,27 +637,6 @@ export function App() {
           }}
           data-testid="file-input"
         />
-        <form
-          class="url-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const value = urlInput.current?.value ?? "";
-            if (value.trim()) void open(value);
-          }}
-        >
-          <input
-            ref={urlInput}
-            type="text"
-            inputMode="url"
-            placeholder="または URL を入力"
-            aria-label="開くファイルの URL"
-            spellcheck={false}
-            data-testid="url-input"
-          />
-          <button type="submit" disabled={loadingUrl} data-testid="open-url">
-            開く
-          </button>
-        </form>
         {doc && (
           <span class="file-name" title={doc.name} data-testid="file-name">
             {doc.name}
@@ -792,11 +756,6 @@ export function App() {
           )}
         </p>
       )}
-      {loadingUrl && (
-        <p class="progress" role="status" data-mojilytics-ui="" data-testid="url-loading">
-          URL のファイルを読み込んでいます…
-        </p>
-      )}
       {pdf?.progress && !pdf.view && (
         <p class="progress" role="status" data-mojilytics-ui="" data-testid="pdf-progress">
           PDF を読み込んでいます…{pdf.progress.total > 0 && `（${fmt(pdf.progress.done)} / ${fmt(pdf.progress.total)} ページ）`}
@@ -829,7 +788,7 @@ export function App() {
               コピーした文字や、Web ページ・Word・Excel からコピーした内容は、この画面で Ctrl+V（Mac は ⌘V）を押すか「貼り付けて開く」で開けます。見出し・表などの書式も表示します。
             </p>
             <p>
-              URL を入力しても開けます。ただし、読めるのはほかのサイトからの読み込みを許しているサーバーのファイルだけです。読めないときは、ダウンロードしてドロップしてください。
+              Web 上の PDF は、Chrome のタブで開いてから、mojilytics のパネルの「ビューアーで開く」を押すと開けます。Chrome のタブで開いたパソコンの中の Markdown も、同じ方法で、相対パスの画像と一緒に開けます。
             </p>
             <p class="note">
               ファイルはこのブラウザーの中で表示するだけで、どこにも送りません。表示したら、mojilytics
