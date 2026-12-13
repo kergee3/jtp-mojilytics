@@ -257,7 +257,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
     }
     pageStarts.push(length);
     const own = linePitch([body[i]!]);
-    const next = continuations(ps, body[i]!, own.samples >= MIN_PITCH_SAMPLES ? own.pitch : docPitch);
+    const { next, tight } = continuations(ps, body[i]!, own.samples >= MIN_PITCH_SAMPLES ? own.pitch : docPitch);
     const continued = new Set(next.values());
     const lines: string[] = [];
     const pageBlocks: PdfBlock[] = [];
@@ -287,7 +287,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
       let line = p.text;
       const styles = p.styles && [...p.styles];
       for (let cur = p, b = next.get(p); b; cur = b, b = next.get(b)) {
-        const sep = separator(cur.text, b.text);
+        const sep = tight.has(b) ? "" : separator(cur.text, b.text);
         line += sep + b.text;
         if (styles) {
           // つなぎ目の空白は前の字の書体にする（リンクの切れ目の空白は、runsOf がリンクから外す）
@@ -786,11 +786,13 @@ const overlaps = (a: Piece, b: Piece) => b.left < a.right && b.right > a.left;
 
 /**
  * 各かけらに続くかけら（つなぐ相手）。右端まで詰まったかけらを、同じ列のすぐ下のかけらとつなぐ。
- * 同じ行の別の列のかけら（横に重ならないもの）は飛ばして探す
+ * 同じ行の別の列のかけら（横に重ならないもの）は飛ばして探す。行の終わりで切れた URL は、右端まで詰まっていなくても
+ * （中央に寄せた図の説明など）次の行とつなぐ（urlContinues）。tight は、前のかけらと間に何も挟まずにつなぐかけら
  */
-function continuations(all: Piece[], body: Piece[], pitch: number): Map<Piece, Piece> {
+function continuations(all: Piece[], body: Piece[], pitch: number): { next: Map<Piece, Piece>; tight: Set<Piece> } {
   const next = new Map<Piece, Piece>();
   const taken = new Set<Piece>();
+  const tight = new Set<Piece>();
   const maxPitch = Math.max(pitch * 1.15, pitch + 0.1);
   const colRight = columnRights(body);
   for (let i = 0; i < all.length; i++) {
@@ -809,7 +811,14 @@ function continuations(all: Piece[], body: Piece[], pitch: number): Map<Piece, P
     if (!b) continue;
     const size = a.size;
     const dy = a.y - b.y;
-    if (Math.abs(b.size - size) > size * 0.2 || dy < size * 0.5 || dy > size * maxPitch) continue;
+    if (Math.abs(b.size - size) > size * 0.2 || dy < size * 0.5) continue;
+    if (dy <= size * Math.max(maxPitch, URL_MAX_PITCH) && urlContinues(a.text, tight.has(a), b.text)) {
+      next.set(a, b);
+      taken.add(b);
+      tight.add(b);
+      continue;
+    }
+    if (dy > size * maxPitch) continue;
     if (b.left < a.left - size * 4 || b.left > a.left + size * 2 || LIST_MARKER.test(b.text)) continue;
     const right = Math.max(colRight.get(a) ?? a.right, colRight.get(b) ?? b.right);
     const slack = LATIN.test(lastChar(a.text)) ? size * 6 : size * 1.5;
@@ -817,7 +826,40 @@ function continuations(all: Piece[], body: Piece[], pitch: number): Map<Piece, P
     next.set(a, b);
     taken.add(b);
   }
-  return next;
+  return { next, tight };
+}
+
+/** URL の切れた行をつなぐときの、行の間の上限（文字の大きさに対する比。図の説明などは本文より行の間が広い） */
+const URL_MAX_PITCH = 2.5;
+/** 先頭から続く、URL に使う字 */
+const URL_CHARS = /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/;
+/** URL の途中で行を折り返したとみなす、URL の最後の字（URL の終わりにはまず来ない字。/ は終わりにも来るので別に見る） */
+const URL_BREAK_END = /[-_=&#%~]$/;
+
+/** 行の終わりまで続く URL。前の行から URL が続いている行（continued）で、行全体が URL の字なら行全体。なければ undefined */
+function urlAtEnd(text: string, continued: boolean): string | undefined {
+  const t = text.trimEnd();
+  if (continued && URL_CHARS.exec(t)?.[0].length === t.length) return t;
+  let last: RegExpExecArray | undefined;
+  for (const m of t.matchAll(URL_TEXT)) last = m;
+  return last && last.index + last[0].length === t.length ? last[0] : undefined;
+}
+
+/** 次の行の頭が、新しい項目の始まり（別の URL・文献の番号「[25]」・脚注の番号だけ）。URL の続きとはみなさない */
+const NEW_ITEM = /:\/\/|^www\.|^\[|^\d+$/;
+
+/**
+ * 行の終わりで切れた URL が、次の行に続くか（spec 3.6 の「リンク」。Chrome の PDF ビューアーも、折り返した URL をつないでリンクにする）。
+ * 前の行が URL で終わり、その最後の字が URL の途中らしい字（- _ = & # % ~）で、次の行が URL の字で始まるとき。
+ * / で終わるときは、次の行の頭が URL らしい（記号か数字を含む）ときだけ（「https://example.com/」の後の行の英単語はつながない）。
+ * 次の行の頭が新しい項目（NEW_ITEM。脚注・参考文献の一覧で、URL の後に次の番号や URL が続くもの）なら、つながない
+ */
+export function urlContinues(a: string, aContinued: boolean, b: string): boolean {
+  const url = urlAtEnd(a, aContinued);
+  const head = URL_CHARS.exec(b)?.[0];
+  if (!url || !head || head.length < 2 || NEW_ITEM.test(head)) return false;
+  if (URL_BREAK_END.test(url)) return true;
+  return url.endsWith("/") && /[-./_=?&#%~0-9]/.test(head);
 }
 
 /** かけらごとの列の右端: 左端と大きさの近いかけら（同じ列の行）の右端の最大 */

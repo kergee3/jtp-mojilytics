@@ -2,7 +2,7 @@
 // ビューアーのページの中のリンクの行き先（viewer/links.ts の blockAt）
 
 import { describe, expect, it } from "vitest";
-import { buildPdfText, type PdfBox, type PdfLink, type PdfPageText, type PdfRun, type PdfTextItem } from "@/src/core/pdf-text";
+import { buildPdfText, urlContinues, type PdfBox, type PdfLink, type PdfPageText, type PdfRun, type PdfTextItem } from "@/src/core/pdf-text";
 import { blockAt } from "@/viewer/links";
 
 const VIEW: PdfPageText["view"] = [0, 0, 595, 842];
@@ -94,6 +94,33 @@ describe("buildPdfText: リンク", () => {
       ["全角の括弧（", "https://example.net/(1)[→https://example.net/(1)]", "）の中。"],
       ["メールの a@www.example.com と例えばhttps://だけは除く。"],
     ]);
+  });
+
+  it("行の終わりで切れた URL は、次の行とつないで 1 つのリンクにする（中央に寄せた図の説明で、行の間が広くても）", () => {
+    const first = "図 1 出典: https://er.educause.edu/articles/2017/7/the-ngdle-";
+    const items = [item(first, 120, 760), item("we-are-the-architects", 200, 738), item("次の段落です。", 50, 700)];
+    const url = "https://er.educause.edu/articles/2017/7/the-ngdle-we-are-the-architects";
+    expect(linesOf([{ view: VIEW, items }])).toEqual([["図 1 出典: ", `${url}[→${url}]`], ["次の段落です。"]]);
+  });
+
+  it("urlContinues: URL の途中らしい所で切れた行だけを次の行につなぐ", () => {
+    // URL の終わりにまず来ない字で切れた
+    expect(urlContinues("https://example.com/a-", false, "b-c")).toBe(true);
+    expect(urlContinues("詳細は https://example.com/?x=1&", false, "y=2 を参照")).toBe(true);
+    // / で切れたときは、次の行の頭が URL らしいときだけ
+    expect(urlContinues("https://example.com/docs/", false, "2024/guide.pdf")).toBe(true);
+    expect(urlContinues("see https://example.com/", false, "for details")).toBe(false);
+    // 前の行から URL が続いている行は、行全体が URL
+    expect(urlContinues("2017/7/the-ngdle-", true, "we-are")).toBe(true);
+    expect(urlContinues("2017/7/the-ngdle-", false, "we-are")).toBe(false);
+    // 次の行が新しい項目（別の URL・文献の番号・脚注の番号）
+    expect(urlContinues("https://example.com/a/", false, "https://example.org/")).toBe(false);
+    expect(urlContinues("https://example.com/a/", false, "[25]Liang")).toBe(false);
+    expect(urlContinues("https://example.com/a-", false, "22")).toBe(false);
+    // URL で終わらない行・URL の字で始まらない行・URL の完結した行
+    expect(urlContinues("ハイフン-", false, "next")).toBe(false);
+    expect(urlContinues("https://example.com/a-", false, "（続き）")).toBe(false);
+    expect(urlContinues("https://example.com/index.html", false, "next-line")).toBe(false);
   });
 
   it("注釈のリンクのある字は、書かれた URL で上書きしない", () => {
