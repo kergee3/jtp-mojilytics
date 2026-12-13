@@ -46,13 +46,20 @@ export interface PdfTextItem {
 /** 書体の種類（明朝・ゴシック・等幅）。CSS の総称のフォント名 */
 export type PdfFontFamily = "serif" | "sans-serif" | "monospace";
 
-/** 字の書体（ビューアーが反映する。spec 3.6 の「書体」）。size は字の大きさ（pt） */
+/**
+ * リンクの行き先（spec 3.6 の「リンク」）。url は Web のページ（http・https・mailto）。page は同じ PDF のページ（0 から）で、
+ * top はそのページの中の行き先の上端（PDF の座標。分からなければなし）
+ */
+export type PdfLink = { url: string } | { page: number; top?: number };
+
+/** 字の書体（ビューアーが反映する。spec 3.6 の「書体」）。size は字の大きさ（pt）。link はリンクの中の字のリンク */
 export interface PdfTextStyle {
   size: number;
   bold: boolean;
   italic: boolean;
   underline: boolean;
   family?: PdfFontFamily;
+  link?: PdfLink;
 }
 
 /** 書体の同じ字の続き */
@@ -61,10 +68,11 @@ export interface PdfRun {
   style: PdfTextStyle;
 }
 
-/** 書体を付けた行（text は runs の text をつないだもの） */
+/** 書体を付けた行（text は runs の text をつないだもの）。top は行の上端（PDF の座標。ページの中のリンクの行き先を探す） */
 export interface PdfStyledLine {
   text: string;
   runs: PdfRun[];
+  top?: number;
 }
 
 /** 表の罫線になりうる縦横の線分（PDF の座標）。横線は y が at で x が from〜to、縦線は x が at で y が from〜to */
@@ -90,6 +98,8 @@ export interface PdfPageText {
   fonts?: Record<string, { name?: string; family?: string }>;
   /** 描いた文字の並びと、縁取りして太く見せたか（Tr 2・6）。縁取りのあるページだけ（書体を集めるときだけ） */
   strokes?: { text: string; stroked: boolean }[];
+  /** リンクの範囲と行き先（PDF の Link の注釈。リンクを集めるときだけ） */
+  links?: { box: PdfBox; link: PdfLink }[];
 }
 
 /** 表のセル。lines はセルの中のつないだ行（空のセルは空）。runs は行ごとの書体の区切り（書体を付けたときだけ） */
@@ -100,9 +110,10 @@ export interface PdfTableCell {
   colSpan: number;
 }
 
-/** 表。rows は格子の行ごとの、その行から始まるセル（左から。HTML の表と同じ並べ方） */
+/** 表。rows は格子の行ごとの、その行から始まるセル（左から。HTML の表と同じ並べ方）。top は上端（書体を付けたときだけ） */
 export interface PdfTable {
   rows: PdfTableCell[][];
+  top?: number;
 }
 
 /** 図（ページに貼られた画像）。box はページの中の外枠。図の中の文字は画像の一部なので、テキストにはない */
@@ -263,7 +274,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
     for (const p of ps) {
       if (pending.length && (p.table || (!continued.has(p) && (!p.headerFooter || options.includeHeaderFooter)))) placeFigures(p);
       if (p.table) {
-        pageBlocks.push(p.table);
+        pageBlocks.push(track ? { ...p.table, top: p.y } : p.table);
         for (const row of p.table.rows) {
           for (const cell of row) {
             lines.push(...cell.lines);
@@ -279,6 +290,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
         const sep = separator(cur.text, b.text);
         line += sep + b.text;
         if (styles) {
+          // つなぎ目の空白は前の字の書体にする（リンクの切れ目の空白は、runsOf がリンクから外す）
           for (let k = 0; k < sep.length; k++) styles.push(styles.at(-1)!);
           append(styles, b.styles!);
         }
@@ -287,7 +299,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
       if (styles) {
         const runs = runsOf(line, styles);
         if (!p.headerFooter) counts!.add(runs);
-        pageBlocks.push({ text: line, runs });
+        pageBlocks.push({ text: line, runs, top: p.y + p.size });
       } else pageBlocks.push(line);
     }
     for (const box of pending) pageBlocks.push({ box });
@@ -318,8 +330,12 @@ class StyleCounts {
   }
 }
 
-/** 字ごとの書体を、同じ書体の続き（runs）にする */
-function runsOf(text: string, styles: PdfTextStyle[]): PdfRun[] {
+/**
+ * 字ごとの書体を、同じ書体の続き（runs）にする。その前に、リンクの切れ目の空白（つなぎ目に入れた空白）をリンクから外し、
+ * リンクのない所に書かれた URL をリンクにする（spec 3.6 の「リンク」）
+ */
+function runsOf(text: string, given: PdfTextStyle[]): PdfRun[] {
+  const styles = linkUrls(text, unlinkEdges(text, given));
   const runs: PdfRun[] = [];
   let start = 0;
   for (let k = 1; k <= text.length; k++) {
@@ -331,7 +347,49 @@ function runsOf(text: string, styles: PdfTextStyle[]): PdfRun[] {
 }
 
 const sameStyle = (a: PdfTextStyle, b: PdfTextStyle) =>
-  a === b || (a.size === b.size && a.bold === b.bold && a.italic === b.italic && a.underline === b.underline && a.family === b.family);
+  a === b ||
+  (a.size === b.size && a.bold === b.bold && a.italic === b.italic && a.underline === b.underline && a.family === b.family && a.link === b.link);
+
+/** リンクを外した書体 */
+const unlinked = ({ link: _, ...rest }: PdfTextStyle): PdfTextStyle => rest;
+
+/** 空白の字で、次の字と同じリンクでないもの（リンクの終わり・リンクとリンクの間の空白）をリンクから外す */
+function unlinkEdges(text: string, styles: PdfTextStyle[]): PdfTextStyle[] {
+  let out = styles;
+  for (let k = text.length - 1; k >= 0; k--) {
+    const link = out[k]?.link;
+    if (!link || !/\s/u.test(text[k]!) || out[k + 1]?.link === link) continue;
+    if (out === styles) out = [...styles];
+    out[k] = unlinked(out[k]!);
+  }
+  return out;
+}
+
+/**
+ * 文の中に書かれた URL（http://・https://・www. で始まるもの）。リンクの注釈がなくても、Chrome などの PDF のビューアーと同じくリンクにする。
+ * 英数字と URL に使う記号の続きで、日本語の字・空白で終わる
+ */
+const URL_TEXT = /(?<![A-Za-z0-9@.\/-])(?:https?:\/\/|www\.)[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/g;
+/** URL の終わりに付いた句読点（文の句読点とみなして外す） */
+const URL_TRAILING = /[.,;:!?'"*]+$/;
+
+/** リンクのない所に書かれた URL の字を、その URL のリンクにする */
+function linkUrls(text: string, styles: PdfTextStyle[]): PdfTextStyle[] {
+  let out = styles;
+  for (const m of text.matchAll(URL_TEXT)) {
+    let url = m[0].replace(URL_TRAILING, "");
+    // 終わりの閉じ括弧は、URL の中に開き括弧がなければ外す（「（https://example.com）」の形）
+    while (url.endsWith(")") && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) url = url.slice(0, -1).replace(URL_TRAILING, "");
+    const end = m.index + url.length;
+    if (url.length < 8 || out.slice(m.index, end).some((s) => s.link)) continue;
+    const href = url.startsWith("www.") ? `https://${url}` : url;
+    if (!URL.canParse(href)) continue;
+    const link: PdfLink = { url: href };
+    if (out === styles) out = [...styles];
+    for (let k = m.index; k < end; k++) out[k] = { ...out[k]!, link };
+  }
+  return out;
+}
 
 /** 書体の分からない字の書体（書体を付けるのに、断片に書体がないとき） */
 const PLAIN: PdfTextStyle = { size: DEFAULT_SIZE, bold: false, italic: false, underline: false };

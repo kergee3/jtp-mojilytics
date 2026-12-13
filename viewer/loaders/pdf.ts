@@ -2,7 +2,8 @@
 // 行のつなぎ直し（src/core/pdf-text.ts）を使い、パネルと同じ数になるようにする。
 // ヘッダー・フッター・ページ番号は本文から分けて返す（ビューアーは本文の外に置く）。表は表の形で返す。
 // 図（ページに貼られた画像）は外枠だけを返し、PDF を開いたままにして、ビューアーが見えたときに描く（renderer）。
-// 行とセルの行には、字ごとの書体（太字・斜体・下線・大きさ・明朝とゴシックの別）を付ける（spec.md 3.6 の「書体」。テキストは変わらない）
+// 行とセルの行には、字ごとの書体（太字・斜体・下線・大きさ・明朝とゴシックの別）とリンクを付ける（spec.md 3.6 の「書体」「リンク」。
+// テキストは変わらない）
 
 import { buildPdfText, type PdfBlock, type PdfFontFamily } from "@/src/core/pdf-text";
 import { readPdfText, type PdfPageRenderer } from "@/src/shared/pdf-read";
@@ -51,7 +52,7 @@ export async function loadPdf(
   // pdf.js は渡した ArrayBuffer を Worker に移す（元のバイト列は使えなくなる）。ビューアーは PDF のバイト列を後で使わないので、
   // 写さずに渡す（大きな PDF でメモリーを倍にしない）。バイト列が ArrayBuffer の一部のときだけ写す
   const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
-  const doc = await readPdfText((whole ? bytes : bytes.slice()).buffer as ArrayBuffer, assets(), onProgress, isCancelled, { keepOpen: true, styles: true });
+  const doc = await readPdfText((whole ? bytes : bytes.slice()).buffer as ArrayBuffer, assets(), onProgress, isCancelled, { keepOpen: true, styles: true, links: true });
   if (!doc) return null;
   const built = buildPdfText(doc.pages, { includeHeaderFooter: false, styles: true });
   const pages = built.blocks.map((blocks, i) => ({

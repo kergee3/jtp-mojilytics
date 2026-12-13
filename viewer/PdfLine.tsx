@@ -1,9 +1,11 @@
 // PDF の行の書体（docs/viewer-spec.md 4.4。spec.md 3.6 の「書体」）。行は <p> のまま、書体の違う所を <b>・<i>・<u> と
 // 大きさ・書体の種類の <span> で包む。どれもインラインの要素なので、mojilytics のブロックの境界にならず、数・単語・検索は変わらない。
-// 字の形（PDF に埋め込まれたフォント）は使わず、端末のフォントのテキストで描く
+// 字の形（PDF に埋め込まれたフォント）は使わず、端末のフォントのテキストで描く。
+// リンク（spec.md 3.6 の「リンク」）は <a> で包む。Web のページは新しいタブで開き、同じ PDF のページへのリンクは
+// data-pdf-page・data-pdf-top を付けて、App がその場所までスクロールする
 
 import type { ComponentChildren } from "preact";
-import type { PdfFontFamily, PdfRun } from "@/src/core/pdf-text";
+import type { PdfFontFamily, PdfLink, PdfRun } from "@/src/core/pdf-text";
 
 /** 本文の字の大きさ（pt）と書体の種類。本文の大きさをビューアーの本文の大きさ（1em）にする */
 export interface PdfBodyStyle {
@@ -59,7 +61,24 @@ function Run({ run, lineScale, body }: { run: PdfRun; lineScale: number; body: P
       </span>
     );
   }
+  if (s.link) node = <PdfAnchor link={s.link}>{node}</PdfAnchor>;
   return <>{node}</>;
+}
+
+/** リンク。Web のページは新しいタブで開く。同じ PDF のページは、href を「#page-n」にし、行き先を data 属性に持つ */
+function PdfAnchor({ link, children }: { link: PdfLink; children: ComponentChildren }) {
+  if ("url" in link) {
+    return (
+      <a href={link.url} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  }
+  return (
+    <a href={`#page-${link.page + 1}`} data-pdf-page={link.page} data-pdf-top={link.top}>
+      {children}
+    </a>
+  );
 }
 
 function mostSize(runs: PdfRun[]): number {

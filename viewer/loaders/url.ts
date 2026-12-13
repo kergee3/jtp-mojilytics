@@ -9,6 +9,8 @@ export interface FetchedFile {
   bytes: Uint8Array;
   /** Content-Type の MIME タイプ（小文字。パラメーターは除く） */
   mimeType: string;
+  /** 読んだ URL（リダイレクトの後。Markdown の相対パスのリンクの基準）。手元のファイル・受け渡しではなし */
+  url?: string;
 }
 
 export type UrlFailure =
@@ -57,7 +59,7 @@ export async function fetchFile(input: string, pageProtocol = location.protocol)
   if (mimeType === "text/html" || mimeType === "application/xhtml+xml") throw new UrlLoadError({ reason: "html" });
   const bytes = new Uint8Array(await res.arrayBuffer());
   // リダイレクトした後の URL の名前にする
-  return { name: fileNameOf(res.url || url.href) || url.hostname, bytes, mimeType };
+  return { name: fileNameOf(res.url || url.href) || url.hostname, bytes, mimeType, url: res.url || url.href };
 }
 
 /** 読めなかったときの説明（viewer-spec 4.3） */

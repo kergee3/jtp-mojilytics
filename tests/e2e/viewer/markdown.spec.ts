@@ -84,3 +84,58 @@ test("整形した Markdown を mojilytics で分析する。「元の文字」�
   await input.fill("**");
   await expect(count).toHaveText("1 / 2 件");
 });
+
+/** 要素の上端が、ツールバーのすぐ下（の近く）にあるか */
+async function nearTop(viewer: import("@playwright/test").Page, selector: string) {
+  return viewer.evaluate((sel) => {
+    const bar = document.querySelector<HTMLElement>(".toolbar")!.getBoundingClientRect().bottom;
+    const top = document.querySelector(sel)!.getBoundingClientRect().top;
+    return top >= bar - 1 && top <= bar + 40;
+  }, selector);
+}
+
+test("ページの中へのリンクは見出しまでスクロールし、Web のページへのリンクは新しいタブで開く。手元のファイルの相対パスのリンクはリンクにしない", async ({
+  context,
+  origin,
+}) => {
+  const filler = Array.from({ length: 60 }, (_, i) => `段落の${i + 1}つ目。`).join("\n\n");
+  const md = `# 目次\n\n- [使い方](#使い方)\n- [Getting Started](#getting-started)\n- [別のメモ](./other.md)\n- [外のページ](https://example.com/)\n\n${filler}\n\n## 使い方\n\n使い方の段落。\n\n${filler}\n\n## Getting Started\n\n英語の見出しの段落。\n\n${filler}\n`;
+  const viewer = await openViewer(context, origin, { name: "目次.md", mimeType: "text/markdown", buffer: Buffer.from(md) });
+  const content = viewer.getByTestId("content");
+  // 見出しには、GitHub と同じ作り方の id を付ける（ビューアーの画面の id と重ならないよう、前に user-content- を付ける）
+  await expect(content.locator("h2")).toHaveText(["使い方", "Getting Started"]);
+  await expect(content.locator("h2").first()).toHaveAttribute("id", "user-content-使い方");
+  await expect(content.locator("h2").nth(1)).toHaveAttribute("id", "user-content-getting-started");
+
+  // ページの中へのリンクは同じタブで、見出しまでスクロールする。ビューアーの URL の # は変えない
+  const toUsage = content.getByRole("link", { name: "使い方" });
+  await expect(toUsage).not.toHaveAttribute("target", /./);
+  await toUsage.click();
+  await expect.poll(() => nearTop(viewer, "#user-content-使い方")).toBe(true);
+  await viewer.evaluate(() => window.scrollTo(0, 0));
+  await content.getByRole("link", { name: "Getting Started" }).click();
+  await expect.poll(() => nearTop(viewer, "#user-content-getting-started")).toBe(true);
+  expect(await viewer.evaluate(() => location.hash)).toBe("");
+
+  // Web のページへのリンクは新しいタブで開く
+  await expect(content.getByRole("link", { name: "外のページ" })).toHaveAttribute("target", "_blank");
+  await expect(content.getByRole("link", { name: "外のページ" })).toHaveAttribute("href", "https://example.com/");
+  // 手元のファイルの相対パスのリンクは開けないので、リンクにしない（文字は残して数える）
+  const relative = content.locator(".link-unavailable");
+  await expect(relative).toHaveText("別のメモ");
+  await expect(relative).not.toHaveAttribute("href", /./);
+  await expect(relative).toHaveAttribute("title", /相対パスのリンクは開けません/);
+});
+
+test("URL で開いた Markdown の相対パスのリンクは、その URL を基準にして新しいタブで開く", async ({ context, origin }) => {
+  const viewer = await context.newPage();
+  await viewer.goto(`${origin}/viewer/index.html`);
+  await viewer.getByTestId("url-input").fill(`${origin}/files/links.md`);
+  await viewer.getByTestId("open-url").click();
+  const content = viewer.getByTestId("content");
+  await expect(content.locator("h1")).toHaveText("リンクの見本");
+  await expect(content.getByRole("link", { name: "お知らせ" })).toHaveAttribute("href", `${origin}/files/memo.md`);
+  await expect(content.getByRole("link", { name: "お知らせ" })).toHaveAttribute("target", "_blank");
+  await expect(content.getByRole("link", { name: "まとめ" })).toHaveAttribute("href", /^#/);
+  await expect(content.locator(".link-unavailable")).toHaveCount(0);
+});

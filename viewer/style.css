@@ -135,8 +135,14 @@ main {
   margin: 1.5em 0 0.75em;
   line-height: 1.25;
 }
-.markdown-body a {
+.markdown-body a,
+.pdf-body a {
   color: var(--accent);
+}
+/* 開けない相対パスのリンク（手元の Markdown）。リンクの色にせず、点線の下線とツールチップで知らせる */
+.markdown-body .link-unavailable {
+  text-decoration: underline dotted;
+  cursor: help;
 }
 .markdown-body code {
   padding: 0.1em 0.3em;

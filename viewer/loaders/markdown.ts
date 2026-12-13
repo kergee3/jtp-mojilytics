@@ -5,6 +5,7 @@
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { JA } from "@/src/core/pdf-text";
+import { MD_ID_PREFIX } from "../links";
 
 /** Markdown として開く拡張子 */
 export const MARKDOWN_EXTENSIONS = [".md", ".markdown"];
@@ -51,8 +52,20 @@ export function joinJapaneseBreaks(texts: readonly string[]): string[] {
 const KEEP_BREAKS = "pre, code, textarea";
 
 let hooked = false;
+/** 整形している Markdown の URL（相対パスのリンクの基準。手元のファイルではなし） */
+let baseUrl: string | undefined;
 
-/** 外部・相対パスの画像は読みに行かない（data: だけ表示する）。リンクは新しいタブで開く */
+/** スキームで始まる URL（https:・mailto: など）と、// で始まる URL */
+const ABSOLUTE_URL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+
+/** 相対パスのリンクを開けないときの説明（ツールチップ） */
+export const RELATIVE_LINK_NOTE = "手元のファイルの中の相対パスのリンクは開けません（URL で開いたファイルなら開けます）";
+
+/**
+ * 外部・相対パスの画像は読みに行かない（data: だけ表示する）。リンクは新しいタブで開く。ただし、ページの中へのリンク（# で始まる）は
+ * 同じタブで、見出しまでスクロールする（viewer/links.ts）。相対パスのリンクは、URL で開いたファイルならその URL を基準にし、
+ * 手元のファイルなら開けないのでリンクにしない
+ */
 function addHooks() {
   if (hooked) return;
   hooked = true;
@@ -65,23 +78,63 @@ function addHooks() {
       note.textContent = alt ? `［画像: ${alt}］` : "［画像］";
       node.replaceWith(note);
     } else if (node instanceof HTMLAnchorElement && node.hasAttribute("href")) {
+      const href = node.getAttribute("href")!.trim();
+      if (href.startsWith("#")) {
+        node.removeAttribute("target");
+        return;
+      }
+      if (!ABSOLUTE_URL.test(href)) {
+        if (!baseUrl || !URL.canParse(href, baseUrl)) {
+          node.removeAttribute("href");
+          node.removeAttribute("target");
+          node.className = "link-unavailable";
+          node.title = RELATIVE_LINK_NOTE;
+          return;
+        }
+        node.href = new URL(href, baseUrl).href;
+      }
       node.target = "_blank";
       node.rel = "noopener noreferrer";
     }
   });
 }
 
-/** Markdown を、無害化した HTML（文字列）にする */
-export function renderMarkdown(source: string): string {
+/**
+ * 見出しの id（GitHub と同じ作り方: 小文字にし、文字・数字・空白・ハイフン・下線のほかを除き、空白をハイフンにする。
+ * 同じものが続けば -1・-2 を付ける）
+ */
+export function headingSlug(text: string, used: Map<string, number>): string {
+  const base = text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "").replace(/ /g, "-");
+  let slug = base;
+  while (used.has(slug)) {
+    const n = used.get(base)! + 1;
+    used.set(base, n);
+    slug = `${base}-${n}`;
+  }
+  used.set(slug, 0);
+  return slug;
+}
+
+/**
+ * Markdown を、無害化した HTML（文字列）にする。base は Markdown の URL（相対パスのリンクの基準。手元のファイルではなし）。
+ * 見出しには id を付け、Markdown の中の id（HTML で書いたもの）と一緒に MD_ID_PREFIX を前に付ける（ビューアーの画面の id と重ねない）
+ */
+export function renderMarkdown(source: string, base?: string): string {
   addHooks();
   const html = marked.parse(source, { async: false, gfm: true });
-  const body = DOMPurify.sanitize(html, {
-    RETURN_DOM: true,
-    // フォームの部品・スタイルは要らない（ページの見た目を崩す・入力欄が mojilytics の対象外になる）
-    FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "option"],
-    FORBID_ATTR: ["style"],
-    ADD_ATTR: ["target"],
-  });
+  baseUrl = base;
+  let body: Element | null;
+  try {
+    body = DOMPurify.sanitize(html, {
+      RETURN_DOM: true,
+      // フォームの部品・スタイルは要らない（ページの見た目を崩す・入力欄が mojilytics の対象外になる）
+      FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "option"],
+      FORBID_ATTR: ["style"],
+      ADD_ATTR: ["target"],
+    });
+  } finally {
+    baseUrl = undefined;
+  }
   if (!body) return "";
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
@@ -91,5 +144,11 @@ export function renderMarkdown(source: string): string {
   nodes.forEach((n, i) => {
     if (!n.parentElement?.closest(KEEP_BREAKS) && n.data !== texts[i]) n.data = texts[i]!;
   });
+  for (const el of body.querySelectorAll("[id]")) el.id = MD_ID_PREFIX + el.id;
+  const used = new Map<string, number>();
+  for (const h of body.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")) {
+    const slug = headingSlug(h.textContent ?? "", used);
+    if (!h.id && slug) h.id = MD_ID_PREFIX + slug;
+  }
   return body.innerHTML;
 }

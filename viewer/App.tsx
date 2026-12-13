@@ -9,6 +9,7 @@ import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfVie
 import { fetchFile, UrlLoadError, urlFailureMessage, type FetchedFile } from "./loaders/url";
 import { PdfFigure } from "./PdfFigure";
 import { familyClass, PdfLine } from "./PdfLine";
+import { inPageTarget, scrollToTarget } from "./links";
 import {
   clearHandoffHash,
   currentHandoffToken,
@@ -34,6 +35,8 @@ interface TextDocument {
   decoded: DecodedText;
   /** Markdown（拡張子で決める）。source は「元の文字」の表示 */
   markdown?: { view: "rendered" | "source" };
+  /** URL で開いたときの URL（リダイレクトの後。Markdown の相対パスのリンクの基準） */
+  url?: string;
 }
 
 interface PdfDocument {
@@ -119,6 +122,7 @@ export function App() {
         name: file.name,
         bytes,
         decoded: decodeText(bytes),
+        ...(file.url && { url: file.url }),
         ...((isMarkdownName(file.name) || file.mimeType === "text/markdown") && { markdown: { view: "rendered" as const } }),
       });
       return { ok: true };
@@ -213,8 +217,22 @@ export function App() {
   // 図を描くために開いたままの PDF は、表示をやめたら（別のファイルを開いたら）閉じる
   const renderer = pdf?.view?.renderer;
   useEffect(() => () => renderer?.close(), [renderer]);
-  // 整形した HTML は、文字コードを選び直したときだけ作り直す（表示の切り替えでは作り直さない）
-  const markdownHtml = useMemo(() => (text?.markdown ? renderMarkdown(text.decoded.text) : ""), [text?.markdown && text.decoded]);
+  /** ページの中へのリンク（PDF の同じ文書のページ・Markdown の見出し）は、その場所までスクロールする（links.ts） */
+  const followInPageLink = (e: MouseEvent) => {
+    const a = (e.target as Element | null)?.closest?.("a");
+    if (!a || e.button !== 0) return;
+    const target = inPageTarget(a, pdf?.view);
+    if (target === undefined) return;
+    e.preventDefault();
+    if (target) scrollToTarget(target);
+  };
+
+  // 整形した HTML は、文字コードを選び直したときだけ作り直す（表示の切り替えでは作り直さない）。
+  // 相対パスのリンクは、URL で開いたファイルならその URL を基準にする
+  const markdownHtml = useMemo(
+    () => (text?.markdown ? renderMarkdown(text.decoded.text, text.url) : ""),
+    [text?.markdown && text.decoded, text?.url],
+  );
 
   const chooseEncoding = (value: string) => {
     if (!text) return;
@@ -320,7 +338,7 @@ export function App() {
           PDF を読み込んでいます…{pdf.progress.total > 0 && `（${fmt(pdf.progress.done)} / ${fmt(pdf.progress.total)} ページ）`}
         </p>
       )}
-      <main id="content" data-testid="content">
+      <main id="content" data-testid="content" onClick={followInPageLink}>
         {text?.markdown?.view === "rendered" ? (
           <article class="markdown-body" dangerouslySetInnerHTML={{ __html: markdownHtml }} />
         ) : text ? (

@@ -40,6 +40,9 @@ const PDF_OPTIONS: Record<string, Parameters<Page["pdf"]>[0]> = {
   "header-footer": HEADER_FOOTER,
   // ビューアーのテスト用（本文の長い版。mojilytics が本文を見つけられる）
   "long-header-footer": HEADER_FOOTER,
+  // Chrome の印刷は、同じ PDF の中へのリンクの行き先を、上の余白の分だけ上にずらして書く。余白を 0 にして、行き先を見出しの位置に合わせる
+  // （余白は HTML の側で取る）
+  links: { margin: { top: "0px", bottom: "50px", left: "50px", right: "50px" } },
 };
 
 /** PDF の大きさの上限（MAX_PDF_BYTES）を少し超える大きさ（31MB） */

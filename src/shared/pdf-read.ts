@@ -2,7 +2,7 @@
 // ファイルビューアー（viewer/loaders/pdf.ts）が使う。pdf.js は PDF を読むときにだけ読み込む。
 // pdf.js の Worker と日本語の CMap は、どちらも自分のファイルとして置く（scripts/pdfjs-assets.ts。リモートのコードを読み込まない）。
 
-import type { PdfBox, PdfPageText, PdfRule } from "@/src/core/pdf-text";
+import type { PdfBox, PdfLink, PdfPageText, PdfRule } from "@/src/core/pdf-text";
 
 /** pdf.js の Worker と CMap の URL */
 export interface PdfjsAssetUrls {
@@ -55,14 +55,15 @@ export interface PdfPageRenderer {
 /**
  * PDF のページごとのテキストの断片を取り出す。onProgress には取り出し終えたページの数を渡す。
  * isCancelled が真になったら途中でやめる（null を返す）。keepOpen なら PDF を閉じずに、ページの一部を描く renderer を付けて返す。
- * styles なら、書体を見分けるためのもの（フォントの名前・傾けた字・縁取りした字の並び）も集める（ビューアー。spec 3.6 の「書体」）
+ * styles なら、書体を見分けるためのもの（フォントの名前・傾けた字・縁取りした字の並び）も集める（ビューアー。spec 3.6 の「書体」）。
+ * links なら、リンクの範囲と行き先（Link の注釈）も集める（ビューアー。spec 3.6 の「リンク」）
  */
 export async function readPdfText(
   data: ArrayBuffer,
   assets: PdfjsAssetUrls,
   onProgress: (done: number, total: number) => void,
   isCancelled: () => boolean,
-  options: { keepOpen?: boolean; styles?: boolean } = {},
+  options: { keepOpen?: boolean; styles?: boolean; links?: boolean } = {},
 ): Promise<PdfDocumentText | null> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = assets.workerSrc;
@@ -85,6 +86,8 @@ export async function readPdfText(
     const meta = await doc.getMetadata().catch(() => null);
     const info = (meta?.info ?? {}) as { Title?: unknown };
     const pages: PdfPageText[] = [];
+    /** 名前の付いた行き先（目次などが同じ行き先を何度も指す） */
+    const dests = new Map<string, Promise<PdfLink | null>>();
     onProgress(0, doc.numPages);
     for (let n = 1; n <= doc.numPages; n++) {
       if (isCancelled()) return null;
@@ -113,12 +116,14 @@ export async function readPdfText(
       const { rules, images, strokes } = hasText
         ? drawingsOf(await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE }), pdfjs.OPS, page.view as PdfBox, !!options.styles)
         : { rules: [], images: [], strokes: undefined };
+      const links = options.links && hasText ? await linksOf(doc, page, dests) : [];
       pages.push({
         view: page.view as PdfBox,
         items,
         rules,
         images,
         ...(options.styles && hasText && { fonts: fontsOf(page, content.styles, items), ...(strokes && { strokes }) }),
+        ...(links.length && { links }),
       });
       page.cleanup();
       onProgress(n, doc.numPages);
@@ -138,6 +143,67 @@ export async function readPdfText(
 
 /** 斜めに傾けた字とみなす傾き（縦の向きの横へのずれの、縦に対する比。斜体に見せる字は 0.2〜0.3） */
 const SKEW = 0.1;
+
+/** リンクにする URL（Web のページとメール。pdf.js は安全な URL だけを url に入れるが、ftp・tel などは開かない） */
+const LINK_URL = /^(?:https?|mailto):/i;
+
+type PdfDocumentProxy = Awaited<ReturnType<typeof import("pdfjs-dist").getDocument>["promise"]>;
+type PdfPageProxy = Awaited<ReturnType<PdfDocumentProxy["getPage"]>>;
+
+/**
+ * ページのリンク（Link の注釈）の範囲と行き先。行き先は Web のページか、同じ PDF のページ（とその中の上端）。
+ * ほかの PDF・添付ファイル・「次のページ」などの操作へのリンクは除く。範囲は、注釈に四角形の並び（QuadPoints）があればそれを使う
+ */
+async function linksOf(doc: PdfDocumentProxy, page: PdfPageProxy, dests: Map<string, Promise<PdfLink | null>>): Promise<{ box: PdfBox; link: PdfLink }[]> {
+  const out: { box: PdfBox; link: PdfLink }[] = [];
+  const annotations: { subtype?: string; url?: unknown; dest?: unknown; rect?: number[]; quadPoints?: ArrayLike<number> }[] = await page
+    .getAnnotations({ intent: "display" })
+    .catch(() => []);
+  for (const a of annotations) {
+    if (a.subtype !== "Link" || !a.rect) continue;
+    let link: PdfLink | null = null;
+    if (typeof a.url === "string" && LINK_URL.test(a.url)) link = { url: a.url };
+    else if (typeof a.dest === "string") {
+      let found = dests.get(a.dest);
+      if (!found) dests.set(a.dest, (found = doc.getDestination(a.dest).then((d) => destOf(doc, d), () => null)));
+      link = await found;
+    } else if (Array.isArray(a.dest)) link = await destOf(doc, a.dest);
+    if (!link) continue;
+    for (const box of boxesOf(a.rect, a.quadPoints)) out.push({ box, link });
+  }
+  return out;
+}
+
+/** 行き先の配列（[ページ, 種類, ...引数]）から、ページ（0 から）と上端。ページは参照か番号（0 から） */
+async function destOf(doc: PdfDocumentProxy, dest: unknown): Promise<PdfLink | null> {
+  if (!Array.isArray(dest)) return null;
+  const [ref, kind, ...args] = dest as [unknown, { name?: string } | undefined, ...unknown[]];
+  let page: number;
+  try {
+    page = typeof ref === "number" ? ref : ref && typeof ref === "object" ? await doc.getPageIndex(ref as Parameters<PdfDocumentProxy["getPageIndex"]>[0]) : -1;
+  } catch {
+    return null;
+  }
+  if (!Number.isInteger(page) || page < 0 || page >= doc.numPages) return null;
+  // 上端: XYZ は [左, 上, 拡大率]、FitH・FitBH は [上]、FitR は [左, 下, 右, 上]。Fit・FitV・FitB は上端がない
+  const top = { XYZ: args[1], FitH: args[0], FitBH: args[0], FitR: args[3] }[kind?.name ?? ""];
+  return typeof top === "number" && Number.isFinite(top) ? { page, top } : { page };
+}
+
+/** 注釈の範囲。QuadPoints（4 点 8 数ずつ）があれば四角形ごと、なければ Rect */
+function boxesOf(rect: number[], quads: ArrayLike<number> | undefined): PdfBox[] {
+  const boxes: PdfBox[] = [];
+  if (quads && quads.length >= 8) {
+    for (let q = 0; q + 8 <= quads.length; q += 8) {
+      const xs = [quads[q]!, quads[q + 2]!, quads[q + 4]!, quads[q + 6]!];
+      const ys = [quads[q + 1]!, quads[q + 3]!, quads[q + 5]!, quads[q + 7]!];
+      boxes.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+    }
+    if (boxes.length) return boxes;
+  }
+  const [x0, y0, x1, y1] = rect as [number, number, number, number];
+  return [[Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)]];
+}
 
 /**
  * ページのフォントの名前と pdf.js の書体の種類（fontName ごと）。名前は fontExtraProperties のときだけ返り、

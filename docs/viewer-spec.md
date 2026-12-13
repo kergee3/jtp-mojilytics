@@ -27,7 +27,7 @@
 
 | 項目 | 内容 |
 |------|------|
-| ソース | `viewer/`（`index.html`・`main.tsx`・`App.tsx`・`style.css`、`loaders/` に形式ごとの読み込み: `text.ts`・`markdown.ts`・`pdf.ts`、PDF の図: `PdfFigure.tsx`、PDF の行の書体: `PdfLine.tsx`）。UI は拡張機能と同じ Preact。拡張機能と共通の処理は、PDF の行のつなぎ直し（`src/core/pdf-text.ts`）と pdf.js での取り出し（`src/shared/pdf-read.ts`）|
+| ソース | `viewer/`（`index.html`・`main.tsx`・`App.tsx`・`style.css`、`loaders/` に形式ごとの読み込み: `text.ts`・`markdown.ts`・`pdf.ts`、PDF の図: `PdfFigure.tsx`、PDF の行の書体とリンク: `PdfLine.tsx`、ページの中へのリンク: `links.ts`）。UI は拡張機能と同じ Preact。拡張機能と共通の処理は、PDF の行のつなぎ直し（`src/core/pdf-text.ts`）と pdf.js での取り出し（`src/shared/pdf-read.ts`）|
 | ビルド | `npm run viewer:build`（`vite build --config viewer/vite.config.ts`）。WXT とは別の Vite の設定で、出力は `.output/viewer`。`base: "./"` なので、どのパスに置いても動く。アイコンは拡張機能と同じ `public/icon/` を使う。pdf.js の Worker と日本語の CMap は、拡張機能と同じ一覧（`scripts/pdfjs-assets.ts`）を `pdf/` に置く。図の画像の復号の WebAssembly（`openjpeg.wasm`・`jbig2.wasm`。約 320KB）は、ビューアーにだけ `pdf/wasm/` に置く。pdf.js の本体は PDF を開いたときだけ読み込む（別のファイルに分かれる）。開発中は `npm run viewer:dev`（Worker と CMap は node_modules から返す）。Pages に出さずに手元で試す手順は [development.md](development.md) の「I. ビューアーを手元で試す」 |
 | 公開 | `.github/workflows/pages.yml`。`viewer/`・`src/`・アイコン・依存関係を変えたときと、手動で実行したときに、型チェック・単体テスト・ビルドをして Pages に置く |
 | CSP | `index.html` の `<meta>` で `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https: http: data: blob:; object-src 'none'; base-uri 'none'`。スクリプトは自分の出どころのものだけ。`connect-src` の `https:`・`http:` は URL を入力して開くため（V5。Pages は https なので、http の URL はブラウザーが読ませない。`http:` は手元のサーバーで動かすときのため） |
@@ -87,7 +87,10 @@
 - ツールバーで「整形」と「元の文字」を切り替えられる（既定は整形）。「元の文字」は 4.1 のテキストと同じ表示（`#`・`*` も数える）。切り替えると、mojilytics は「ページが変更されました」と知らせる
 - 日本語の文字どうしの間の改行（ソフト改行）は、行末・行頭の空白と一緒に取り除く。整形すると段落の中の改行は空白として表示され、「シス テム」のように語が切れるため（PDF の行のつなぎ直しと同じ考え方。日本語の文字は `pdf-text.ts` の `JA` と同じ）。改行の前後の文字が強調・リンクの中にあっても見る。英語の語の間の改行と、コード（`<pre>`・`<code>`）の中の改行は残す
 - 画像は、ファイルの中の `data:` の画像だけを表示する（相対パスの画像は読めず、外部の画像は読みに行かない）。ほかの画像は「［画像: <代替テキスト>］」に置き換える。この表示には `data-mojilytics-ui` を付け、数えない
-- リンクは新しいタブで開く（`target="_blank"`・`rel="noopener noreferrer"`）
+- リンクは新しいタブで開く（`target="_blank"`・`rel="noopener noreferrer"`）。ただし、次のものは違う扱いにする（2.2.0 から）
+  - **ページの中へのリンク**（`#` で始まるもの）: 同じタブで、行き先の見出しまでスクロールする（`links.ts`。ツールバーの下に見えるようにする）。ビューアーの URL の `#` は変えない（`#` は mojilytics からの受け渡しに使う）
+  - **見出しの id**: 見出しに GitHub と同じ作り方の id を付ける（小文字にし、文字・数字・空白・ハイフン・下線のほかを除き、空白をハイフンにする。同じものが続けば `-1`・`-2`。日本語は残す）。Markdown の中の HTML の id と一緒に、前に `user-content-` を付ける（ビューアーの画面の id と重ねない。GitHub と同じ）。リンクの `#使い方` は `user-content-使い方` を探し、なければ小文字にして探し、なければ `<a name>` を探す
+  - **相対パスのリンク**（`./other.md` など）: URL で開いたファイルなら、その URL（リダイレクトの後）を基準にして新しいタブで開く。手元のファイルでは開けないので、リンクにしない（`href` を外し、点線の下線と「手元のファイルの中の相対パスのリンクは開けません」のツールチップを付ける。文字は残し、数える）
 - 文字コードは 4.1 と同じく判定し、切り替えられる
 
 ### 4.3 URL（V5）
@@ -132,6 +135,7 @@ Chrome で開いた PDF（CORS を許さないサーバーのもの・ログイ�
 - **書体**（2.2.0 から。spec.md 3.6 の「書体」）: 行は `<p>` のまま、書体の違う所を `<b>`（太字）・`<i>`（斜体）・`<u>`（下線）と、大きさ・書体の種類の `<span>` で包む。どれもインラインの要素なので、mojilytics のブロックの境界にならず、数・単語・検索は変わらない。見出しを `<h2>` などの見出しの要素にはしない。字の形は PDF のものを使わず、端末のフォントのテキストで描く
   - 大きさ: PDF の本文のいちばん多い大きさを、ビューアーの本文の大きさ（14px）にする。ほかの字は本文に対する比（0.05 刻み。0.75〜2.5 倍に収め、差が 8% 未満なら本文と同じ）で大きく・小さくする。行の `<p>` に行の中でいちばん多い大きさを付け、違う所だけ `<span>` に付ける。表のセルの行も同じ比
   - 書体の種類: 本文のいちばん多い種類を `<article>` に（`pdf-serif`・`pdf-sans`・`pdf-mono`）、違う所だけ `<span>` に付ける。明朝は Yu Mincho・ヒラギノ明朝・Noto Serif JP、ゴシックはビューアーの本文と同じ、等幅は Cascadia Mono・Consolas など
+- **リンク**（2.2.0 から。spec.md 3.6 の「リンク」）: リンクの字を `<a>` で包む（インラインの要素なので、数は変わらない）。Web のページ（注釈のリンクと文の中の URL）は新しいタブで開く。同じ PDF のページへのリンクは、`href` を `#page-n` にし、行き先のページと上端を `data-pdf-page`・`data-pdf-top` に持つ。クリックすると、ビューアーの URL の `#` を変えずに、行き先の行・表・図（上端が行き先の上端 + 10pt より下にあるもののうち、いちばん上のもの。上端がなければページの始め）がツールバーのすぐ下に来るまでスクロールする（`links.ts`）
 - **図**（2.2.0 から。spec.md 3.6 の「図」）: ページに貼られた画像は、見分けた位置に `<figure class="pdf-figure">` を置き、画面に入る少し前（800px 手前）に、その外枠の部分を pdf.js で描いて `<img>`（PNG）にする。描く前は図の縦横の比で場所を取るので、描いても下の行が動かない。描くのは 1 つずつ、細かさは 1pt を 4/3px × 画面の倍率（3 まで）、1 枚 400 万ピクセルまで。図には文字がないので、mojilytics の数は変わらない。描けなかったときの説明（「図を表示できませんでした。」）には `data-mojilytics-ui` を付け、数えない
   - 図を描くために、PDF を閉じずに pdf.js の Worker に置いておく（図のない PDF・文字のない PDF は、読み終えたら閉じる）。別のファイルを開いたら閉じる
   - JPEG 2000・JBIG2 の画像は、pdf.js の WebAssembly で復号する（`pdf/wasm/`。復号は Worker の中なので、ページの CSP は変えない）。拡張機能は画像を描かないので、WebAssembly を入れない

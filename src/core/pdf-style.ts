@@ -7,8 +7,9 @@
 // - 斜体: フォントの名前（Italic・Oblique）と、斜めに傾けた字
 // - 下線: 字の基準線のすぐ下の横線で、両端が字の範囲の中にあり、縦の線に接していないもの（表の罫線ではない）
 // - 明朝・ゴシック・等幅: フォントの名前。分からなければ pdf.js の書体の種類（ただし等幅は名前で分かるときだけ）
+// - リンク: PDF の Link の注釈の範囲に入る字（spec 3.6 の「リンク」。書体と同じく字ごとに引き継ぐ）
 
-import type { PdfFontFamily, PdfPageText, PdfRule, PdfTextItem, PdfTextStyle } from "./pdf-text";
+import type { PdfFontFamily, PdfLink, PdfPageText, PdfRule, PdfTextItem, PdfTextStyle } from "./pdf-text";
 
 /** 太字のフォントの名前（太さの名前・ヒラギノなどの W6〜W12）。HG の UB・E（HGSoeiKakugothicUB・HGPGothicE）は大文字で見る */
 const BOLD_NAME = /bold|black|heavy|semi-?bold|demi-?bold|extra-?bold|ultra-?bold|(?:^|[^a-z])W(?:[6-9]|1[0-2])(?![0-9])/i;
@@ -35,6 +36,10 @@ const MAX_RULES = 5000;
 const LOOKAHEAD = 20;
 /** 突き合わせで、合わない字がこの割合を超えたら、そのページの縁取りの太字は見ない */
 const MAX_MISMATCH = 0.1;
+/** リンクの範囲からはみ出してよい幅（pt） */
+const LINK_SLACK = 1;
+/** 字の高さのうち、リンクの範囲に入るかを見る所（基準線からの高さの比。字の中ほど） */
+const LINK_PROBE = 0.35;
 
 /** フォントの名前（subset の印 ABCDEF+ を除いたもの）から、太字・斜体・書体の種類 */
 export function fontStyle(name: string | undefined, fallback?: string): { bold: boolean; italic: boolean; family?: PdfFontFamily } {
@@ -54,23 +59,27 @@ function familyOf(name: string, fallback?: string): PdfFontFamily | undefined {
 /** 断片に書体を付けたもの（ページの断片を写す。元の断片は変えない） */
 export function styledItems(page: PdfPageText): PdfTextItem[] {
   const interned = new Map<string, PdfTextStyle>();
+  const linkIds = new Map<PdfLink, number>();
   const intern = (s: PdfTextStyle) => {
-    const key = `${s.size}|${+s.bold}|${+s.italic}|${+s.underline}|${s.family ?? ""}`;
+    if (s.link && !linkIds.has(s.link)) linkIds.set(s.link, linkIds.size);
+    const key = `${s.size}|${+s.bold}|${+s.italic}|${+s.underline}|${s.family ?? ""}|${s.link ? linkIds.get(s.link) : ""}`;
     let found = interned.get(key);
     if (!found) interned.set(key, (found = s));
     return found;
   };
   const stroked = page.strokes?.length ? strokedUnits(page.items, page.strokes) : null;
   const underlined = page.rules?.length ? underlinedUnits(page.items, page.rules) : new Map<number, boolean[]>();
+  const linked = page.links?.length ? linkedUnits(page.items, page.links) : new Map<number, (PdfLink | undefined)[]>();
   return page.items.map((it, i) => {
     const font = it.font ? page.fonts?.[it.font] : undefined;
     const f = fontStyle(font?.name, font?.family);
     const style = intern({ size: Math.round(it.height * 10) / 10, bold: f.bold, italic: f.italic || !!it.skewed, underline: false, family: f.family });
     const bold = stroked?.get(i);
     const under = underlined.get(i);
-    if (!bold && !under) return { ...it, style };
+    const links = linked.get(i);
+    if (!bold && !under && !links) return { ...it, style };
     const unitStyles = Array.from({ length: it.str.length }, (_, k) =>
-      intern({ ...style, bold: style.bold || !!bold?.[k], underline: !!under?.[k] }),
+      intern({ ...style, bold: style.bold || !!bold?.[k], underline: !!under?.[k], ...(links?.[k] && { link: links[k] }) }),
     );
     return { ...it, style, unitStyles };
   });
@@ -156,5 +165,40 @@ function underlinedUnits(items: PdfTextItem[], rules: PdfRule[]): Map<number, bo
       });
     }
   }
+  return out;
+}
+
+/**
+ * リンクの範囲に入る字の、断片ごとのリンク（str の UTF-16 の単位ごと）。字の位置は、字の幅を等しいとみなして決め、
+ * 字の中ほどの点が範囲に入れば、そのリンクの字にする（範囲が重なっていれば、先の注釈）
+ */
+function linkedUnits(items: PdfTextItem[], links: NonNullable<PdfPageText["links"]>): Map<number, (PdfLink | undefined)[]> {
+  const out = new Map<number, (PdfLink | undefined)[]>();
+  items.forEach((it, i) => {
+    if (it.vertical || it.rotated || !it.str.trim()) return;
+    const top = it.y + Math.max(it.height, 1);
+    const near = links.filter(
+      ({ box }) => box[0] - LINK_SLACK < it.x + it.width && box[2] + LINK_SLACK > it.x && box[1] - LINK_SLACK < top && box[3] + LINK_SLACK > it.y,
+    );
+    if (!near.length) return;
+    const chars = [...it.str];
+    const step = it.width / chars.length;
+    const cy = it.y + it.height * LINK_PROBE;
+    const marks: (PdfLink | undefined)[] = Array.from({ length: it.str.length }, () => undefined);
+    let unit = 0;
+    let any = false;
+    chars.forEach((ch, k) => {
+      const cx = it.x + step * (k + 0.5);
+      const hit = near.find(
+        ({ box }) => cx >= box[0] - LINK_SLACK && cx <= box[2] + LINK_SLACK && cy >= box[1] - LINK_SLACK && cy <= box[3] + LINK_SLACK,
+      );
+      if (hit) {
+        any = true;
+        for (let u = 0; u < ch.length; u++) marks[unit + u] = hit.link;
+      }
+      unit += ch.length;
+    });
+    if (any) out.set(i, marks);
+  });
   return out;
 }

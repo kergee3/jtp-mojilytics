@@ -208,6 +208,50 @@ test("styles.pdf: 太字・斜体・下線・字の大きさ・明朝の段落�
   expect(await total(panel)).toBe(pdfTotal);
 });
 
+test("links.pdf: Web のページへのリンクと文の中の URL は新しいタブで開き、同じ PDF のページへのリンクはその行までスクロールする。数はパネルの PDF の分析と同じ", async ({
+  context,
+  extensionId,
+  origin,
+}) => {
+  const ext = await openTarget(context, extensionId, `${origin}/pdf/links.pdf`);
+  await expect(ext.panel.getByTestId("pdf-label")).toHaveText("PDF・3 ページ");
+  const pdfTotal = await total(ext.panel);
+
+  const viewer = await openViewer(context, origin, await pdfFile(origin, "links"));
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("PDF・3 ページ");
+  const body = viewer.locator(".pdf-body");
+  // リンクの注釈の字だけをリンクにする
+  const guide = body.getByRole("link", { name: "利用の手引き" });
+  await expect(guide).toHaveAttribute("href", "https://example.com/guide");
+  await expect(guide).toHaveAttribute("target", "_blank");
+  await expect(body.locator("p").filter({ has: viewer.getByRole("link", { name: "利用の手引き" }) })).toHaveText("詳しくは利用の手引きを見てください。");
+  // 文の中に書かれた URL もリンクにする
+  const manual = body.getByRole("link", { name: "https://example.org/manual" });
+  await expect(manual).toHaveAttribute("href", "https://example.org/manual");
+  await expect(manual).toHaveAttribute("target", "_blank");
+
+  // 同じ PDF のページへのリンクは、行き先の行がツールバーのすぐ下に来るまでスクロールする。ビューアーの URL の # は変えない
+  const toSummary = body.getByRole("link", { name: "まとめの節へ移る" });
+  await expect(toSummary).toHaveAttribute("data-pdf-page", "1");
+  await expect(toSummary).not.toHaveAttribute("target", /./);
+  const heading = viewer.locator('.pdf-page[data-page="2"] p').filter({ hasText: /^まとめ$/ });
+  await expect(heading).toHaveCount(1);
+  const nearTop = () =>
+    heading.evaluate((el) => {
+      const bar = document.querySelector<HTMLElement>(".toolbar")!.getBoundingClientRect().bottom;
+      const top = el.getBoundingClientRect().top;
+      return top >= bar - 1 && top <= bar + 40;
+    });
+  expect(await nearTop()).toBe(false);
+  await toSummary.click();
+  await expect.poll(nearTop).toBe(true);
+  expect(await viewer.evaluate(() => location.hash)).toBe("");
+
+  // リンクはインラインの要素なので、数は変わらない
+  const panel = await openPanelFor(context, extensionId, viewer);
+  expect(await total(panel)).toBe(pdfTotal);
+});
+
 test("文字のない PDF・パスワード付きの PDF は、理由を示す", async ({ context, origin }) => {
   const viewer = await openViewer(context, origin, await pdfFile(origin, "image-only"));
   await expect(viewer.getByTestId("error")).toHaveText("この PDF には文字のデータがありません（画像だけの PDF など）。");
