@@ -37,5 +37,8 @@
     "preact": "^11.2.0",
     "wink-eng-lite-web-model": "^1.8.1",
     "wink-nlp": "^2.4.0"
+  },
+  "overrides": {
+    "css-what": "^8.1.0"
   }
 }
