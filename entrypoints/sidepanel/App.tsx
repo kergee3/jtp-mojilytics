@@ -41,7 +41,15 @@ import { PDF_MESSAGES, PdfReadError, readPdfText } from "./pdf-reader";
 import { decodeBase64, encodeBase64 } from "@/src/shared/base64";
 import { handoffFileName, handoffUrl } from "@/src/bridge/handoff";
 import { viewerPermission, type ViewerInfo } from "@/src/bridge/viewers";
-import { HANDOFF_MESSAGES, isHandoffTab, permissionMessage, resolvePdfViewer, waitForTabComplete, type PendingHandoff } from "./viewer-handoff";
+import {
+  HANDOFF_MESSAGES,
+  isHandoffTab,
+  permissionMessage,
+  reanalyzeOnUpdate,
+  resolvePdfViewer,
+  waitForTabComplete,
+  type PendingHandoff,
+} from "./viewer-handoff";
 import { fetchPdf, type PdfFetchError } from "@/src/shared/pdf-fetch";
 import { PdfSearch } from "./pdf-search";
 
@@ -259,6 +267,8 @@ export function App() {
   const [pdfViewer, setPdfViewer] = useState<ViewerInfo | null>(null);
   /** 渡そうとしている PDF。開いたビューアーのタブを分析するときに、先に渡す */
   const pendingHandoff = useRef<PendingHandoff | null>(null);
+  /** PDF を渡して、ビューアーの返事を待っているタブ（その間は、読み込みの完了で分析し直さない。reanalyzeOnUpdate） */
+  const handoffTabId = useRef<number | null>(null);
   /** 「ビューアーで開く」を押してから、新しいタブを開くまで（ボタンを押せなくする） */
   const [openingViewer, setOpeningViewer] = useState(false);
   /** 「ビューアーで開く」で、タブを開けなかった理由（権限が許可されなかったなど） */
@@ -378,6 +388,7 @@ export function App() {
     };
     pdfMode.current = false;
     pdfSearch.current = null;
+    handoffTabId.current = null; // 前の分析の受け渡しはやめる
     connection.current?.close(); // Content Script はハイライトを消す
     connection.current = null;
     setState({ status: "analyzing" });
@@ -399,12 +410,15 @@ export function App() {
       return;
     }
     targetTabId.current = target.id;
-    // 「ビューアーで開く」で開いたタブ（spec 3.7）: 読み込みが終わるのを待ち、分析の前に PDF を渡す
+    // 「ビューアーで開く」で開いたタブ（spec 3.7）: 読み込みが終わるのを待ち、分析の前に PDF を渡す。
+    // 返事が届くまでは、そのタブの読み込みの完了で分析し直さない（reanalyzeOnUpdate）
     const handoff = pendingHandoff.current && isHandoffTab(target, pendingHandoff.current) ? pendingHandoff.current : null;
+    handoffTabId.current = handoff ? target.id : null;
     if (handoff) {
       update({ status: "analyzing", handoff: true });
       if (target.status !== "complete" && !(await waitForTabComplete(target.id))) {
         if (gen === generation.current && pendingHandoff.current === handoff) pendingHandoff.current = null;
+        if (gen === generation.current) handoffTabId.current = null;
         update({ status: "error", message: HANDOFF_MESSAGES.timeout });
         return;
       }
@@ -459,6 +473,7 @@ export function App() {
           } else if (msg.type === "handoffResult") {
             if (!handoff || msg.token !== handoff.token) return;
             if (pendingHandoff.current === handoff) pendingHandoff.current = null;
+            handoffTabId.current = null;
             if (msg.result !== "shown") {
               setState({ status: "error", message: HANDOFF_MESSAGES[msg.result], ...(msg.message ? { detail: msg.message } : {}) });
               return;
@@ -555,7 +570,7 @@ export function App() {
       if (info.windowId === windowId) void analyze();
     };
     const onUpdated = (tabId: number, info: chrome.tabs.OnUpdatedInfo) => {
-      if (tabId === targetTabId.current && info.status === "complete") void analyze();
+      if (reanalyzeOnUpdate(tabId, info.status, targetTabId.current, handoffTabId.current)) void analyze();
     };
     const onMessage = (msg: BackgroundToPanel) => {
       if (msg.type === "actionClicked") void analyze();

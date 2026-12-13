@@ -39,6 +39,16 @@ export function isHandoffTab(tab: chrome.tabs.Tab, pending: PendingHandoff): boo
   }
 }
 
+/**
+ * タブの読み込みの完了（tabs.onUpdated の status: "complete"）で、分析し直すか。対象のタブだけ。ただし、PDF を渡して
+ * ビューアーの返事を待っているタブ（handoffTabId）は除く: ビューアーは受け取るとすぐ URL の番号を消し（history.replaceState）、
+ * Chrome はそれも読み込みの完了として知らせる。分析し直すと受け渡しの分析をやめ、PDF を表示し終える前のページ（0 文字）を数えて、
+ * 表示し終えると「ページが変更されました」になる（大きな PDF で起きた）。そのタブは、返事が届いてから分析する
+ */
+export function reanalyzeOnUpdate(tabId: number, status: string | undefined, targetTabId: number | null, handoffTabId: number | null): boolean {
+  return status === "complete" && tabId === targetTabId && tabId !== handoffTabId;
+}
+
 /** タブの読み込みが終わるまで待つ。終わったら真、閉じられた・時間内に終わらなければ偽 */
 export function waitForTabComplete(tabId: number, timeoutMs = HANDOFF_TIMEOUT_MS): Promise<boolean> {
   return new Promise((resolve) => {
