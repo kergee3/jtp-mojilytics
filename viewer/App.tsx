@@ -329,9 +329,11 @@ export function App() {
           <article class={["pdf-body", familyClass(pdf.view.bodyStyle.family)].filter(Boolean).join(" ")}>
             {pdf.view.pages.map((page, i) => (
               <section key={i} class="pdf-page" data-page={i + 1}>
-                <h2 class="page-number" data-mojilytics-ui="">
-                  {fmt(i + 1)} ページ
-                </h2>
+                {i > 0 && (
+                  // ページの区切り。番号は CSS の生成内容で描き、テキストを持たない。ページをまたいで選んでコピーしても、
+                  // 区切りと番号は入らず、前後の文だけが入る（viewer-spec 4.4）
+                  <h2 class="page-break" data-mojilytics-ui="" data-label={fmt(i + 1)} aria-label={`${fmt(i + 1)} ページ`} />
+                )}
                 {page.blocks.map((block, j) =>
                   typeof block === "string" ? (
                     <p key={j}>{block}</p>

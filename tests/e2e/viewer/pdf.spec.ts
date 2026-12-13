@@ -28,6 +28,31 @@ test("PDF をページごとのテキストにし、ヘッダー・フッター�
   const pages = viewer.locator(".pdf-page");
   await expect(pages).toHaveCount(3);
   await expect(pages.first().locator("p").first()).toHaveText("春の行事");
+  // ページの区切りは 2 ページ目から。破線の中央に番号だけを、テキストではなく CSS の生成内容で描く
+  await expect(pages.first().locator(".page-break")).toHaveCount(0);
+  const breaks = viewer.locator(".page-break");
+  await expect(breaks).toHaveCount(2);
+  await expect(breaks.first()).toHaveText("");
+  await expect(breaks.first()).toHaveAttribute("aria-label", "2 ページ");
+  expect(await breaks.first().evaluate((el) => getComputedStyle(el, "::before").content)).toBe('"2"');
+  // ページをまたいで選んでコピーすると、区切りと番号は入らず、前後の文だけが入る
+  const last = await pages.nth(0).locator("p").last().textContent();
+  const first = await pages.nth(1).locator("p").first().textContent();
+  await viewer.bringToFront();
+  const copied = await viewer.evaluate(async () => {
+    const [one, two] = document.querySelectorAll(".pdf-page");
+    const from = [...one!.querySelectorAll("p")].at(-1)!;
+    const to = two!.querySelector("p")!;
+    const range = document.createRange();
+    range.setStart(from, 0);
+    range.setEnd(to, to.childNodes.length);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    document.execCommand("copy");
+    getSelection()!.removeAllRanges();
+    return navigator.clipboard.readText();
+  });
+  expect(copied.replace(/\r\n/g, "\n").replace(/\n+/g, "\n").trim()).toBe(`${last}\n${first}`);
   // ヘッダー・フッターは <main> の外に、ページごとに置く
   await expect(viewer.locator("main").getByText("みなと町だより")).toHaveCount(0);
   const margins = viewer.getByTestId("pdf-margins");
@@ -89,7 +114,7 @@ test("table.pdf: 罫線で囲まれた表を、結合セルも含めて表の形
   const page = viewer.locator(".pdf-page");
   // 題名・前の段落・表・備考の順
   await expect(page.locator(":scope > p, :scope > table")).toHaveCount(4);
-  await expect(page.locator(":scope > *").nth(3)).toHaveJSProperty("tagName", "TABLE");
+  await expect(page.locator(":scope > *").nth(2)).toHaveJSProperty("tagName", "TABLE");
   const rows = page.locator(".pdf-table tr");
   await expect(rows).toHaveCount(4);
   expect(await rows.evaluateAll((trs) => trs.map((tr) => [...tr.children].map((td) => {
@@ -123,8 +148,8 @@ test("figure.pdf: ページに貼られた画像を、本文の間に図とし�
   const page = viewer.locator(".pdf-page");
   // 題名・前の段落・図・図の題・後の段落の順。アイコンは図にしない
   await expect(page.locator(":scope > p, :scope > figure")).toHaveCount(5);
-  await expect(page.locator(":scope > *").nth(3)).toHaveJSProperty("tagName", "FIGURE");
-  await expect(page.locator(":scope > *").nth(4)).toHaveText("図 1 連携の概要");
+  await expect(page.locator(":scope > *").nth(2)).toHaveJSProperty("tagName", "FIGURE");
+  await expect(page.locator(":scope > *").nth(3)).toHaveText("図 1 連携の概要");
   const img = viewer.getByTestId("pdf-figure").locator("img");
   await expect(img).toHaveJSProperty("complete", true);
   // 図の部分だけを描いた: 真ん中は黄色、角に近い所は青（元の canvas の色）

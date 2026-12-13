@@ -118,7 +118,7 @@ Chrome で開いた PDF（CORS を許さないサーバーのもの・ログイ�
 ```
 <main>
   <article class="pdf-body">
-    <section class="pdf-page">  <h2 data-mojilytics-ui>1 ページ</h2>  <p>行</p> <p style="font-size:1.5em"><b>見出し</b></p> <p>行の中の<b>太字</b>と<span class="pdf-serif">明朝</span></p>  <table class="pdf-table">…</table>  <figure class="pdf-figure"><img></figure>  …  </section>
+    <section class="pdf-page">  <h2 class="page-break" data-mojilytics-ui aria-label="2 ページ"></h2>（2 ページ目から）  <p>行</p> <p style="font-size:1.5em"><b>見出し</b></p> <p>行の中の<b>太字</b>と<span class="pdf-serif">明朝</span></p>  <table class="pdf-table">…</table>  <figure class="pdf-figure"><img></figure>  …  </section>
     <section class="pdf-page"> … </section>
   </article>
 </main>
@@ -127,7 +127,7 @@ Chrome で開いた PDF（CORS を許さないサーバーのもの・ログイ�
 </aside>
 ```
 
-- **ページ**: ページごとに `<section>` にし、ページ番号の見出しを付ける（見出しには `data-mojilytics-ui` を付け、数えない）。つなぎ直した行は 1 行ずつ `<p>` にする（行の間はブロックの境界になり、語がまたがない。パネルの PDF の分析で、行の間の改行を区切りにするのと同じ）
+- **ページ**: ページごとに `<section>` にする。2 ページ目からは、先頭にページの区切りを置き、破線の中央にページ番号（数字だけ）を出す。番号は CSS の生成内容（`::before` の `content`）で描き、区切りはテキストを持たない（`user-select: none`）。そのため、ページをまたいで選んでコピーしても、区切りと番号は入らず、前後の文だけが入る。区切りは見出し（`<h2>`）にして、読み上げでは「n ページ」と読む（`aria-label`）。`data-mojilytics-ui` を付け、数えない。つなぎ直した行は 1 行ずつ `<p>` にする（行の間はブロックの境界になり、語がまたがない。パネルの PDF の分析で、行の間の改行を区切りにするのと同じ）
 - **表**（2.2.0 の拡張機能と同じ組み立て。spec.md 3.6 の「表」）: 罫線で囲まれた表は `<table class="pdf-table">` にし、結合セルは `rowspan`・`colspan` にする。セルの中のつないだ行は 1 行ずつ `<p>` にする。セル（`<td>`）はブロックの境界になるので、セルの間で語がつながらない。表の中の文字は、パネルの PDF の分析と同じものなので、数も同じ
 - **書体**（2.2.0 から。spec.md 3.6 の「書体」）: 行は `<p>` のまま、書体の違う所を `<b>`（太字）・`<i>`（斜体）・`<u>`（下線）と、大きさ・書体の種類の `<span>` で包む。どれもインラインの要素なので、mojilytics のブロックの境界にならず、数・単語・検索は変わらない。見出しを `<h2>` などの見出しの要素にはしない。字の形は PDF のものを使わず、端末のフォントのテキストで描く
   - 大きさ: PDF の本文のいちばん多い大きさを、ビューアーの本文の大きさ（14px）にする。ほかの字は本文に対する比（0.05 刻み。0.75〜2.5 倍に収め、差が 8% 未満なら本文と同じ）で大きく・小さくする。行の `<p>` に行の中でいちばん多い大きさを付け、違う所だけ `<span>` に付ける。表のセルの行も同じ比
