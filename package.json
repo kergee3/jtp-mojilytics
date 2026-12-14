@@ -23,7 +23,6 @@
     "@preact/preset-vite": "^2.10.6",
     "@types/chrome": "^0.3.8",
     "@types/node": "^22.20.7",
-    "fflate": "^0.8.3",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2",
@@ -32,6 +31,7 @@
   "dependencies": {
     "@patdx/kuromoji": "^1.0.4",
     "dompurify": "^3.5.1",
+    "fflate": "^0.8.4",
     "marked": "^18.4.1",
     "pdfjs-dist": "^6.5.438",
     "preact": "^11.2.0",

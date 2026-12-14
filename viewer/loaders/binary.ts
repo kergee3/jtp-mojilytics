@@ -6,8 +6,8 @@
 export type BinaryKind = "image" | "other";
 
 export const BINARY_MESSAGES: Record<BinaryKind, string> = {
-  image: "画像のファイルは開けません。開けるのはテキスト・Markdown・PDF のファイルです。",
-  other: "このファイルは文字のファイルではないため、開けません。開けるのはテキスト・Markdown・PDF のファイルです。",
+  image: "画像のファイルは開けません。開けるのはテキスト・Markdown・PDF・Word（.docx）のファイルです。",
+  other: "このファイルは文字のファイルではないため、開けません。開けるのはテキスト・Markdown・PDF・Word（.docx）のファイルです。",
 };
 
 /**
@@ -25,7 +25,7 @@ const SIGNATURES: [at: number, bytes: (number | null)[], kind: BinaryKind][] = [
   [4, [0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66], "image"], // ftypavif
   [4, [0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63], "image"], // ftypheic
   [4, [0x66, 0x74, 0x79, 0x70], "other"], // ftyp（MP4・MOV など）
-  [0, [0x50, 0x4b, 0x03, 0x04], "other"], // ZIP（docx・xlsx・pptx も）
+  [0, [0x50, 0x4b, 0x03, 0x04], "other"], // ZIP（xlsx・pptx も。Word の文書（docx）は、ここより前に見分けて開く）
   [0, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], "other"], // 古い Office の文書（doc・xls・ppt）
   [0, [0x1f, 0x8b], "other"], // gzip
   [0, [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c], "other"], // 7z

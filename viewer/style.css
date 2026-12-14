@@ -195,6 +195,51 @@ main {
 .markdown-body .image-skipped {
   color: var(--muted);
 }
+/* Word の文書（viewer-spec 4.7）。段落番号の段階は字下げで表す（番号は本文の文字） */
+.docx-body p {
+  margin: 0 0 0.6em;
+}
+.docx-body .docx-list[data-level="1"] { margin-left: 2em; }
+.docx-body .docx-list[data-level="2"] { margin-left: 4em; }
+.docx-body .docx-list[data-level="3"] { margin-left: 6em; }
+.docx-body .docx-list[data-level="4"] { margin-left: 8em; }
+.docx-body .docx-list[data-level="5"],
+.docx-body .docx-list[data-level="6"],
+.docx-body .docx-list[data-level="7"],
+.docx-body .docx-list[data-level="8"] { margin-left: 10em; }
+.docx-body td p {
+  margin: 0;
+}
+.docx-tab {
+  white-space: pre;
+}
+.docx-textbox {
+  margin: 0 0 0.6em;
+  padding: 8px 12px;
+  border: 1px dashed var(--border);
+}
+.docx-page-break {
+  margin: 24px 0;
+  border: none;
+  border-top: 1px dashed var(--border);
+}
+.docx-notes {
+  margin-top: 2em;
+  padding-top: 0.5em;
+  border-top: 1px solid var(--border);
+  font-size: 90%;
+}
+.docx-notes h2 {
+  font-size: 1em;
+  border-bottom: none;
+  color: var(--muted);
+}
+.docx-note p {
+  margin: 0 0 0.3em;
+}
+.docx-margin p {
+  margin: 0;
+}
 /* PDF のテキスト表示（viewer-spec 4.4） */
 .pdf-info,
 .progress {

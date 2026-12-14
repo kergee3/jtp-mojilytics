@@ -15,7 +15,7 @@ export interface PastedContent {
 export type PastedFormat = { kind: "markdown" } | { kind: "html"; body: string } | { kind: "text" };
 
 export const PASTE_MESSAGES = {
-  empty: "貼り付けた内容に、開ける文字がありません。文字か、テキスト・Markdown・PDF のファイルをコピーしてから貼り付けてください。",
+  empty: "貼り付けた内容に、開ける文字がありません。文字か、テキスト・Markdown・PDF・Word（.docx）のファイルをコピーしてから貼り付けてください。",
   denied: "クリップボードを読めませんでした（ブラウザーが読み取りを許可していません）。この画面で Ctrl+V を押しても開けます。",
 } as const;
 

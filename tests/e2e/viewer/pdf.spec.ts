@@ -236,7 +236,7 @@ test("figure.pdf: 図の「コピー」で図を PNG の画像としてコピー
   await drop(true);
   await expect(viewer.getByTestId("error")).toHaveCount(0);
   await drop(false);
-  await expect(viewer.getByTestId("error")).toHaveText("画像のファイルは開けません。開けるのはテキスト・Markdown・PDF のファイルです。");
+  await expect(viewer.getByTestId("error")).toHaveText("画像のファイルは開けません。開けるのはテキスト・Markdown・PDF・Word（.docx）のファイルです。");
   // 表示中の PDF は残す
   await expect(viewer.getByTestId("file-name")).toHaveText("figure.pdf");
   await expect(figure).toHaveCount(1);

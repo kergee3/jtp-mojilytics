@@ -12,6 +12,7 @@ mojilytics ビューアー（ファイルビューアーの Web アプリ。[doc
 | [PDFium](https://pdfium.googlesource.com/pdfium/) の JBIG2 の復号（pdfjs-dist に含まれる WebAssembly、`pdf/wasm/jbig2.wasm`） | PDF の図の JBIG2 の画像の復号 | BSD 3-Clause License, Copyright 2014 The PDFium Authors と Apache License 2.0。pdf.js の組み込み部分は Apache License 2.0, Copyright 2026 Mozilla Foundation |
 | [marked](https://marked.js.org/) | Markdown の整形 | MIT License, Copyright (c) 2018+, MarkedJS, Copyright (c) 2011-2018, Christopher Jeffrey。元にした Markdown（Markdown.pl）は BSD 3-Clause License, Copyright © 2004, John Gruber |
 | [DOMPurify](https://github.com/cure53/DOMPurify) | Markdown の中の HTML の無害化 | Apache License 2.0 と Mozilla Public License 2.0 から Apache License 2.0 を選ぶ, (c) Cure53 and other contributors |
+| [fflate](https://github.com/101arrowz/fflate) | Word の文書（.docx。ZIP）の展開 | MIT License, Copyright (c) 2026 Arjun Barrett |
 | [Preact](https://preactjs.com/) | 画面の UI | MIT License, Copyright (c) 2015-present Jason Miller |
 
 ビューアーのアイコンは、拡張機能と同じもの（この拡張機能のライセンスに従う）です。

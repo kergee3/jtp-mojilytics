@@ -50,6 +50,7 @@ function licensesHtml(): string {
       { name: "PDFium の JBIG2 の復号（pdfjs-dist の jbig2.wasm）— BSD 3-Clause License・Apache License 2.0", text: jbig2LicenseText() },
       { name: "marked — MIT License（Markdown.pl の BSD License を含む）", text: read("node_modules/marked/LICENSE") },
       { name: "DOMPurify — Apache License 2.0（Mozilla Public License 2.0 との選択）", text: read("node_modules/dompurify/LICENSE") },
+      { name: "fflate — MIT License", text: read("node_modules/fflate/LICENSE") },
       { name: "Preact — MIT License", text: read("node_modules/preact/LICENSE") },
     ],
     { title: "mojilytics ビューアーのライセンス表記", notices: "ビューアーに含めているソフトウェア", license: "このビューアーのライセンス（MIT License）" },

@@ -5,6 +5,7 @@
 
 import type { BrowserContext, Page } from "@playwright/test";
 import { mkdtemp, writeFile } from "node:fs/promises";
+import { strToU8, zipSync } from "fflate";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect } from "../fixtures";
@@ -140,6 +141,45 @@ test("ビューアー: 生成した Markdown（100 万文字）", async ({ conte
     .join("\n\n");
   const file = { name: "large.md", mimeType: "text/markdown", buffer: Buffer.from(md) };
   const viewer = await openInViewer(context, origin, file, (v) => expect(v.locator("main h2").first()).toBeVisible({ timeout: 300_000 }), report);
+  const panel = await openPanel(context, extensionId, viewer, report);
+  await measureChars(panel, report);
+  console.log(JSON.stringify(report, null, 2));
+});
+
+/** 生成した Word の文書（chars 文字の段落。20 段落ごとに見出し、段落には段落番号） */
+function largeDocx(chars: number): Buffer {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const body = largeText(chars)
+    .split("\n")
+    .map((l, i) => {
+      const para = `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>${esc(l.replace(/^\d+\. /, ""))}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>（太字）</w:t></w:r></w:p>`;
+      return i % 20 === 0 ? `<w:p><w:pPr><w:pStyle w:val="1"/></w:pPr><w:r><w:t>第${i / 20 + 1}節</w:t></w:r></w:p>${para}` : para;
+    })
+    .join("");
+  return Buffer.from(
+    zipSync({
+      "[Content_Types].xml": strToU8(
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+      ),
+      "_rels/.rels": strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>`),
+      "word/_rels/document.xml.rels": strToU8(
+        `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/></Relationships>`,
+      ),
+      "word/document.xml": strToU8(`<w:document ${W}><w:body>${body}</w:body></w:document>`),
+      "word/styles.xml": strToU8(`<w:styles ${W}><w:style w:type="paragraph" w:styleId="1"><w:name w:val="heading 1"/></w:style></w:styles>`),
+      "word/numbering.xml": strToU8(
+        `<w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimalFullWidth"/><w:lvlText w:val="（%1）"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`,
+      ),
+    }),
+  );
+}
+
+test("ビューアー: 生成した Word の文書（100 万文字）", async ({ context, extensionId, origin }) => {
+  const report: Report = { file: "docx 1,000,000 文字" };
+  const file = { name: "large.docx", mimeType: "", buffer: largeDocx(1_000_000) };
+  const viewer = await openInViewer(context, origin, file, (v) => expect(v.locator("main h1").first()).toBeVisible({ timeout: 300_000 }), report);
   const panel = await openPanel(context, extensionId, viewer, report);
   await measureChars(panel, report);
   console.log(JSON.stringify(report, null, 2));

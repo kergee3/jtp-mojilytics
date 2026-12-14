@@ -20,6 +20,8 @@ import {
 } from "./loaders/local-images";
 import { loadRememberedFolders, rememberFolder } from "./loaders/folder-store";
 import { isPdfBytes, isPdfName, loadPdf, PDF_MESSAGES, PdfReadError, type PdfView } from "./loaders/pdf";
+import { DOCX_MESSAGES, wordFormat } from "./loaders/docx-format";
+import type { DocxView } from "./loaders/docx";
 import { fromDataTransfer, PASTE_MESSAGES, pastedFormat, pastedName, readClipboard, type PastedContent } from "./loaders/paste";
 import { PdfFigure } from "./PdfFigure";
 import { familyClass, PdfLine } from "./PdfLine";
@@ -71,7 +73,17 @@ interface PdfDocument {
   view?: PdfView;
 }
 
-type ViewerDocument = TextDocument | PdfDocument;
+interface DocxDocument {
+  kind: "docx";
+  /** 開いた回数（generation）。表示を切り替えても変わらない */
+  id: number;
+  name: string;
+  view: DocxView;
+  /** source は「文字だけ」の表示 */
+  mode: "rendered" | "source";
+}
+
+type ViewerDocument = TextDocument | PdfDocument | DocxDocument;
 
 const fmt = (n: number) => n.toLocaleString("ja-JP");
 
@@ -247,6 +259,23 @@ export function App() {
         setDoc({ kind: "pdf", id: gen, name: file.name, view });
         return { ok: true };
       }
+      // Word の文書（viewer-spec 4.7）。古い Word の文書・パスワード付きの文書は開かない（表示中のファイルを残す）。
+      // 名前で分からない ZIP は、中を見て Word の文書かを決める。組み立ての部品は Word の文書を開いたときだけ読み込む
+      const word = wordFormat(file.name, file.mimeType, bytes);
+      if (word === "legacy" || word === "encrypted" || word === "broken") return fail(DOCX_MESSAGES[word]);
+      if (word) {
+        const docx = await import("./loaders/docx");
+        if (!current()) return null;
+        if (word === "docx" || docx.isDocxPackage(bytes)) {
+          const view = docx.readDocx(bytes);
+          if (!current()) {
+            view.imageUrls.forEach((url) => URL.revokeObjectURL(url));
+            return null;
+          }
+          setDoc({ kind: "docx", id: gen, name: file.name, view, mode: "rendered" });
+          return { ok: true };
+        }
+      }
       // 画像などの文字でないファイルは開かない（表示中のファイルを残す）
       const binary = binaryKind(bytes, file.mimeType);
       if (binary) return fail(BINARY_MESSAGES[binary]);
@@ -266,6 +295,7 @@ export function App() {
     } catch (e) {
       if (!current()) return null;
       setDoc(null);
+      if (e instanceof Error && e.name === "DocxReadError") return fail(e.message);
       return fail(e instanceof PdfReadError ? PDF_MESSAGES[e.kind] : `ファイルを読み込めませんでした（${e instanceof Error ? e.message : String(e)}）。`);
     }
   };
@@ -419,6 +449,10 @@ export function App() {
 
   const text = doc?.kind === "text" ? doc : null;
   const pdf = doc?.kind === "pdf" ? doc : null;
+  const docx = doc?.kind === "docx" ? doc : null;
+  // Word の文書の画像（blob: の URL）は、別のファイルを開いたら捨てる（表示の切り替えでは捨てない）
+  const docxView = docx?.view;
+  useEffect(() => () => docxView?.imageUrls.forEach((url) => URL.revokeObjectURL(url)), [docxView]);
   // 図を描くために開いたままの PDF は、表示をやめたら（別のファイルを開いたら）閉じる
   const renderer = pdf?.view?.renderer;
   useEffect(() => () => renderer?.close(), [renderer]);
@@ -442,7 +476,7 @@ export function App() {
     navChanged();
   }, [pdf ? pdf.id : doc]);
   /** 戻る・進むを使う表示（ページの中へのリンクかページ番号で移動できるもの） */
-  const navigable = !!pdf?.view || text?.markdown?.view === "rendered" || text?.html?.view === "rendered";
+  const navigable = !!pdf?.view || text?.markdown?.view === "rendered" || text?.html?.view === "rendered" || docx?.mode === "rendered";
   const jumpTo = (target: HTMLElement) => {
     jumps.current.push(currentPosition());
     scrollToTarget(target);
@@ -688,6 +722,9 @@ export function App() {
             onChange={(view) => setDoc({ ...text, html: { ...text.html!, view } })}
           />
         )}
+        {docx && (
+          <ViewSwitch label="Word の文書の表示" names={["書式あり", "文字だけ"]} view={docx.mode} onChange={(mode) => setDoc({ ...docx, mode })} />
+        )}
         {pdf?.view && (
           <form
             class="pdf-info"
@@ -769,7 +806,13 @@ export function App() {
         // 表示し終えたら自動で数え直す（viewer-spec 4 章）
         {...{ [VIEWER_DOCUMENT_ATTR]: doc ? String(doc.id) : "", [VIEWER_LOADING_ATTR]: pdf?.progress ? "" : undefined }}
       >
-        {text?.markdown?.view === "rendered" ? (
+        {docx ? (
+          docx.mode === "rendered" ? (
+            <article class="markdown-body docx-body" dangerouslySetInnerHTML={{ __html: docx.view.html }} />
+          ) : (
+            <pre class="text-body">{docx.view.text}</pre>
+          )
+        ) : text?.markdown?.view === "rendered" ? (
           <article class="markdown-body" dangerouslySetInnerHTML={{ __html: markdown.html }} />
         ) : text?.html?.view === "rendered" ? (
           <article class="markdown-body pasted-html" dangerouslySetInnerHTML={{ __html: text.html.body }} />
@@ -783,7 +826,7 @@ export function App() {
           </p>
         ) : (
           <section class="welcome" data-mojilytics-ui="">
-            <p>テキスト・Markdown・PDF のファイルをこの画面にドロップするか、「ファイルを開く」で選んでください。</p>
+            <p>テキスト・Markdown・PDF・Word（.docx）のファイルをこの画面にドロップするか、「ファイルを開く」で選んでください。</p>
             <p>
               コピーした文字や、Web ページ・Word・Excel からコピーした内容は、この画面で Ctrl+V（Mac は ⌘V）を押すか「貼り付けて開く」で開けます。見出し・表などの書式も表示します。
             </p>
@@ -819,6 +862,25 @@ export function App() {
                 </div>
               ),
           )}
+        </aside>
+      )}
+      {docx && docx.view.margins.length > 0 && (
+        // ヘッダー・フッターは本文（<main>）の外に置く。mojilytics の「本文」では数えず、「すべて」では数える（viewer-spec 4.7）
+        <aside class="pdf-margins docx-margins" aria-labelledby="docx-margins-title" data-testid="docx-margins">
+          <h2 id="docx-margins-title" data-mojilytics-ui="">
+            ヘッダー・フッター
+          </h2>
+          <p class="note" data-mojilytics-ui="">
+            本文とは分けてここに置いています。mojilytics の「本文」では数えず、「すべて」では数えます。
+          </p>
+          {docx.view.margins.map((margin, i) => (
+            <div key={i} class="margin-page">
+              <span class="page-number" data-mojilytics-ui="">
+                {margin.label}
+              </span>
+              <div class="docx-margin" dangerouslySetInnerHTML={{ __html: margin.html }} />
+            </div>
+          ))}
         </aside>
       )}
       <footer class="site-footer" data-mojilytics-ui="">
