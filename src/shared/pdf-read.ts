@@ -3,6 +3,7 @@
 // pdf.js の Worker と日本語の CMap は、どちらも自分のファイルとして置く（scripts/pdfjs-assets.ts。リモートのコードを読み込まない）。
 
 import type { PdfBox, PdfLink, PdfPageText, PdfRule } from "@/src/core/pdf-text";
+import { pdfSymbolText, SYMBOL_PUA } from "@/src/core/symbol-font";
 
 /** pdf.js の Worker と CMap の URL */
 export interface PdfjsAssetUrls {
@@ -76,8 +77,9 @@ export async function readPdfText(
     // 文字を取り出すだけで描かないので、フォントの読み込みは使わない。画像の復号（WebAssembly）は、図を描くビューアーだけが使う。
     // pdf.js 6 は eval を使わない（5 までの isEvalSupported はなくなった）ので、拡張機能の CSP のままで動く
     disableFontFace: true,
-    // フォントの名前（書体の見分けに使う）は、この設定のときだけ pdf.js が返す。読み込みの時間は変わらない（development.md の Phase 19）
-    fontExtraProperties: !!options.styles,
+    // フォントの名前は、この設定のときだけ pdf.js が返す。記号フォントの字の置き換え（パネルとビューアー）と、書体の見分け（ビューアー）に使う。
+    // 読み込みの時間は変わらない（development.md の Phase 19）
+    fontExtraProperties: true,
     useWasm: !!assets.wasmUrl,
     ...(assets.wasmUrl && { wasmUrl: assets.wasmUrl }),
     isOffscreenCanvasSupported: false,
@@ -117,8 +119,18 @@ export async function readPdfText(
       }
       // 表の罫線と図の画像（spec 3.6）。文字のないページでは表も図も探さない。注釈（フォームの枠など）は描かない
       const hasText = items.some((it) => it.str.trim());
-      const { rules, images, strokes } = hasText
-        ? drawingsOf(await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE }), pdfjs.OPS, page.view as PdfBox, !!options.styles)
+      const list = hasText ? await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE }) : null;
+      // 記号フォント（Wingdings など）の私用領域の字（箇条書きの印）を、見た目の近い普通の字にする（spec 3.6）。
+      // フォントの名前は、描画の命令を取り出した後に commonObjs にある
+      const names = new Map<string, string | undefined>();
+      const nameOf = (id: string | undefined) => {
+        if (!id) return undefined;
+        if (!names.has(id)) names.set(id, fontNameOf(page, id));
+        return names.get(id);
+      };
+      if (list) for (const it of items) if (SYMBOL_PUA.test(it.str)) it.str = pdfSymbolText(it.str, nameOf(it.font));
+      const { rules, images, strokes } = list
+        ? drawingsOf(list, pdfjs.OPS, page.view as PdfBox, !!options.styles, (text, font) => pdfSymbolText(text, nameOf(font)))
         : { rules: [], images: [], strokes: undefined };
       const links = options.links && hasText ? await linksOf(doc, page, dests) : [];
       pages.push({
@@ -220,15 +232,21 @@ function fontsOf(
 ): NonNullable<PdfPageText["fonts"]> {
   const fonts: NonNullable<PdfPageText["fonts"]> = {};
   for (const id of new Set(items.map((it) => it.font).filter((f): f is string => !!f))) {
-    let name: string | undefined;
-    try {
-      if (page.commonObjs.has(id)) name = (page.commonObjs.get(id) as { name?: unknown } | null)?.name as string | undefined;
-    } catch {
-      // フォントがない（読めなかった）ときは、名前なし
-    }
-    fonts[id] = { ...(typeof name === "string" && { name }), ...(styles[id]?.fontFamily && { family: styles[id].fontFamily }) };
+    const name = fontNameOf(page, id);
+    fonts[id] = { ...(name && { name }), ...(styles[id]?.fontFamily && { family: styles[id].fontFamily }) };
   }
   return fonts;
+}
+
+/** フォント（pdf.js の fontName）の PostScript の名前。描画の命令を取り出した後に commonObjs にある。フォントがない（読めなかった）ときは undefined */
+function fontNameOf(page: import("pdfjs-dist").PDFPageProxy, id: string): string | undefined {
+  try {
+    if (!page.commonObjs.has(id)) return undefined;
+    const name = (page.commonObjs.get(id) as { name?: unknown } | null)?.name;
+    return typeof name === "string" ? name : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** 1 枚の絵のピクセルの数の上限（大きな図を高い倍率で描いて、メモリーを使いすぎない） */
@@ -288,19 +306,23 @@ const SHORT = 2;
  * 細い塗りの四角を線分にする。座標の変換（save・restore・transform・フォーム XObject）をたどってページの座標にする。
  * 斜めの線（空のセルの斜線）・曲線・切り抜きだけの形（endPath）は使わない。
  * 画像は、1 つずつ描く画像（XObject・インライン・マスク）の外枠をページの範囲で切ったもの。同じ画像を並べて描く命令は使わない。
- * texts なら、描いた文字の並びと、縁取りして太く見せたか（文字の描き方 Tr 2・6）も返す（縁取りのあるページだけ。書体の見分け）
+ * texts なら、描いた文字の並びと、縁取りして太く見せたか（文字の描き方 Tr 2・6）も返す（縁取りのあるページだけ。書体の見分け）。
+ * 文字の並びは、断片の字と突き合わせるので、断片と同じく記号フォントの字を置き換える（symbols。字とフォント）
  */
 function drawingsOf(
   list: { fnArray: number[]; argsArray: unknown[] },
   OPS: Record<string, number>,
   view: PdfBox,
   texts: boolean,
+  symbols: (text: string, font: string | undefined) => string,
 ): { rules: PdfRule[]; images: PdfBox[]; strokes?: { text: string; stroked: boolean }[] } {
   const rules: PdfRule[] = [];
   const images: PdfBox[] = [];
   const strokes: { text: string; stroked: boolean }[] = [];
   let mode = 0;
   const modes: number[] = [];
+  let font: string | undefined;
+  const fonts: (string | undefined)[] = [];
   const image = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject]);
   const stroke = new Set([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
   const fill = new Set([OPS.fill, OPS.eoFill]);
@@ -311,25 +333,30 @@ function drawingsOf(
     if (fn === OPS.save) {
       stack.push(ctm);
       modes.push(mode);
+      fonts.push(font);
     } else if (fn === OPS.restore) {
       ctm = stack.pop() ?? ctm;
       mode = modes.pop() ?? mode;
+      font = fonts.length ? fonts.pop() : font;
     } else if (texts && fn === OPS.setTextRenderingMode) mode = (args?.[0] as number) ?? 0;
+    else if (texts && fn === OPS.setFont) font = typeof args?.[0] === "string" ? args[0] : font;
     else if (texts && fn === OPS.showText) {
       // 字の並び（pdf.js は Tj・TJ・' ・" をみな showText にする。数は字の間の詰め）
       const glyphs = (args?.[0] as ({ unicode?: string } | number | null)[] | undefined) ?? [];
       const text = glyphs.map((g) => (g && typeof g === "object" ? (g.unicode ?? "") : "")).join("");
-      strokes.push({ text, stroked: mode === 2 || mode === 6 });
+      strokes.push({ text: symbols(text, font), stroked: mode === 2 || mode === 6 });
     }
     else if (fn === OPS.transform) ctm = multiply(ctm, args as number[]);
     else if (fn === OPS.paintFormXObjectBegin) {
       stack.push(ctm);
       modes.push(mode);
+      fonts.push(font);
       const matrix = args?.[0] as number[] | null | undefined;
       if (matrix?.length === 6) ctm = multiply(ctm, [...matrix]);
     } else if (fn === OPS.paintFormXObjectEnd) {
       ctm = stack.pop() ?? ctm;
       mode = modes.pop() ?? mode;
+      font = fonts.length ? fonts.pop() : font;
     }
     else if (image.has(fn)) {
       // 画像は単位の正方形に描く

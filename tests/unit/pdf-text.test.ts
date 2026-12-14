@@ -158,6 +158,11 @@ describe("buildPdfText: 断片とかけら", () => {
     expect(build([page(lines([FULL_JA, " 次の項目"]))]).text).toBe(`${FULL_JA}\n 次の項目`);
   });
 
+  it("記号のフォントの印を普通の字にした行（➢・✓ など）も、箇条書きとしてつながない", () => {
+    expect(build([page(lines([FULL_JA, "➢ 次の項目"]))]).text).toBe(`${FULL_JA}\n➢ 次の項目`);
+    expect(build([page(lines([FULL_JA, "✓ 次の項目"]))]).text).toBe(`${FULL_JA}\n✓ 次の項目`);
+  });
+
   it("同じ基準線でも大きく離れた断片（表のセル）は別の行にする", () => {
     const items = [item("項目", LEFT, 780, { eol: false }), item("内容", LEFT + 200, 780)];
     expect(build([page(items)]).text).toBe("項目\n内容");

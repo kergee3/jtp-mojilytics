@@ -1,5 +1,7 @@
 // Word の文書（.docx）の、DOM に依存しない部品（docs/viewer-spec.md 4.7。単体テストの対象）。
-// 形式の見分け（名前・MIME タイプ・先頭のバイト列）、段落番号・脚注の番号の書式、記号フォントの字の置き換え
+// 形式の見分け（名前・MIME タイプ・先頭のバイト列）、段落番号・脚注の番号の書式、記号フォントの字の置き換え（PDF と共通の部品を使う）
+
+import { symbolText } from "@/src/core/symbol-font";
 
 /** Word の文書（Office Open XML）として開く拡張子。マクロ付き・テンプレートも同じ形（マクロは無視する） */
 const WORD_EXTENSIONS = [".docx", ".docm", ".dotx", ".dotm"];
@@ -216,57 +218,8 @@ export function numberLabel(text: string, counters: readonly number[], formats: 
   });
 }
 
-/**
- * 記号フォント（Symbol・Wingdings）の字。Word は箇条書きの記号などを、記号フォントの私用領域の字（U+F0B7 など）で持つ。
- * そのまま表示すると別の字（か豆腐）になり、mojilytics も私用領域の字として数えるので、見た目の近い普通の字にする
- */
-const SYMBOL_FONT_CHARS: Record<string, Record<number, string>> = {
-  symbol: { 0xb7: "•", 0xa8: "♦", 0xa7: "♣", 0xa9: "♥", 0xaa: "♠", 0x2d: "−", 0xae: "→", 0xac: "←", 0xd7: "·", 0xb0: "°", 0xb4: "×" },
-  wingdings: {
-    0x6c: "●",
-    0x6e: "■",
-    0x6f: "□",
-    0x71: "❑",
-    0x75: "◆",
-    0x76: "❖",
-    0x77: "⬥",
-    0xa7: "▪",
-    0xa8: "◻",
-    0x9f: "•",
-    0xd8: "➢",
-    0xe0: "→",
-    0xe8: "➔",
-    0xf0: "⇨",
-    0xfb: "✗",
-    0xfc: "✓",
-    0xfe: "☑",
-    0x4a: "☺",
-    0x46: "☞",
-    0xa1: "○",
-    0xa4: "◉",
-  },
-  "wingdings 2": { 0x97: "●", 0x98: "○", 0xa2: "■", 0xa3: "□", 0x50: "✓", 0x4f: "✗", 0x52: "☑", 0x54: "☒" },
-  "wingdings 3": { 0x7d: "▶", 0x75: "▶", 0x84: "▶", 0xc6: "➝", 0x67: "▶" },
-};
-
-export const isSymbolFont = (font: string | undefined) => !!font && font.trim().toLowerCase() in SYMBOL_FONT_CHARS;
-
-/**
- * 記号フォントの字を普通の字にする。私用領域（U+F000〜U+F0FF）の字と、記号フォントで書いた ASCII の字が対象。分からない字は「•」。
- * 記号フォントでなければ、私用領域の字だけを Symbol の字として置き換える
- */
-export function symbolText(text: string, font: string | undefined): string {
-  const table = SYMBOL_FONT_CHARS[(font ?? "").trim().toLowerCase()];
-  if (!table) return text.replace(/[-]/g, (c) => SYMBOL_FONT_CHARS.symbol![c.charCodeAt(0) - 0xf000] ?? "•");
-  return [...text]
-    .map((c) => {
-      let code = c.codePointAt(0)!;
-      if (code >= 0xf000 && code <= 0xf0ff) code -= 0xf000;
-      if (code > 0xff) return c;
-      return table[code] ?? (code <= 0x20 ? c : "•");
-    })
-    .join("");
-}
+// 記号フォント（Symbol・Wingdings）の字の置き換えは、PDF と共通（src/core/symbol-font.ts）
+export { isSymbolFont, symbolText } from "@/src/core/symbol-font";
 
 /** 箇条書きの記号（w:lvlText）。記号フォントの字を置き換え、Courier New の「o」（Word の 2 段目の記号）は「○」にする */
 export function bulletText(text: string, font: string | undefined): string {

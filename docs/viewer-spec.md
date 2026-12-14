@@ -139,7 +139,7 @@ URL を入れて開く入力欄は、2.2.0 の提出前に取りやめた（V-Q1
 
 ### 4.4 PDF（V4）
 
-「テキスト表示」にする。拡張機能のパネル（spec.md 3.6）と同じ pdf.js の取り出し（`src/shared/pdf-read.ts`）と行のつなぎ直し（`src/core/pdf-text.ts`）を使うので、mojilytics の「本文」の数は、Chrome の PDF ビューアーで開いてパネルで分析したときの数（ヘッダー・フッターを数えない既定）と同じになる（`viewer/loaders/pdf.ts`）。
+「テキスト表示」にする。拡張機能のパネル（spec.md 3.6）と同じ pdf.js の取り出し（`src/shared/pdf-read.ts`）と行のつなぎ直し（`src/core/pdf-text.ts`）を使うので、mojilytics の「本文」の数は、Chrome の PDF ビューアーで開いてパネルで分析したときの数（ヘッダー・フッターを数えない既定）と同じになる（`viewer/loaders/pdf.ts`）。記号フォント（Wingdings など）の箇条書きの印も、取り出しで普通の字（•・➢ など）にするので、Word の文書（4.7 の「記号フォントの字」）と同じく豆腐にならない（spec.md 3.6）。
 
 ```
 <main>
