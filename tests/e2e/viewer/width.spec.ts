@@ -1,4 +1,4 @@
-// ファイルビューアーの表示の幅（docs/viewer-spec.md 3.3）。「標準・広い・画面幅」を選ぶと本文の最大幅が変わり、選んだ幅を覚える
+// ファイルビューアーの表示の幅（docs/viewer-spec.md 3.3）。「標準・広い・最大」を選ぶと本文の最大幅が変わり、選んだ幅を覚える
 
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures";
@@ -25,7 +25,7 @@ const paragraphAtTop = (viewer: Page) =>
     return Number(p?.textContent?.match(/^段落(\d+)/)?.[1]);
   });
 
-test("表示の幅を「標準・広い・画面幅」から選び、選んだ幅を次に開いたときも使う", async ({ context, origin }) => {
+test("表示の幅を「標準・広い・最大」から選び、選んだ幅を次に開いたときも使う", async ({ context, origin }) => {
   const viewer = await openViewer(context, origin, file);
   await viewer.setViewportSize({ width: 1600, height: 900 });
 

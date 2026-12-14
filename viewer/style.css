@@ -5,11 +5,22 @@
   --accent: #0072b2;
   --error: #b04a00;
   --ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", "Hiragino Sans", Meiryo, sans-serif;
-  /* 本文とその上下の案内・後ろの欄の最大幅（viewer-spec 3.3）。余白を除いた幅。em は使う要素の文字の大きさで決まる（本文は 14px で 672px、1 行 48 文字） */
-  --content-width: 48em;
+  /* 本文の文字サイズ（viewer-spec 3.4）。ツールバー・案内・フッターの文字は変えない */
+  --text-size: 14px;
+  /*
+   * 本文とその上下の案内・後ろの欄の最大幅（viewer-spec 3.3）。余白を除いた幅。本文の文字サイズの 48 字分
+   * （標準の 14px で 672px）。文字サイズを変えても 1 行の字数は変わらず、案内・後ろの欄も本文と同じ幅にそろう
+   */
+  --content-width: calc(48 * var(--text-size));
+}
+:root[data-text-size="large"] {
+  --text-size: 16px;
+}
+:root[data-text-size="xlarge"] {
+  --text-size: 18px;
 }
 :root[data-width="wide"] {
-  --content-width: 72em;
+  --content-width: calc(72 * var(--text-size));
 }
 :root[data-width="full"] {
   --content-width: none;
@@ -39,8 +50,8 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 8px 16px;
+  gap: 8px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   background: Canvas;
   /* 本文（ページの区切りの番号など）より手前に出す */
@@ -57,12 +68,94 @@ body {
 .toolbar select {
   font: inherit;
 }
-.file-name {
+/* 画面には出さず、読み上げにだけ使う文字 */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  max-width: 40ch;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* アイコンのボタン（ファイルを開く・貼り付けて開く・戻る・進む）。説明は data-tip のツールチップで出す */
+.icon-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: Canvas;
+  color: inherit;
+  cursor: pointer;
+}
+.icon-button:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 8%, Canvas);
+}
+.icon-button:disabled {
+  cursor: default;
+  color: color-mix(in srgb, currentColor 35%, transparent);
+}
+.icon {
+  display: block;
+  flex: none;
+}
+/* ツールチップ。ポインターを載せたとき・キーボードでフォーカスしたときに、ボタンの下に出す（押せないボタンでも出す） */
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: 24em;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #1f2328;
+  color: #fff;
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1.5;
+  white-space: normal;
+  text-align: left;
+  pointer-events: none;
+}
+@media (prefers-color-scheme: dark) {
+  [data-tip]:hover::after,
+  [data-tip]:focus-visible::after {
+    background: #e6edf3;
+    color: #1f2328;
+  }
+}
+/* 本文の案内の中のアイコン（ボタンと同じ絵） */
+.inline-icon {
+  display: inline-flex;
+  vertical-align: -0.2em;
+  margin: 0 2px;
+}
+/*
+ * ファイル名（viewer-spec 3.1）。場所が足りないときは、ほかの操作を次の行に送る前に縮み、真ん中を「…」にする。
+ * 始めの部分だけを切り、終わりの部分（拡張子と、その前の数文字）は残す
+ */
+.file-name {
+  display: flex;
+  flex: 1 1 8em;
+  min-width: 0;
+  max-width: max-content;
   white-space: nowrap;
   color: var(--muted);
+}
+.file-name-head {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 1em;
+}
+.file-name-tail {
+  flex: none;
 }
 .encoding {
   display: flex;
@@ -71,6 +164,7 @@ body {
 }
 main {
   max-width: var(--content-width);
+  font-size: var(--text-size);
   margin: 0 auto;
   padding: 16px 24px 48px;
 }
@@ -120,7 +214,8 @@ main {
   border: 1px solid var(--border);
   background: Canvas;
   color: inherit;
-  padding: 2px 10px;
+  /* 左右の余白は詰める（狭い画面でもツールバーを 1 行に収める） */
+  padding: 2px 6px;
 }
 .view-switch button:first-child {
   border-radius: 4px 0 0 4px;
@@ -130,8 +225,16 @@ main {
   border-radius: 0 4px 4px 0;
 }
 /* 表示の幅はツールバーの右端に置く（形式ごとの操作が増えても同じ場所にある） */
-.width-switch {
+.view-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.text-size-control {
   margin-left: auto;
+}
+.view-control > span {
+  color: var(--muted);
 }
 .view-switch button[aria-pressed="true"] {
   background: var(--accent);
@@ -261,24 +364,12 @@ main {
 .nav {
   display: flex;
 }
-.nav button {
-  min-width: 2.2em;
-  border: 1px solid var(--border);
-  background: Canvas;
-  color: inherit;
-  padding: 1px 8px;
-  cursor: pointer;
-}
 .nav button:first-child {
   border-radius: 4px 0 0 4px;
 }
 .nav button:last-child {
   border-left: none;
   border-radius: 0 4px 4px 0;
-}
-.nav button:disabled {
-  cursor: default;
-  opacity: 0.4;
 }
 .pdf-info {
   display: flex;
@@ -301,7 +392,7 @@ main {
 .page-break {
   position: relative;
   margin: 24px 0 16px;
-  font-size: 12px;
+  font-size: 0.86em;
   font-weight: normal;
   line-height: 1.6;
   text-align: center;
@@ -328,7 +419,7 @@ main {
 }
 .page-number {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: 0.86em;
   font-weight: normal;
   color: var(--muted);
 }
@@ -339,7 +430,6 @@ main {
 .pdf-table {
   margin: 0 0 0.8em;
   border-collapse: collapse;
-  font-size: 14px;
 }
 .pdf-table td {
   padding: 4px 8px;
@@ -348,6 +438,12 @@ main {
 }
 .pdf-table td p {
   margin: 0;
+}
+/* 縦書きのセル（spec.md 3.6 の「表」）。字の向きは縦（数字・英字も立てる）。左右の余白を上下と揃える */
+.pdf-table td.pdf-vertical {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  padding: 8px 4px;
 }
 .pdf-table td p + p {
   margin-top: 0.3em;
@@ -366,6 +462,28 @@ main {
   position: relative;
   max-width: 100%;
   margin: 0 0 0.8em;
+  /* 線で描いた図の中の文字の大きさを、図の幅に合わせる（cqw） */
+  container-type: inline-size;
+}
+/* 線で描いた図の中の文字。図の上の PDF と同じ位置に、透明な字で重ねる（選んだ所だけ色が付く） */
+.pdf-figure-text {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.pdf-figure-text > div {
+  position: absolute;
+  white-space: pre;
+  line-height: 1;
+  color: transparent;
+}
+.pdf-figure-text > .pdf-figure-text-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pdf-figure-text ::selection {
+  color: transparent;
+  background: rgb(0 100 255 / 0.3);
 }
 /* 図をコピーするボタン。図にポインターを載せたとき・ボタンにフォーカスがあるときに、右上に出す */
 .pdf-figure-copy {
@@ -383,6 +501,8 @@ main {
   opacity: 0;
   user-select: none;
   transition: opacity 0.15s;
+  /* 線で描いた図の文字の上に出す */
+  z-index: 1;
 }
 .pdf-figure:hover .pdf-figure-copy,
 .pdf-figure-copy:focus-visible {
@@ -399,7 +519,7 @@ main {
   height: auto;
 }
 .pdf-figure-failed {
-  font-size: 13px;
+  font-size: 0.93em;
   color: var(--muted);
 }
 .pdf-margins {
@@ -407,12 +527,13 @@ main {
   margin: 0 auto;
   padding: 16px 24px 48px;
   border-top: 1px solid var(--border);
-  font-size: 13px;
+  /* 後ろの欄（ヘッダー・フッター）も本文の文字サイズに合わせる（標準で 13px） */
+  font-size: calc(var(--text-size) * 13 / 14);
   color: var(--muted);
 }
 .pdf-margins h2 {
   margin: 0 0 4px;
-  font-size: 14px;
+  font-size: var(--text-size);
 }
 .margin-page {
   display: flex;

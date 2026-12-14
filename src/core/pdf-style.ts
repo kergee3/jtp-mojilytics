@@ -73,7 +73,8 @@ export function styledItems(page: PdfPageText): PdfTextItem[] {
   return page.items.map((it, i) => {
     const font = it.font ? page.fonts?.[it.font] : undefined;
     const f = fontStyle(font?.name, font?.family);
-    const style = intern({ size: Math.round(it.height * 10) / 10, bold: f.bold, italic: f.italic || !!it.skewed, underline: false, family: f.family });
+    // 縦書きの断片は、height が下へ伸びる長さで、字の大きさは width（pdf.js）
+    const style = intern({ size: Math.round((it.vertical ? it.width : it.height) * 10) / 10, bold: f.bold, italic: f.italic || !!it.skewed, underline: false, family: f.family });
     const bold = stroked?.get(i);
     const under = underlined.get(i);
     const links = linked.get(i);

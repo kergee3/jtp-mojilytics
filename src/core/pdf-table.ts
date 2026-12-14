@@ -33,7 +33,7 @@ export interface PdfTableLayout {
 /** 同じ位置とみなす線のずれ・つながっているとみなす隙間（pt） */
 const TOL = 2;
 /** これより罫線が多いページでは表を探さない（地図・細かいグラフ。線分のつながりを調べる手間が線分の数の 2 乗で増える） */
-const MAX_RULES = 5000;
+export const MAX_RULES = 5000;
 /** 表とみなすのに要る、文字の入ったセルの数 */
 const MIN_FILLED = 4;
 
@@ -70,7 +70,8 @@ export function findTables(
  * - 文字の入ったセルが 4 つ以上で、2 行以上・2 列以上にまたがる（本文を囲む枠・見出しの飾り線を外す）
  * - セルの半分以上に文字がある（グラフ・工程表・図は空のマスが多い）
  * - セルの数が格子のマスの半分以上（図は大きくまとまった区画が多い）
- * - 回した文字がない（横向きのページの表は、行と列が入れ替わる）
+ * - 回した文字がない（横向きのページの表は、行と列が入れ替わる）。空白だけの断片は見ない（学習指導要領解説の授業時数の表では、
+ *   縦書きの見出し「外国語」の字の間の空白の字だけが回してあった）
  */
 function isTable(grid: PdfTableLayout, claimed: PdfTextItem[]): boolean {
   const filled = grid.cells.filter((c) => c.items.some((it) => it.str.trim()));
@@ -80,20 +81,21 @@ function isTable(grid: PdfTableLayout, claimed: PdfTextItem[]): boolean {
     new Set(filled.map((c) => c.col)).size >= 2 &&
     filled.length * 2 >= grid.cells.length &&
     grid.cells.length * 2 >= grid.rows * grid.cols &&
-    !claimed.some((it) => it.rotated)
+    !claimed.some((it) => it.rotated && it.str.trim())
   );
 }
 
 /**
- * 断片を、表のセルに振り分ける。中心が外枠の外なら null。セルをまたぐ断片は、字の幅を等しいとみなした字ごとの中心で分ける
+ * 断片を、表のセルに振り分ける。中心が外枠の外なら null。セルをまたぐ断片は、字の幅を等しいとみなした字ごとの中心で分ける。
+ * 縦書きの断片は、y が上端で、height が下へ伸びる長さ（pdf.js）なので、その真ん中を中心にし、分けない
  */
 function splitInto(it: PdfTextItem, grid: GridLayout): [PdfTableCellLayout, PdfTextItem][] | null {
-  const cy = it.y + (it.height || 0) / 3;
+  const cy = it.vertical ? it.y - (it.height || 0) / 2 : it.y + (it.height || 0) / 3;
   const cx = it.x + it.width / 2;
   if (cx <= grid.left || cx >= grid.right || cy <= grid.bottom || cy >= grid.top) return null;
   const whole = cellAt(grid, cx, cy)!;
   const chars = [...it.str];
-  if (chars.length < 2 || (cellAt(grid, it.x + 0.01, cy) === whole && cellAt(grid, it.x + it.width - 0.01, cy) === whole)) return [[whole, it]];
+  if (it.vertical || chars.length < 2 || (cellAt(grid, it.x + 0.01, cy) === whole && cellAt(grid, it.x + it.width - 0.01, cy) === whole)) return [[whole, it]];
   const step = it.width / chars.length;
   const parts: [PdfTableCellLayout, PdfTextItem][] = [];
   // 字ごとの書体（書体を付けたとき）も、分けた字に合わせて分ける
@@ -173,8 +175,8 @@ export function gridsOf(rules: PdfRule[]): GridLayout[] {
   return grids;
 }
 
-/** 交わるか接する線分のまとまり */
-function groupsOf(rules: PdfRule[]): PdfRule[][] {
+/** 交わるか接する線分のまとまり（線で描いた図の見分けにも使う。src/core/pdf-figure.ts） */
+export function groupsOf(rules: PdfRule[]): PdfRule[][] {
   const parent = rules.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
   for (let i = 0; i < rules.length; i++) {
@@ -198,7 +200,7 @@ function touches(a: PdfRule, b: PdfRule): boolean {
 }
 
 /** 線の位置（近いものは 1 つにまとめた平均。小さい順） */
-function positions(rules: PdfRule[]): number[] {
+export function positions(rules: PdfRule[]): number[] {
   const sorted = rules.map((r) => r.at).sort((a, b) => a - b);
   const groups: number[][] = [];
   for (const v of sorted) {
@@ -210,7 +212,7 @@ function positions(rules: PdfRule[]): number[] {
 }
 
 /** 同じ向き・同じ位置で続く線分を 1 本にまとめる（セルごとに辺を描く PDF の線をつなぐ） */
-function mergeLines(rules: PdfRule[]): PdfRule[] {
+export function mergeLines(rules: PdfRule[]): PdfRule[] {
   const out: PdfRule[] = [];
   for (const horizontal of [true, false]) {
     const sorted = rules.filter((r) => r.horizontal === horizontal).sort((a, b) => a.at - b.at);

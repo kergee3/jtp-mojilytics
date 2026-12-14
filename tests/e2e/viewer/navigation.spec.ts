@@ -95,7 +95,7 @@ test("Markdown: 見出しへのリンクの後で戻る・進む。表示を切�
   await viewer.keyboard.press("Shift+ArrowLeft");
   expect(await scrollY(viewer)).toBe(before);
 
-  // 「元の文字」にすると戻る・進むは出さず、「整形」に戻すと覚えた位置は消えている
+  // 「元」にすると戻る・進むは出さず、「整形」に戻すと覚えた位置は消えている
   await viewer.getByTestId("view-source").click();
   await expect(back).toHaveCount(0);
   await viewer.getByTestId("view-rendered").click();

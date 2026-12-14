@@ -113,6 +113,8 @@ export async function readPdfText(
           vertical: content.styles[it.fontName]?.vertical ?? false,
           font: it.fontName,
           rotated: Math.abs(it.transform[1]) > 1e-3 * Math.abs(it.transform[0]) || it.transform[0] < 0,
+          // 4 分の 1 回しの字（横に置いた図の字。回したページでは見ない。spec 3.6 の「横に置いた図」）
+          ...(page.rotate % 360 === 0 && quarterTurn(it.transform)),
           // 斜めに傾けた字（横書きで、縦の向きが傾いたもの。斜体に見せる）
           ...(options.styles && Math.abs(it.transform[1]) <= 1e-3 * Math.abs(it.transform[0]) && Math.abs(it.transform[2]) > SKEW * Math.abs(it.transform[3]) && { skewed: true }),
         });
@@ -129,15 +131,16 @@ export async function readPdfText(
         return names.get(id);
       };
       if (list) for (const it of items) if (SYMBOL_PUA.test(it.str)) it.str = pdfSymbolText(it.str, nameOf(it.font));
-      const { rules, images, strokes } = list
+      const { rules, images, shapes, strokes } = list
         ? drawingsOf(list, pdfjs.OPS, page.view as PdfBox, !!options.styles, (text, font) => pdfSymbolText(text, nameOf(font)))
-        : { rules: [], images: [], strokes: undefined };
+        : { rules: [], images: [], shapes: [], strokes: undefined };
       const links = options.links && hasText ? await linksOf(doc, page, dests) : [];
       pages.push({
         view: page.view as PdfBox,
         items,
         rules,
         images,
+        ...(shapes.length && { shapes }),
         ...(options.styles && hasText && { fonts: fontsOf(page, content.styles, items), ...(strokes && { strokes }) }),
         ...(links.length && { links }),
       });
@@ -155,6 +158,20 @@ export async function readPdfText(
   } finally {
     if (!keep) void task.destroy();
   }
+}
+
+/** 4 分の 1 回し（90・180・270 度）とみなす、向きのずれの上限（ラジアン。約 1 度） */
+const TURN_TOL = 0.02;
+
+/** 字の向き（反時計回りの角度）が 4 分の 1 回しなら { turn }。回していない字・斜めの字は空（スキャンした PDF の少し傾いた字を含む） */
+function quarterTurn(t: number[]): { turn?: 90 | 180 | 270 } {
+  const angle = Math.atan2(t[1]!, t[0]!);
+  for (const turn of [90, 180, 270] as const) {
+    let d = Math.abs(angle - (turn * Math.PI) / 180);
+    d = Math.min(d, Math.abs(d - 2 * Math.PI));
+    if (d <= TURN_TOL) return { turn };
+  }
+  return {};
 }
 
 /** 斜めに傾けた字とみなす傾き（縦の向きの横へのずれの、縦に対する比。斜体に見せる字は 0.2〜0.3） */
@@ -300,12 +317,20 @@ const apply = (m: Matrix, x: number, y: number): [number, number] => [m[0] * x +
 const THIN = 3;
 /** これより短い線分は使わない（pt） */
 const SHORT = 2;
+/** 描いた形の外枠を集める上限（これより多いページでは集めない） */
+const MAX_SHAPES = 5000;
+/** 切り抜きの端にある線（枠の線は切り抜きの端に引くことが多い）を残すための、切り抜きの外への余裕（pt） */
+const CLIP_TOL = 1;
 
 /**
  * pdf.js の描画命令から、表の罫線になりうる縦横の線分と、画像の置き場所を取り出す（spec 3.6）。描いた線（stroke）の縦横の辺と、
  * 細い塗りの四角を線分にする。座標の変換（save・restore・transform・フォーム XObject）をたどってページの座標にする。
  * 斜めの線（空のセルの斜線）・曲線・切り抜きだけの形（endPath）は使わない。
+ * 線分と画像は、切り抜き（clip・eoClip の形の外枠。save・restore で戻す）の外の部分を除く（切り抜いた図の外へ伸びる矢印などは、
+ * 見えない所まで線があるので、そのままでは図の外枠を広げる）。
  * 画像は、1 つずつ描く画像（XObject・インライン・マスク）の外枠をページの範囲で切ったもの。同じ画像を並べて描く命令は使わない。
+ * shapes は、描いた形（線・塗り・グラデーション。曲線を含む）の外枠（切り抜きの中の部分）。横に置いた図の範囲を決めるのに使う。
+ * 5000 を超えるページ（地図・細かいグラフ）では集めない（空）。
  * texts なら、描いた文字の並びと、縁取りして太く見せたか（文字の描き方 Tr 2・6）も返す（縁取りのあるページだけ。書体の見分け）。
  * 文字の並びは、断片の字と突き合わせるので、断片と同じく記号フォントの字を置き換える（symbols。字とフォント）
  */
@@ -315,9 +340,22 @@ function drawingsOf(
   view: PdfBox,
   texts: boolean,
   symbols: (text: string, font: string | undefined) => string,
-): { rules: PdfRule[]; images: PdfBox[]; strokes?: { text: string; stroked: boolean }[] } {
+): { rules: PdfRule[]; images: PdfBox[]; shapes: PdfBox[]; strokes?: { text: string; stroked: boolean }[] } {
   const rules: PdfRule[] = [];
   const images: PdfBox[] = [];
+  let shapes: PdfBox[] | null = [];
+  const addShape = (b: PdfBox | null) => {
+    if (!b || !shapes) return;
+    if (shapes.length >= MAX_SHAPES) shapes = null;
+    else shapes.push(b);
+  };
+  /** 道の座標の外枠をページの座標にする */
+  const pageBox = (x0: number, y0: number, x1: number, y1: number): PdfBox => {
+    const corners = [apply(ctm, x0, y0), apply(ctm, x1, y0), apply(ctm, x0, y1), apply(ctm, x1, y1)];
+    const xs = corners.map((p) => p[0]);
+    const ys = corners.map((p) => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  };
   const strokes: { text: string; stroked: boolean }[] = [];
   let mode = 0;
   const modes: number[] = [];
@@ -328,17 +366,37 @@ function drawingsOf(
   const fill = new Set([OPS.fill, OPS.eoFill]);
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
   const stack: Matrix[] = [];
+  /** 切り抜きの外枠（ページの座標）。clipNext は、次の道が切り抜きの形 */
+  let clip: PdfBox = [...view];
+  const clips: PdfBox[] = [];
+  let clipNext = false;
+  /** 外枠の、切り抜きの中の部分（なければ null） */
+  const clipped = (b: PdfBox): PdfBox | null => {
+    const out: PdfBox = [Math.max(b[0], clip[0]), Math.max(b[1], clip[1]), Math.min(b[2], clip[2]), Math.min(b[3], clip[3])];
+    return out[2] >= out[0] && out[3] >= out[1] ? out : null;
+  };
+  /** 線分の、切り抜きの中の部分（短くなりすぎたら null） */
+  const clipRule = (r: PdfRule): PdfRule | null => {
+    const [lo, hi] = r.horizontal ? [clip[1], clip[3]] : [clip[0], clip[2]];
+    if (r.at < lo - CLIP_TOL || r.at > hi + CLIP_TOL) return null;
+    const [from, to] = r.horizontal
+      ? [Math.max(r.from, clip[0]), Math.min(r.to, clip[2])]
+      : [Math.max(r.from, clip[1]), Math.min(r.to, clip[3])];
+    return to - from > SHORT ? { ...r, from, to } : null;
+  };
   list.fnArray.forEach((fn, i) => {
     const args = list.argsArray[i] as unknown[] | null;
     if (fn === OPS.save) {
       stack.push(ctm);
+      clips.push(clip);
       modes.push(mode);
       fonts.push(font);
     } else if (fn === OPS.restore) {
       ctm = stack.pop() ?? ctm;
+      clip = clips.pop() ?? clip;
       mode = modes.pop() ?? mode;
       font = fonts.length ? fonts.pop() : font;
-    } else if (texts && fn === OPS.setTextRenderingMode) mode = (args?.[0] as number) ?? 0;
+    } else if (fn === OPS.clip || fn === OPS.eoClip) clipNext = true; else if (texts && fn === OPS.setTextRenderingMode) mode = (args?.[0] as number) ?? 0;
     else if (texts && fn === OPS.setFont) font = typeof args?.[0] === "string" ? args[0] : font;
     else if (texts && fn === OPS.showText) {
       // 字の並び（pdf.js は Tj・TJ・' ・" をみな showText にする。数は字の間の詰め）
@@ -349,45 +407,63 @@ function drawingsOf(
     else if (fn === OPS.transform) ctm = multiply(ctm, args as number[]);
     else if (fn === OPS.paintFormXObjectBegin) {
       stack.push(ctm);
+      clips.push(clip);
       modes.push(mode);
       fonts.push(font);
       const matrix = args?.[0] as number[] | null | undefined;
       if (matrix?.length === 6) ctm = multiply(ctm, [...matrix]);
     } else if (fn === OPS.paintFormXObjectEnd) {
       ctm = stack.pop() ?? ctm;
+      clip = clips.pop() ?? clip;
       mode = modes.pop() ?? mode;
       font = fonts.length ? fonts.pop() : font;
     }
+    else if (fn === OPS.shadingFill) addShape(clip[2] > clip[0] && clip[3] > clip[1] ? [...clip] : null);
     else if (image.has(fn)) {
       // 画像は単位の正方形に描く
       const corners = [apply(ctm, 0, 0), apply(ctm, 1, 0), apply(ctm, 0, 1), apply(ctm, 1, 1)];
       const xs = corners.map((p) => p[0]);
       const ys = corners.map((p) => p[1]);
-      const box: PdfBox = [Math.max(view[0], Math.min(...xs)), Math.max(view[1], Math.min(...ys)), Math.min(view[2], Math.max(...xs)), Math.min(view[3], Math.max(...ys))];
-      if (box[2] > box[0] && box[3] > box[1]) images.push(box);
+      const box = clipped([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+      if (box && box[2] > box[0] && box[3] > box[1]) images.push(box);
     } else if (fn === OPS.constructPath) {
       const op = args?.[0] as number;
+      if (clipNext) {
+        // 切り抜きの形の外枠（pdf.js の道の範囲 minMax は、道の座標。変換してページの座標にする）
+        clipNext = false;
+        const mm = args?.[2] as ArrayLike<number> | null | undefined;
+        if (mm && mm.length >= 4) clip = clipped(pageBox(mm[0]!, mm[1]!, mm[2]!, mm[3]!)) ?? [clip[0], clip[1], clip[0], clip[1]];
+      }
       if (!stroke.has(op) && !fill.has(op)) return;
+      const mm = args?.[2] as ArrayLike<number> | null | undefined;
+      if (mm && mm.length >= 4 && mm[2]! >= mm[0]! && mm[3]! >= mm[1]!) addShape(clipped(pageBox(mm[0]!, mm[1]!, mm[2]!, mm[3]!)));
       const data = (args?.[1] as ArrayLike<number>[] | undefined)?.[0];
       if (!data) return;
       for (const shape of shapesOf(data, ctm)) {
         if (stroke.has(op)) {
           for (let k = 1; k < shape.length; k++) {
             const rule = ruleOf(shape[k - 1]!, shape[k]!);
-            if (rule) rules.push(rule);
+            const kept = rule && clipRule(rule);
+            if (kept) rules.push(kept);
           }
         } else {
           // 細い塗りの四角は、長い向きの線にする
           const xs = shape.map((p) => p[0]);
           const ys = shape.map((p) => p[1]);
           const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-          if (y1 - y0 <= THIN && x1 - x0 > SHORT && x1 - x0 > y1 - y0) rules.push({ horizontal: true, at: (y0 + y1) / 2, from: x0, to: x1 });
-          else if (x1 - x0 <= THIN && y1 - y0 > SHORT && y1 - y0 > x1 - x0) rules.push({ horizontal: false, at: (x0 + x1) / 2, from: y0, to: y1 });
+          const rule: PdfRule | null =
+            y1 - y0 <= THIN && x1 - x0 > SHORT && x1 - x0 > y1 - y0
+              ? { horizontal: true, at: (y0 + y1) / 2, from: x0, to: x1 }
+              : x1 - x0 <= THIN && y1 - y0 > SHORT && y1 - y0 > x1 - x0
+                ? { horizontal: false, at: (x0 + x1) / 2, from: y0, to: y1 }
+                : null;
+          const kept = rule && clipRule(rule);
+          if (kept) rules.push(kept);
         }
       }
     }
   });
-  return { rules, images, ...(strokes.some((t) => t.stroked) && { strokes }) };
+  return { rules, images, shapes: shapes ?? [], ...(strokes.some((t) => t.stroked) && { strokes }) };
 }
 
 /** 線分の縦横の線。斜めの線と短い線は null */

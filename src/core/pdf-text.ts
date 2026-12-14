@@ -2,7 +2,7 @@
 // 見た目の行で切れたテキストをつなぎ直し、ヘッダー・フッター・ページ番号を見分ける。
 // pdf.js にも拡張機能の API にも依存しない純粋な関数にする（サイドパネルと、Phase 18 のファイルビューアーが使う）。
 
-import { findFigures } from "./pdf-figure";
+import { findDrawnFigures, findFigures, findTurnedFigures, turnedBoxOf, turnPoint } from "./pdf-figure";
 import { styledItems } from "./pdf-style";
 import { findTables, type PdfTableLayout } from "./pdf-table";
 //
@@ -14,7 +14,8 @@ import { findTables, type PdfTableLayout } from "./pdf-table";
 //    （セルを左から右へ描く PDF では、同じ列の下の行が少し後に来るので、間にある別の列のかけらは飛ばして探す）
 // 4. 出力: つないだ行ごとに改行、ページの間も改行。日本語どうしは何も挟まずにつなぎ、ほかは空白を挟む
 // 表: 罫線で囲まれた表（src/core/pdf-table.ts）は、1 つのかけらとして読む順に入れ、セルごとに行をつなぐ。出力ではセルを 1 行ずつにする
-// 図: ページに貼られた画像（src/core/pdf-figure.ts）は、ビューアーが描くように並び（blocks）にだけ入れる。テキストには何も足さない
+// 図: ページに貼られた画像（src/core/pdf-figure.ts）は、ビューアーが描くように並び（blocks）にだけ入れる。テキストには何も足さない。
+//     線で描いた図（工程表など）は、表と同じく 1 つのかけらにし、図の中の文字を 1 まとまりずつ行にしてテキストに入れる
 // 書体: ビューアーのときだけ（options.styles）、字ごとの書体（src/core/pdf-style.ts）を、かけら・後始末・つなぎ直し・セルの行で字ごとに引き継ぎ、
 //       並び（blocks）の行を書体ごとの区切り（runs）にする。テキストは書体を付けないときと同じ
 
@@ -35,6 +36,8 @@ export interface PdfTextItem {
   font?: string;
   /** 回した文字（横向きのページなど。表を見分けない） */
   rotated?: boolean;
+  /** 4 分の 1 回しの字の向き（反時計回りの角度。回していないページだけ。横に置いた図を見分ける） */
+  turn?: 90 | 180 | 270;
   /** 斜めに傾けた字（斜体に見せたもの。書体を集めるときだけ） */
   skewed?: boolean;
   /** 書体（styledItems が付ける） */
@@ -94,6 +97,8 @@ export interface PdfPageText {
   rules?: PdfRule[];
   /** 画像の置き場所（図を見分けるのに使う。なければ図を探さない） */
   images?: PdfBox[];
+  /** 描いた形（線・塗り・グラデーション）の外枠（横に置いた図の範囲を決めるのに使う） */
+  shapes?: PdfBox[];
   /** フォントの名前と pdf.js の書体の種類（fontName ごと。書体を集めるときだけ） */
   fonts?: Record<string, { name?: string; family?: string }>;
   /** 描いた文字の並びと、縁取りして太く見せたか（Tr 2・6）。縁取りのあるページだけ（書体を集めるときだけ） */
@@ -108,6 +113,8 @@ export interface PdfTableCell {
   runs?: PdfRun[][];
   rowSpan: number;
   colSpan: number;
+  /** 縦書きのセル（字がすべて縦書きの断片。ビューアーは縦書きで描く） */
+  vertical?: true;
 }
 
 /** 表。rows は格子の行ごとの、その行から始まるセル（左から。HTML の表と同じ並べ方）。top は上端（書体を付けたときだけ） */
@@ -116,9 +123,29 @@ export interface PdfTable {
   top?: number;
 }
 
-/** 図（ページに貼られた画像）。box はページの中の外枠。図の中の文字は画像の一部なので、テキストにはない */
+/**
+ * 図。box はページの中の外枠。ページに貼られた画像の図の中の文字は画像の一部なので、テキストにはない。
+ * 線で描いた図（工程表など）の中の文字は texts にあり、テキストにもある（上から順。同じ高さは左から）
+ */
 export interface PdfFigure {
   box: PdfBox;
+  texts?: PdfFigureText[];
+}
+
+/**
+ * 図の中の文字（縦に続くかけらをつないだ 1 行）。box はページの中の外枠（下端と上端は、基準線と字の大きさから見積もる）。
+ * size は字の大きさ（pt）、lineHeight は 2 行以上のときの行の高さ（字の大きさに対する比）。runs は書体を付けたときだけ。
+ * 回した字（横に置いた図）は turn（反時計回りの角度）と、字の向きで見た左上の角（origin。ページの座標）と幅（width）を持つ
+ */
+export interface PdfFigureText {
+  text: string;
+  box: PdfBox;
+  size: number;
+  lineHeight?: number;
+  runs?: PdfRun[];
+  turn?: 90 | 180 | 270;
+  origin?: [number, number];
+  width?: number;
 }
 
 /** ページの本文の並びの 1 つ: つないだ行（書体を付けたときは PdfStyledLine）か表か図 */
@@ -140,7 +167,10 @@ export interface PdfText {
   headerFooterLines: number;
   /** ページごとの、ヘッダー・フッター・ページ番号と見なした行（ページの中の順。含めたかどうかに関わらない。ビューアーが本文の外に置く） */
   headerFooter: string[][];
-  /** ページごとの、text に入れた行と表の並び（ビューアーが表を表の形で描く。表のセルの行は text では 1 行ずつ）。図は text にはなく、ここにだけある */
+  /**
+   * ページごとの、text に入れた行と表と図の並び（ビューアーが表を表の形で描く。表のセルの行は text では 1 行ずつ）。
+   * 画像の図は text にはなく、ここにだけある。線で描いた図の中の文字は、text では 1 まとまりずつ行になる
+   */
   blocks: PdfBlock[][];
   /** 本文のいちばん多い字の大きさと書体の種類（字の数で数える。書体を付けたときだけ。ビューアーがこれを本文の大きさにする） */
   bodyStyle?: { size: number; family?: PdfFontFamily };
@@ -158,6 +188,8 @@ interface Piece {
   headerFooter: boolean;
   /** 表（left・right・y は外枠の左右と上端） */
   table?: PdfTable;
+  /** 線で描いた図（left・right・y は外枠の左右と上端） */
+  figure?: PdfFigure;
   /** 字ごとの書体（text の UTF-16 の単位ごと。書体を付けるときだけ） */
   styles?: PdfTextStyle[];
 }
@@ -168,6 +200,13 @@ const DEFAULT_SIZE = 10;
 const SAME_LINE = 0.5;
 /** これより間が空いたら別のかけらにする（文字の大きさに対する比。表のセル・段組みの間） */
 const PIECE_GAP = 2;
+/**
+ * 目次の点線（リーダー）の後の、間の上限（文字の大きさに対する比）。ページ番号は右に揃えるので、1 桁の番号は点線から離れる
+ * （文部科学省の学習指導要領解説の目次では 2.3 字分）。点線の後に別の列の字が同じ高さに並ぶことはまずない
+ */
+const LEADER_GAP = 8;
+/** 目次の点線（リーダー）で終わる字 */
+const LEADER = /(?:[…‥]|\.{3,}|・{3,}|･{3,}|．{3,})$/u;
 /** これより間が空いたら空白を挟む（文字の大きさに対する比。pdf.js が空白の断片を入れないとき） */
 const SPACE_GAP = 0.25;
 /** ヘッダー・フッターを探す上下の端の幅（ページの高さに対する比） */
@@ -195,6 +234,13 @@ const BELOW = 1;
  */
 const STRAY =
   /[\p{Cc}\p{Cn}]|(?![\p{Script=Latin}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Common}\p{Script=Inherited}])[\p{L}\p{M}\p{N}]/u;
+/**
+ * 制御文字。空白の字に、文字の対応表（ToUnicode）で制御文字を割り当てたフォントがある（文部科学省の学習指導要領解説の ZenOMNR では、
+ * 空白が U+0007 になる）。そのままだと、ビューアーでは豆腐になり、パネルでは文字に数える。字の幅は保つので、空白にする（spec 3.6）
+ */
+const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/u;
+const spaceControls = (it: PdfTextItem): PdfTextItem =>
+  CONTROL.test(it.str) ? { ...it, str: it.str.replace(new RegExp(CONTROL.source, "gu"), " ") } : it;
 /** 文字・数字（読めないフォントの字と比べる、普通の字） */
 const WORD = /[\p{L}\p{M}\p{N}]/u;
 
@@ -240,10 +286,12 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
   const track = !!options.styles;
   if (track) pages = pages.map((p) => ({ ...p, items: styledItems(p) }));
   const unreadable = unreadableFonts(pages);
+  // 読めるフォントの制御文字は空白にする（読めないフォントを見分けた後。見分けには制御文字を使う）
+  pages = pages.map((p) => (p.items.some((it) => CONTROL.test(it.str)) ? { ...p, items: p.items.map(spaceControls) } : p));
   const drawn = pages.map((p, i) => piecesOf(p, i, unreadable, track));
   const headerFooterLines = markHeaderFooter(pages, drawn);
   const pieces = drawn.map(readingOrder);
-  const body = pieces.map((ps) => ps.filter((p) => !p.vertical && !p.headerFooter && !p.table));
+  const body = pieces.map((ps) => ps.filter((p) => !p.vertical && !p.headerFooter && !isBlock(p)));
   // 行送りはページごとに求める（スライドの PDF はページによって違う）。見本の少ないページは PDF 全体の値を使う
   const docPitch = linePitch(body).pitch;
   const figures = findFigures(pages);
@@ -265,8 +313,21 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
     const lines: string[] = [];
     const pageBlocks: PdfBlock[] = [];
     headerFooter.push(ps.filter((p) => p.headerFooter).map((p) => p.text));
-    // 図は、左右が重なり、図の上端より下に基準線（表は上端）のある最初の行・表の前に入れる。なければページの終わりに置く
+    // 図は、左右が重なり、図の上端より下に基準線（表は上端）のある最初の行・表の前に入れる。なければページの終わりに置く。
+    // 線で描いた図に重なる画像の図は、線で描いた図に含める（1 つの図として描く）
     const pending = [...figures[i]!];
+    for (const p of ps) {
+      if (!p.figure) continue;
+      const box = p.figure.box;
+      for (let k = 0; k < pending.length; ) {
+        const b = pending[k]!;
+        if (b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1]) {
+          p.figure.box = [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])];
+          Object.assign(p, { left: p.figure.box[0], right: p.figure.box[2], y: p.figure.box[3] });
+          pending.splice(k, 1);
+        } else k++;
+      }
+    }
     const placeFigures = (p: Piece) => {
       for (let k = 0; k < pending.length; ) {
         const box = pending[k]!;
@@ -275,7 +336,13 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
       }
     };
     for (const p of ps) {
-      if (pending.length && (p.table || (!continued.has(p) && (!p.headerFooter || options.includeHeaderFooter)))) placeFigures(p);
+      if (pending.length && (isBlock(p) || (!continued.has(p) && (!p.headerFooter || options.includeHeaderFooter)))) placeFigures(p);
+      if (p.figure) {
+        // 線で描いた図の中の文字は 1 まとまりずつ行にする（本文の大きさを決める字の数には入れない。図の中の小さな字）
+        pageBlocks.push(p.figure);
+        for (const t of p.figure.texts ?? []) lines.push(t.text);
+        continue;
+      }
       if (p.table) {
         pageBlocks.push(track ? { ...p.table, top: p.y } : p.table);
         for (const row of p.table.rows) {
@@ -443,8 +510,23 @@ function unreadableFonts(pages: PdfPageText[]): Set<string> {
  */
 function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>, track: boolean): Piece[] {
   const skip = (it: PdfTextItem) => !!it.font && unreadable.has(it.font);
-  const { inTable } = page.rules?.length ? findTables(page.items, page.rules, skip) : { inTable: new Map<PdfTextItem, PdfTableLayout>() };
+  const { tables, inTable } = page.rules?.length
+    ? findTables(page.items, page.rules, skip)
+    : { tables: [] as PdfTableLayout[], inTable: new Map<PdfTextItem, PdfTableLayout>() };
   const placed = new Set<PdfTableLayout>();
+  // 横に置いた図（回した字のまとまり）の中の断片（縦書きのフォントの断片は除く）
+  const turnedBoxes = findTurnedFigures(page, (it) => skip(it) || inTable.has(it));
+  const inTurned = new Map<PdfTextItem, number>();
+  if (turnedBoxes.length) {
+    for (const it of page.items) {
+      if (skip(it) || it.vertical || inTable.has(it)) continue;
+      const b = turnedBoxOf(it);
+      const [x, y] = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+      const k = turnedBoxes.findIndex((t) => x > t[0] && x < t[2] && y > t[1] && y < t[3]);
+      if (k >= 0) inTurned.set(it, k);
+    }
+  }
+  const placedTurned = new Set<number>();
   const pieces: Piece[] = [];
   let cur: Piece | null = null;
   /** 空白の断片を挟んだ */
@@ -462,6 +544,16 @@ function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>, tra
   for (const it of page.items) {
     if (skip(it)) {
       if (it.hasEOL) flush();
+      continue;
+    }
+    const turned = inTurned.get(it);
+    if (turned !== undefined) {
+      flush();
+      if (!placedTurned.has(turned)) {
+        placedTurned.add(turned);
+        const members = page.items.filter((m) => inTurned.get(m) === turned);
+        pieces.push(turnedPiece(turnedBoxes[turned]!, members, page, index, unreadable, track));
+      }
       continue;
     }
     const table = inTable.get(it);
@@ -506,7 +598,206 @@ function piecesOf(page: PdfPageText, index: number, unreadable: Set<string>, tra
     if (it.hasEOL) flush();
   }
   flush();
-  return pieces;
+  return page.rules?.length ? withDrawnFigures(pieces, page, tables, track) : pieces;
+}
+
+/** 線で描いた図の外枠の余白（pt。外枠の線の太さの分。描いたときに線が切れない） */
+const FIGURE_MARGIN = 2;
+/** 線で描いた図の中の文字のかけらの、基準線から上端までの高さ（字の大きさに対する比。下端は字の大きさの残り） */
+const ASCENT = 0.88;
+
+/** かけらの外枠（下端と上端は、基準線と字の大きさから見積もる） */
+const boxOf = (p: Piece): PdfBox => [p.left, p.y - p.size * (1 - ASCENT), p.right, p.y + p.size * ASCENT];
+
+/**
+ * 線で描いた図（src/core/pdf-figure.ts の findDrawnFigures）の中のかけら（横書きで、中心が外枠の中にあるもの）を、
+ * 図の 1 つのかけらにまとめる。図のかけらは、図の中の最初のかけらの所に置く。外枠は、中のかけらがはみ出せば広げる。
+ * 図の中で縦に続くかけら（折り返した見出し・矢印の説明）は 1 行につなぐ（本文のつなぎ方と同じく、日本語どうしは何も挟まない）
+ */
+function withDrawnFigures(pieces: Piece[], page: PdfPageText, tables: PdfTableLayout[], track: boolean): Piece[] {
+  const flat = pieces.filter((p) => !p.vertical && !isBlock(p));
+  const center = pieceCenter;
+  const drawn = findDrawnFigures(
+    page.rules!,
+    page.view,
+    [...tables.map((t): PdfBox => [t.left, t.bottom, t.right, t.top]), ...pieces.flatMap((p) => (p.figure ? [p.figure.box] : []))],
+    flat.map((p) => ({ box: boxOf(p), center: center(p), length: [...p.text].length })),
+  );
+  if (!drawn.length) return pieces;
+  const members = new Map<Piece, number>();
+  for (const p of flat) {
+    const [x, y] = center(p);
+    const k = drawn.findIndex(({ box: b }) => x > b[0] && x < b[2] && y > b[1] && y < b[3]);
+    if (k >= 0) members.set(p, k);
+  }
+  const out: Piece[] = [];
+  const placed = new Set<number>();
+  for (const p of pieces) {
+    const k = members.get(p);
+    if (k === undefined) {
+      out.push(p);
+      continue;
+    }
+    if (placed.has(k)) continue;
+    placed.add(k);
+    const inside = pieces.filter((q) => members.get(q) === k);
+    const texts = figureUnits(inside, drawn[k]!.bands, center).map((unit) => figureText(unit, track));
+    const [vx0, vy0, vx1, vy1] = page.view;
+    const frame = drawn[k]!.box;
+    const box: PdfBox = [
+      Math.max(vx0, Math.min(frame[0], ...texts.map((t) => t.box[0])) - FIGURE_MARGIN),
+      Math.max(vy0, Math.min(frame[1], ...texts.map((t) => t.box[1])) - FIGURE_MARGIN),
+      Math.min(vx1, Math.max(frame[2], ...texts.map((t) => t.box[2])) + FIGURE_MARGIN),
+      Math.min(vy1, Math.max(frame[3], ...texts.map((t) => t.box[3])) + FIGURE_MARGIN),
+    ];
+    const sizes = inside.map((q) => q.size).sort((a, b) => a - b);
+    out.push({
+      page: p.page,
+      text: "",
+      left: box[0],
+      right: box[2],
+      y: box[3],
+      size: sizes[Math.floor(sizes.length / 2)] ?? DEFAULT_SIZE,
+      vertical: false,
+      headerFooter: false,
+      figure: { box, texts },
+    });
+  }
+  return out;
+}
+
+/** かけらの中心（基準線から字の大きさの 1/3 上） */
+const pieceCenter = (p: Piece): [number, number] => [(p.left + p.right) / 2, p.y + p.size / 3];
+
+/** 横に置いた図の中の字の向き（回していない字を先に） */
+const TURNS = [0, 90, 270, 180] as const;
+
+/**
+ * 横に置いた図（src/core/pdf-figure.ts の findTurnedFigures）の 1 つのかけら。図の中の断片を、字の向きごとに、字の向きが横になるよう
+ * 回して（座標を回す）かけらにし（本文と同じ組み立て）、縦に続くかけらをつないで、字の向きで見た左から並べる。
+ * 文字の外枠はページの座標に戻し、回した字には向き・字の向きで見た左上の角・幅を付ける（ビューアーが回して重ねる）
+ */
+function turnedPiece(frame: PdfBox, members: PdfTextItem[], page: PdfPageText, index: number, unreadable: Set<string>, track: boolean): Piece {
+  const texts: PdfFigureText[] = [];
+  const sizes: number[] = [];
+  for (const turn of TURNS) {
+    const items = members
+      .filter((it) => (it.turn ?? 0) === turn)
+      .map((it): PdfTextItem => {
+        const [x, y] = turnPoint(it.x, it.y, (360 - turn) % 360);
+        const { turn: _, ...rest } = it;
+        return { ...rest, x, y, rotated: false };
+      });
+    if (!items.length) continue;
+    const local = piecesOf({ view: page.view, items }, index, unreadable, track);
+    sizes.push(...local.map((p) => p.size));
+    for (const unit of figureUnits(local, [], pieceCenter)) {
+      const t = figureText(unit, track);
+      if (!turn) {
+        texts.push(t);
+        continue;
+      }
+      const [x0, y0, x1, y1] = t.box;
+      const corners = [turnPoint(x0, y0, turn), turnPoint(x1, y0, turn), turnPoint(x0, y1, turn), turnPoint(x1, y1, turn)];
+      const xs = corners.map((c) => c[0]);
+      const ys = corners.map((c) => c[1]);
+      texts.push({
+        ...t,
+        box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+        turn,
+        origin: turnPoint(x0, y1, turn),
+        width: x1 - x0,
+      });
+    }
+  }
+  const [vx0, vy0, vx1, vy1] = page.view;
+  const box: PdfBox = [
+    Math.max(vx0, Math.min(frame[0], ...texts.map((t) => t.box[0])) - FIGURE_MARGIN),
+    Math.max(vy0, Math.min(frame[1], ...texts.map((t) => t.box[1])) - FIGURE_MARGIN),
+    Math.min(vx1, Math.max(frame[2], ...texts.map((t) => t.box[2])) + FIGURE_MARGIN),
+    Math.min(vy1, Math.max(frame[3], ...texts.map((t) => t.box[3])) + FIGURE_MARGIN),
+  ];
+  sizes.sort((a, b) => a - b);
+  return {
+    page: index,
+    text: "",
+    left: box[0],
+    right: box[2],
+    y: box[3],
+    size: sizes[Math.floor(sizes.length / 2)] ?? DEFAULT_SIZE,
+    vertical: false,
+    headerFooter: false,
+    figure: { box, texts },
+  };
+}
+
+/** 図の中の縦に続くかけらを 1 行につないだもの。外枠はかけらの外枠を合わせたもの、行の高さはかけらの基準線の間の平均 */
+function figureText(unit: Piece[], track: boolean): PdfFigureText {
+  const first = unit[0]!;
+  let text = first.text;
+  const styles = track && first.styles ? [...first.styles] : undefined;
+  for (let i = 1; i < unit.length; i++) {
+    const b = unit[i]!;
+    const sep = separator(text, b.text);
+    text += sep + b.text;
+    if (styles) {
+      for (let k = 0; k < sep.length; k++) styles.push(styles.at(-1)!);
+      append(styles, b.styles ?? []);
+    }
+  }
+  const boxes = unit.map(boxOf);
+  const size = Math.max(...unit.map((p) => p.size));
+  const last = unit.at(-1)!;
+  return {
+    text,
+    box: [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))],
+    size,
+    ...(unit.length > 1 && { lineHeight: (first.y - last.y) / (unit.length - 1) / size }),
+    ...(styles && { runs: runsOf(text, styles) }),
+  };
+}
+
+/** 線で描いた図の中で、すぐ下に続くかけらとみなす間（基準線の間。字の大きさに対する比）と、左端のずれ（字の大きさに対する比） */
+const FIGURE_LINE_PITCH = 1.6;
+const FIGURE_LINE_SHIFT = 1;
+/** 折り返した行とみなす、右端の足りなさの上限（字の大きさに対する比。本文の日本語の行と同じ） */
+const FIGURE_WRAP_SLACK = 1.5;
+
+/**
+ * 線で描いた図の中のかけらを、縦に続くまとまり（折り返した見出し・矢印の説明。箇条書きの印・番号で始まるかけらは続けない。
+ * 最後の行のほかが右端まで詰まっていないまとまり（並べた語）は分ける）にして、
+ * 読む順に並べる。図の行（bands の横線で分けた帯）ごとに上から。帯の中では、まとまりを左から（左端が同じなら上から）並べる。
+ * 工程表では、行の見出しの後に、その行の矢印の説明が時の順に並ぶ。横線で分けない図は 1 つの帯になる
+ */
+function figureUnits(pieces: Piece[], bands: number[], center: (p: Piece) => [number, number]): Piece[][] {
+  const bandOf = (p: Piece) => bands.filter((y) => y > center(p)[1]).length;
+  const units: Piece[][] = [];
+  for (const p of [...pieces].sort((a, b) => b.y - a.y)) {
+    const unit = LIST_MARKER.test(p.text)
+      ? undefined
+      : units.find((u) => {
+          const last = u.at(-1)!;
+          const size = Math.max(last.size, p.size);
+          return (
+            bandOf(u[0]!) === bandOf(p) &&
+            last.y > p.y &&
+            last.y - p.y <= size * FIGURE_LINE_PITCH &&
+            Math.abs(last.left - p.left) <= size * FIGURE_LINE_SHIFT
+          );
+        });
+    if (unit) unit.push(p);
+    else units.push([p]);
+  }
+  // 折り返した字（最後の行のほかが、どれもまとまりの右端まで詰まっている）だけをつなぐ。並べた語（「ログイン」「問題情報確認」…）は分ける
+  for (let i = units.length - 1; i >= 0; i--) {
+    const unit = units[i]!;
+    if (unit.length < 2) continue;
+    const right = Math.max(...unit.map((p) => p.right));
+    const size = Math.max(...unit.map((p) => p.size));
+    if (unit.slice(0, -1).some((p) => p.right < right - size * FIGURE_WRAP_SLACK)) units.splice(i, 1, ...unit.map((p) => [p]));
+  }
+  units.sort((a, b) => bandOf(a[0]!) - bandOf(b[0]!) || (Math.abs(a[0]!.left - b[0]!.left) <= 2 ? b[0]!.y - a[0]!.y : a[0]!.left - b[0]!.left));
+  return units;
 }
 
 /** かけらの文字の後始末: 部首の文字を漢字に戻し、両端の空白と日本語の字の間の半角空白を除く */
@@ -547,15 +838,19 @@ function replaceMapped(text: string, from: number[], re: RegExp, replacer: (matc
 
 /** 表のかけら。上端の位置で読む順に入れる。大きさは、セルの中の字の大きさの中央の値 */
 function tablePiece(t: PdfTableLayout, index: number, track: boolean): Piece {
-  const sizes = t.cells.flatMap((c) => c.items.filter((it) => it.str.trim() && it.height > 0).map((it) => it.height)).sort((a, b) => a - b);
+  // 縦書きの断片は、字の大きさが width（height は下へ伸びる長さ）
+  const sizeOf = (it: PdfTextItem) => (it.vertical ? it.width : it.height);
+  const sizes = t.cells.flatMap((c) => c.items.filter((it) => it.str.trim() && sizeOf(it) > 0).map(sizeOf)).sort((a, b) => a - b);
   const rows: PdfTableCell[][] = Array.from({ length: t.rows }, () => []);
   for (const c of t.cells) {
     const lines = cellLines(c.items, c.right, track);
+    const texts = c.items.filter((it) => it.str.trim());
     rows[c.row]!.push({
       lines: lines.map((l) => l.text),
       ...(track && { runs: lines.map((l) => runsOf(l.text, l.styles!)) }),
       rowSpan: c.rowSpan,
       colSpan: c.colSpan,
+      ...(texts.length > 0 && texts.every((it) => it.vertical) && { vertical: true as const }),
     });
   }
   return {
@@ -579,7 +874,14 @@ function cellLines(items: PdfTextItem[], cellRight: number, track: boolean): { t
   const texts = items.filter((it) => it.str.trim());
   if (!texts.length) return [];
   if (texts.every((it) => it.vertical)) {
-    const sorted = [...texts].sort((a, b) => b.x - a.x || b.y - a.y);
+    // 右の行から。x の差が字の幅の半分までなら同じ行（学習指導要領解説の表の「外国語」は、字ごとに x が 0.02pt ずれる）
+    const columns: PdfTextItem[][] = [];
+    for (const it of [...texts].sort((a, b) => b.x - a.x)) {
+      const col = columns.at(-1);
+      if (col && col[0]!.x - it.x <= (Math.max(col[0]!.width, it.width) || DEFAULT_SIZE) / 2) col.push(it);
+      else columns.push([it]);
+    }
+    const sorted = columns.flatMap((col) => col.sort((a, b) => b.y - a.y));
     const styles = track ? sorted.flatMap(stylesOf) : undefined;
     const line = tidyStyled(sorted.map((it) => it.str).join(""), styles);
     return line.text ? [line] : [];
@@ -688,7 +990,8 @@ const below = (a: Piece, b: Piece) => b.y - a.y > Math.max(a.size, b.size) * BEL
  */
 function continuesPiece(cur: Piece, it: PdfTextItem, size: number): boolean {
   const s = Math.max(size, cur.size);
-  return Math.abs(it.y - cur.y) <= SAME_LINE * s && it.x >= cur.right - s && it.x - cur.right <= PIECE_GAP * s;
+  const gap = LEADER.test(cur.text) ? LEADER_GAP : PIECE_GAP;
+  return Math.abs(it.y - cur.y) <= SAME_LINE * s && it.x >= cur.right - s && it.x - cur.right <= gap * s;
 }
 
 /** 前のかけらの終わり a と次の b の間に空白を挟むか。日本語どうしは挟まない */
@@ -718,7 +1021,7 @@ function markHeaderFooter(pages: PdfPageText[], pieces: Piece[][]): number {
   pages.forEach((page, i) => {
     const [, y0, , y1] = page.view;
     const band = (y1 - y0) * EDGE_BAND;
-    const flat = pieces[i]!.filter((p) => !p.vertical && !p.table);
+    const flat = pieces[i]!.filter((p) => !p.vertical && !isBlock(p));
     const baselines = [...new Set(flat.map((p) => Math.round(p.y)))].sort((a, b) => b - a);
     const top = new Set(baselines.slice(0, 2));
     const bottom = new Set(baselines.slice(-2));
@@ -787,6 +1090,9 @@ function linePitch(body: Piece[][]): { pitch: number; samples: number } {
 
 const overlaps = (a: Piece, b: Piece) => b.left < a.right && b.right > a.left;
 
+/** 表か線で描いた図のかけら（行ではないもの） */
+const isBlock = (p: Piece) => !!(p.table || p.figure);
+
 /**
  * 各かけらに続くかけら（つなぐ相手）。右端まで詰まったかけらを、同じ列のすぐ下のかけらとつなぐ。
  * 同じ行の別の列のかけら（横に重ならないもの）は飛ばして探す。行の終わりで切れた URL は、右端まで詰まっていなくても
@@ -800,11 +1106,11 @@ function continuations(all: Piece[], body: Piece[], pitch: number): { next: Map<
   const colRight = columnRights(body);
   for (let i = 0; i < all.length; i++) {
     const a = all[i]!;
-    if (a.vertical || a.headerFooter || a.table || TOC_ENTRY.test(a.text)) continue;
+    if (a.vertical || a.headerFooter || isBlock(a) || TOC_ENTRY.test(a.text)) continue;
     let b: Piece | undefined;
     for (let j = i + 1; j < all.length && j <= i + LOOKAHEAD; j++) {
       const p = all[j]!;
-      if (p.vertical || p.table) break;
+      if (p.vertical || isBlock(p)) break;
       if (p.headerFooter || taken.has(p)) continue;
       if (overlaps(a, p)) {
         b = p;

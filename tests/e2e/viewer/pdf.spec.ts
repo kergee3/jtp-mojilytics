@@ -191,6 +191,93 @@ test("figure.pdf: ページに貼られた画像を、本文の間に図とし�
   expect(await total(panel)).toBe(pdfTotal);
 });
 
+test("schedule.pdf: 線で描いた工程表を図として描き、中の文字を透明にして重ねる。数はパネルの PDF の分析と同じ", async ({
+  context,
+  extensionId,
+  origin,
+}) => {
+  const ext = await openTarget(context, extensionId, `${origin}/pdf/schedule.pdf`);
+  await expect(ext.panel.getByTestId("pdf-label")).toHaveText("PDF・1 ページ");
+  const pdfTotal = await total(ext.panel);
+
+  const viewer = await openViewer(context, origin, await pdfFile(origin, "schedule"));
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 1 ページ");
+  const page = viewer.locator(".pdf-page");
+  // 題名・前の段落・図・後の段落の順。月や工程の名前は、ばらばらの行にならない
+  await expect(page.locator(":scope > *")).toHaveCount(4);
+  await expect(page.locator(":scope > *").nth(2)).toHaveJSProperty("tagName", "FIGURE");
+  await expect(page.locator(":scope > p", { hasText: "4月" })).toHaveCount(0);
+  const figure = viewer.getByTestId("pdf-figure");
+  await expect(figure.locator("img")).toHaveJSProperty("complete", true);
+  // 図の中の文字: 月の行の後に、工程ごとに見出しと説明を左から。改行した説明（1 行目が短い）はつながない
+  const texts = figure.getByTestId("figure-text").locator(":scope > div");
+  await expect(texts).toHaveText([
+    "工程",
+    ...["4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月", "1月", "2月", "3月"],
+    "設計",
+    "要件の確認",
+    "開発",
+    "開発した",
+    "機能の引き渡し",
+    "試験",
+    "運用",
+  ]);
+  // 透明な字を、PDF の字の位置に置く（「工程」は図の左上の近く）
+  expect(await texts.first().evaluate((el) => getComputedStyle(el).color)).toBe("rgba(0, 0, 0, 0)");
+  const [fig, first] = await Promise.all([figure.boundingBox(), texts.first().boundingBox()]);
+  expect(first!.x - fig!.x).toBeLessThan(fig!.width * 0.1);
+  expect(first!.y - fig!.y).toBeLessThan(fig!.height * 0.15);
+  // 選んでコピーすると、文字ごとに行が分かれる
+  const copied = await figure.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector('[data-testid="figure-text"]')!);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    return getSelection()!.toString();
+  });
+  expect(copied.split("\n").filter(Boolean).slice(0, 3)).toEqual(["工程", "4月", "5月"]);
+
+  // 図の中の文字も数える（パネルの PDF の分析と同じ数）
+  const panel = await openPanelFor(context, extensionId, viewer);
+  expect(await total(panel)).toBe(pdfTotal);
+});
+
+test("turned.pdf: 横向きに置いた構成図を図として描き、中の字を同じ向きに回して重ねる。数はパネルの PDF の分析と同じ", async ({
+  context,
+  extensionId,
+  origin,
+}) => {
+  const ext = await openTarget(context, extensionId, `${origin}/pdf/turned.pdf`);
+  await expect(ext.panel.getByTestId("pdf-label")).toHaveText("PDF・1 ページ");
+  const pdfTotal = await total(ext.panel);
+
+  const viewer = await openViewer(context, origin, await pdfFile(origin, "turned"));
+  await expect(viewer.getByTestId("pdf-info")).toHaveText("/ 1 ページ");
+  const page = viewer.locator(".pdf-page");
+  // 題名・前の段落・図・後の段落の順。図の中の字は、ばらばらの行にならない
+  await expect(page.locator(":scope > *")).toHaveCount(4);
+  await expect(page.locator(":scope > *").nth(2)).toHaveJSProperty("tagName", "FIGURE");
+  const figure = viewer.getByTestId("pdf-figure");
+  await expect(figure.locator("img")).toHaveJSProperty("complete", true);
+  // 縦長の図（横向きの図を回したまま描く）
+  const fig = (await figure.boundingBox())!;
+  expect(fig.height).toBeGreaterThan(fig.width * 1.5);
+  // 字の向きで見た左（ページの下）から。折り返した名前はつなぎ、並べた語は分ける
+  const texts = figure.getByTestId("figure-text").locator(":scope > div");
+  await expect(texts).toHaveText(["問題情報管理システム", "CBTシステム", "問題の登録", "ログイン", "受検", "結果確認", "テスト作成サイト"]);
+  // 回した透明な字を、PDF の字の位置に置く（「テスト作成サイト」は図の上の方、「問題情報管理システム」は下の方）
+  const name = texts.filter({ hasText: "問題情報管理システム" });
+  expect(await name.evaluate((el) => getComputedStyle(el).transform)).toMatch(/^matrix\(0, -1, 1, 0,/);
+  const [low, high] = await Promise.all([name.boundingBox(), texts.filter({ hasText: "テスト作成サイト" }).boundingBox()]);
+  expect(low!.height).toBeGreaterThan(low!.width);
+  expect(low!.y).toBeGreaterThan(fig.y + fig.height / 2);
+  expect(high!.y + high!.height).toBeLessThan(fig.y + fig.height / 2);
+
+  // 図の中の字も数える（パネルの PDF の分析と同じ数）
+  const panel = await openPanelFor(context, extensionId, viewer);
+  expect(await total(panel)).toBe(pdfTotal);
+});
+
 test("figure.pdf: 図の「コピー」で図を PNG の画像としてコピーする。図をこのページの中にドロップしても開かず、ほかから来た画像は開かずに理由を示す", async ({
   context,
   origin,

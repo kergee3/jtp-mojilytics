@@ -1,9 +1,11 @@
 // PDF の図（docs/viewer-spec.md 4.4）。ページに貼られた画像の外枠の部分を、画面に入る少し前に pdf.js で描いて <img> にする。
-// 描く前は図の大きさの枠だけを置く（描いても下の行が動かない）。図には文字がないので、mojilytics の数は変わらない。
+// 描く前は図の大きさの枠だけを置く（描いても下の行が動かない）。画像の図には文字がないので、mojilytics の数は変わらない。
+// 線で描いた図（工程表など）の中の文字は PDF の文字なので、図の上の同じ位置に透明な文字として重ねる（選べる・ページ内検索で見つかる・
+// mojilytics が数える。テキストと同じ数になる）。字の大きさは図の幅に合わせて変わる（cqw）
 // 描けなかったときの説明と、図をクリップボードにコピーするボタンには data-mojilytics-ui を付け、数えさせない
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { PdfBox } from "@/src/core/pdf-text";
+import type { PdfBox, PdfFigureText } from "@/src/core/pdf-text";
 import type { PdfPageRenderer } from "@/src/shared/pdf-read";
 
 /** PDF の 1pt を CSS の何ピクセルで表示するか（PDF の 72dpi を画面の 96dpi に。Chrome の PDF ビューアーの 100% と同じ） */
@@ -25,7 +27,17 @@ function enqueue<T>(job: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export function PdfFigure({ renderer, page, box }: { renderer: PdfPageRenderer | undefined; page: number; box: PdfBox }) {
+export function PdfFigure({
+  renderer,
+  page,
+  box,
+  texts,
+}: {
+  renderer: PdfPageRenderer | undefined;
+  page: number;
+  box: PdfBox;
+  texts?: PdfFigureText[];
+}) {
   const ref = useRef<HTMLElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -94,6 +106,7 @@ export function PdfFigure({ renderer, page, box }: { renderer: PdfPageRenderer |
       style={{ width: `${width}px`, ...(!src && { aspectRatio: `${width} / ${height}` }) }}
     >
       {src && <img src={src} alt="PDF の図" />}
+      {texts?.length ? <FigureTexts box={box} texts={texts} /> : null}
       {src && (
         <button
           type="button"
@@ -112,5 +125,44 @@ export function PdfFigure({ renderer, page, box }: { renderer: PdfPageRenderer |
         </span>
       )}
     </figure>
+  );
+}
+
+/** 2 行以上の文字の幅の余裕（ブラウザーの字の幅は PDF のフォントと少し違う。狭いと PDF より早く折り返す） */
+const WRAP_SLACK = 1.05;
+
+/**
+ * 図の中の文字（透明。PDF の位置に置く。位置と幅は図の外枠に対する割合、字の大きさは図の幅に対する割合）。
+ * 縦に続くかけらをつないだ文字は、PDF の外枠の幅で折り返す（1 行の文字は折り返さない）。
+ * 回した字（横に置いた図）は、字の向きで見た左上の角を起点に、PDF と同じ向きに回す（CSS の回転は時計回りなので、角度を負にする）
+ */
+function FigureTexts({ box, texts }: { box: PdfBox; texts: PdfFigureText[] }) {
+  const w = box[2] - box[0];
+  const h = box[3] - box[1];
+  const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
+  return (
+    <div class="pdf-figure-text" data-testid="figure-text">
+      {texts.map((t, k) => {
+        const [x, y] = t.origin ?? [t.box[0], t.box[3]];
+        const width = t.width ?? t.box[2] - t.box[0];
+        return (
+          <div
+            key={k}
+            class={t.lineHeight ? "pdf-figure-text-wrap" : undefined}
+            style={{
+              left: pct((x - box[0]) / w),
+              top: pct((box[3] - y) / h),
+              fontSize: `${((t.size / w) * 100).toFixed(3)}cqw`,
+              ...(t.lineHeight && { width: pct((width * WRAP_SLACK) / w), lineHeight: t.lineHeight.toFixed(3) }),
+              ...(t.turn && { transform: `rotate(${-t.turn}deg)`, transformOrigin: "0 0" }),
+            }}
+          >
+            {t.text}
+            {/* コピーしたときの行の区切り（絶対配置の要素の間には、ブラウザーが改行を入れない）。mojilytics は改行を数えない */}
+            <br />
+          </div>
+        );
+      })}
+    </div>
   );
 }

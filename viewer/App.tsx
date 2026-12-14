@@ -38,9 +38,13 @@ import {
   type ReceivedFile,
 } from "./loaders/handoff";
 import { applyWidth, CONTENT_WIDTHS, loadWidth, type ContentWidth } from "./width";
+import { applyTextSize, loadTextSize, TEXT_SIZES, type TextSize } from "./text-size";
+import { splitFileName } from "./file-name";
+import { BackIcon, ForwardIcon, OpenFileIcon, PasteIcon } from "./icons";
 import { HANDOFF_PROTOCOLS, type HandoffToViewer } from "@/src/bridge/handoff";
 import { VIEWER_DOCUMENT_ATTR, VIEWER_LOADING_ATTR } from "@/src/bridge/viewer-document";
 
+/** タブの題名（mojilytics のパネルにも出る）。ツールバーでは、mojilytics のアイコンの横に「ビューアー」とだけ出す */
 const APP_TITLE = "mojilytics ビューアー";
 const REPO_URL = "https://github.com/kergee3/jtp-mojilytics";
 const PRIVACY_URL = `${REPO_URL}/blob/main/PRIVACY.md#ファイルビューアー`;
@@ -55,7 +59,7 @@ interface TextDocument {
   /** 手動で選んだ文字コード（なければ自動） */
   chosen?: TextEncoding;
   decoded: DecodedText;
-  /** Markdown（拡張子で決める）。source は「元の文字」の表示 */
+  /** Markdown（拡張子で決める）。source は「元」（元の文字のまま）の表示 */
   markdown?: { view: "rendered" | "source" };
   /** クリップボードから貼り付けた（文字コードの選択を出さない） */
   pasted?: true;
@@ -130,12 +134,35 @@ type FileHandleItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise
 const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || !!target.closest("input, textarea, select"));
 
-/** 表示の切り替え（Markdown の「整形・元の文字」、貼り付けた内容の「書式あり・文字だけ」） */
-function ViewSwitch(props: { label: string; names: [string, string]; view: "rendered" | "source"; onChange: (view: "rendered" | "source") => void }) {
+/**
+ * ファイル名。入りきらないときは、真ん中を「…」にして、始めと終わり（拡張子と、その前の数文字）を残す（viewer-spec 3.1）。
+ * 終わりの部分は縮めず、始めの部分だけを CSS の text-overflow で切る。文字はどちらも元のまま（コピー・テストで名前全体になる）
+ */
+function FileName({ name }: { name: string }) {
+  const [head, tail] = splitFileName(name);
+  return (
+    <span class="file-name" title={name} data-testid="file-name">
+      <span class="file-name-head">{head}</span>
+      {tail && <span class="file-name-tail">{tail}</span>}
+    </span>
+  );
+}
+
+/**
+ * 表示の切り替え（Markdown の「整形・元」、貼り付けた内容・Word の文書の「書式あり・文字だけ」）。
+ * titles があれば、それぞれのボタンのツールチップにする
+ */
+function ViewSwitch(props: {
+  label: string;
+  names: [string, string];
+  titles?: [string, string];
+  view: "rendered" | "source";
+  onChange: (view: "rendered" | "source") => void;
+}) {
   return (
     <div class="view-switch" role="group" aria-label={props.label}>
       {(["rendered", "source"] as const).map((view, i) => (
-        <button key={view} aria-pressed={props.view === view} onClick={() => props.onChange(view)} data-testid={`view-${view}`}>
+        <button key={view} aria-pressed={props.view === view} title={props.titles?.[i]} onClick={() => props.onChange(view)} data-testid={`view-${view}`}>
           {props.names[i]}
         </button>
       ))}
@@ -169,8 +196,8 @@ const PdfBody = memo(function PdfBody({ view, loading }: { view: PdfView; loadin
               // 書体を付けた行（spec.md 3.6 の「書体」）
               <PdfLine key={j} text={block.text} runs={block.runs} body={view.bodyStyle} />
             ) : "box" in block ? (
-              // 図（spec.md 3.6）。見えたときに描く
-              <PdfFigure key={j} renderer={view.renderer} page={i} box={block.box} />
+              // 図（spec.md 3.6）。見えたときに描く。線で描いた図は、中の文字を透明にして重ねる
+              <PdfFigure key={j} renderer={view.renderer} page={i} box={block.box} texts={block.texts} />
             ) : (
               // 表（spec.md 3.6）。セルはブロックの境界になり、セルの間で語がつながらない
               <table key={j} class="pdf-table">
@@ -178,7 +205,13 @@ const PdfBody = memo(function PdfBody({ view, loading }: { view: PdfView; loadin
                   {block.rows.map((row, r) => (
                     <tr key={r}>
                       {row.map((cell, c) => (
-                        <td key={c} rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined} colSpan={cell.colSpan > 1 ? cell.colSpan : undefined}>
+                        <td
+                          key={c}
+                          rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined}
+                          colSpan={cell.colSpan > 1 ? cell.colSpan : undefined}
+                          // 縦書きのセル（表の見出しなど）は縦書きで描く。横にすると列が広がり、ほかの列の数字が 1 桁ずつ折り返す
+                          class={cell.vertical ? "pdf-vertical" : undefined}
+                        >
                           {cell.lines.map((line, k) => (
                             <PdfLine key={k} text={line} runs={cell.runs?.[k]} body={view.bodyStyle} />
                           ))}
@@ -473,18 +506,28 @@ export function App() {
   const [, setNavVersion] = useState(0);
   const navChanged = () => setNavVersion((v) => v + 1);
 
-  /** 表示の幅（viewer-spec 3.3）。最初の幅は描く前に main.tsx で当てている */
+  /** 表示の幅（viewer-spec 3.3）と文字サイズ（3.4）。最初のものは描く前に main.tsx で当てている */
   const [width, setWidth] = useState<ContentWidth>(loadWidth);
-  /** 幅を変える。折り返しが変わっても、ツールバーの下端にあった段落の同じあたりを読み続けられるようにする */
-  const chooseWidth = (next: ContentWidth) => {
+  const [textSize, setTextSize] = useState<TextSize>(loadTextSize);
+  /** 表示を変える。折り返しが変わっても、ツールバーの下端にあった段落の同じあたりを読み続けられるようにする */
+  const keepReading = (change: () => void) => {
     const before = currentPosition();
     const height = before.el?.getBoundingClientRect().height ?? 0;
-    applyWidth(next, true);
-    setWidth(next);
+    change();
     if (!before.el) return;
     const after = before.el.getBoundingClientRect().height;
     restorePosition({ el: before.el, offset: height > 0 ? (before.offset * after) / height : before.offset });
   };
+  const chooseWidth = (next: ContentWidth) =>
+    keepReading(() => {
+      applyWidth(next, true);
+      setWidth(next);
+    });
+  const chooseTextSize = (next: TextSize) =>
+    keepReading(() => {
+      applyTextSize(next, true);
+      setTextSize(next);
+    });
   useEffect(() => {
     jumps.current.clear();
     navChanged();
@@ -667,12 +710,26 @@ export function App() {
     <>
       <header class="toolbar" data-mojilytics-ui="">
         <img class="logo" src="./icon/32.png" alt="" width={24} height={24} />
-        <h1>{APP_TITLE}</h1>
-        <button onClick={() => void chooseFile()} data-testid="open-file">
-          ファイルを開く
+        <h1>
+          <span class="visually-hidden">mojilytics </span>ビューアー
+        </h1>
+        <button
+          class="icon-button"
+          onClick={() => void chooseFile()}
+          aria-label="ファイルを開く"
+          data-tip="ファイルを開く（テキスト・Markdown・PDF・Word）。画面にドロップしても開けます"
+          data-testid="open-file"
+        >
+          <OpenFileIcon />
         </button>
-        <button onClick={() => void openClipboard()} title="コピーした文字・Web ページや Word の内容を開きます（Ctrl+V でも開けます）" data-testid="open-paste">
-          貼り付けて開く
+        <button
+          class="icon-button"
+          onClick={() => void openClipboard()}
+          aria-label="貼り付けて開く"
+          data-tip="貼り付けて開く（コピーした文字・Web ページや Word の内容）。Ctrl+V でも開けます"
+          data-testid="open-paste"
+        >
+          <PasteIcon />
         </button>
         <input
           ref={input}
@@ -685,15 +742,17 @@ export function App() {
           }}
           data-testid="file-input"
         />
-        {doc && (
-          <span class="file-name" title={doc.name} data-testid="file-name">
-            {doc.name}
-          </span>
-        )}
+        {doc && <FileName name={doc.name} />}
         {text && !text.pasted && (
           <label class="encoding">
-            文字コード
-            <select value={text.chosen ?? "auto"} onChange={(e) => chooseEncoding(e.currentTarget.value)} data-testid="encoding">
+            {/* 見出しは読み上げだけ（選んでいるもの「自動（UTF-8）」で分かる。狭い画面でもツールバーを 1 行に収める） */}
+            <span class="visually-hidden">文字コード</span>
+            <select
+              value={text.chosen ?? "auto"}
+              onChange={(e) => chooseEncoding(e.currentTarget.value)}
+              title="文字コード（読めない文字があるときに選び直します）"
+              data-testid="encoding"
+            >
               <option value="auto">自動（{ENCODING_LABELS[text.chosen ? decodeText(text.bytes).encoding : text.decoded.encoding]}）</option>
               {Object.entries(ENCODING_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>
@@ -703,30 +762,15 @@ export function App() {
             </select>
           </label>
         )}
-        {navigable && (
-          <div class="nav" role="group" aria-label="戻る・進む">
-            <button
-              disabled={!jumps.current.canBack}
-              onClick={() => go("back")}
-              aria-label="戻る"
-              title="リンクやページ番号で移動する前の位置に戻る（←）"
-              data-testid="nav-back"
-            >
-              ←
-            </button>
-            <button
-              disabled={!jumps.current.canForward}
-              onClick={() => go("forward")}
-              aria-label="進む"
-              title="戻る前の位置に進む（→）"
-              data-testid="nav-forward"
-            >
-              →
-            </button>
-          </div>
-        )}
+        {/* 表示の切り替えは、戻る・進むの前に置く（切り替えると戻る・進むが出たり消えたりしても、切り替えのボタンは動かない） */}
         {text?.markdown && (
-          <ViewSwitch label="Markdown の表示" names={["整形", "元の文字"]} view={text.markdown.view} onChange={(view) => setDoc({ ...text, markdown: { view } })} />
+          <ViewSwitch
+            label="Markdown の表示"
+            names={["整形", "元"]}
+            titles={["整形して表示します（# や * などの記号は数えません）", "元の文字のまま表示します（記号も数えます）"]}
+            view={text.markdown.view}
+            onChange={(view) => setDoc({ ...text, markdown: { view } })}
+          />
         )}
         {text?.html && (
           <ViewSwitch
@@ -739,6 +783,30 @@ export function App() {
         {docx && (
           <ViewSwitch label="Word の文書の表示" names={["書式あり", "文字だけ"]} view={docx.mode} onChange={(mode) => setDoc({ ...docx, mode })} />
         )}
+        {navigable && (
+          <div class="nav" role="group" aria-label="戻る・進む">
+            <button
+              class="icon-button"
+              disabled={!jumps.current.canBack}
+              onClick={() => go("back")}
+              aria-label="戻る"
+              data-tip="リンクやページ番号で移動する前の位置に戻る（←）"
+              data-testid="nav-back"
+            >
+              <BackIcon />
+            </button>
+            <button
+              class="icon-button"
+              disabled={!jumps.current.canForward}
+              onClick={() => go("forward")}
+              aria-label="進む"
+              data-tip="戻る前の位置に進む（→）"
+              data-testid="nav-forward"
+            >
+              <ForwardIcon />
+            </button>
+          </div>
+        )}
         {pdf?.view && (
           <form
             class="pdf-info"
@@ -747,7 +815,6 @@ export function App() {
               jumpToPage(e.currentTarget.querySelector("input")!);
             }}
           >
-            PDF・
             <input
               class="page-input"
               type="text"
@@ -775,12 +842,31 @@ export function App() {
             )}
           </form>
         )}
-        <div class="view-switch width-switch" role="group" aria-label="表示の幅">
-          {CONTENT_WIDTHS.map((w) => (
-            <button key={w.value} aria-pressed={width === w.value} title={w.title} onClick={() => chooseWidth(w.value)} data-testid={`width-${w.value}`}>
-              {w.label}
-            </button>
-          ))}
+        <div class="view-control text-size-control">
+          <span aria-hidden="true">字</span>
+          <div class="view-switch" role="group" aria-label="文字サイズ">
+            {TEXT_SIZES.map((t) => (
+              <button
+                key={t.value}
+                aria-pressed={textSize === t.value}
+                title={t.title}
+                onClick={() => chooseTextSize(t.value)}
+                data-testid={`text-size-${t.value}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div class="view-control">
+          <span aria-hidden="true">幅</span>
+          <div class="view-switch" role="group" aria-label="表示幅">
+            {CONTENT_WIDTHS.map((w) => (
+              <button key={w.value} aria-pressed={width === w.value} title={w.title} onClick={() => chooseWidth(w.value)} data-testid={`width-${w.value}`}>
+                {w.label}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
       {error && (
@@ -847,9 +933,19 @@ export function App() {
           </p>
         ) : (
           <section class="welcome" data-mojilytics-ui="">
-            <p>テキスト・Markdown・PDF・Word（.docx）のファイルをこの画面にドロップするか、「ファイルを開く」で選んでください。</p>
             <p>
-              コピーした文字や、Web ページ・Word・Excel からコピーした内容は、この画面で Ctrl+V（Mac は ⌘V）を押すか「貼り付けて開く」で開けます。見出し・表などの書式も表示します。
+              テキスト・Markdown・PDF・Word（.docx）のファイルをこの画面にドロップするか、上の
+              <span class="inline-icon">
+                <OpenFileIcon />
+              </span>
+              「ファイルを開く」で選んでください。
+            </p>
+            <p>
+              コピーした文字や、Web ページ・Word・Excel からコピーした内容は、この画面で Ctrl+V（Mac は ⌘V）を押すか
+              <span class="inline-icon">
+                <PasteIcon />
+              </span>
+              「貼り付けて開く」で開けます。見出し・表などの書式も表示します。
             </p>
             <p>
               Web 上の PDF は、Chrome のタブで開いてから、mojilytics のパネルの「ビューアーで開く」を押すと開けます。Chrome のタブで開いたパソコンの中の Markdown も、同じ方法で、相対パスの画像と一緒に開けます。

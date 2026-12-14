@@ -52,7 +52,7 @@ test("Markdown を整形して表示し、HTML を無害化する。日本語ど
   await expect(content.getByText("属性を除く段落")).not.toHaveAttribute("style", /./);
   expect(await viewer.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
 
-  // 「元の文字」はファイルのままを表示する
+  // 「元」はファイルのままを表示する
   await viewer.getByTestId("view-source").click();
   await expect(viewer.getByTestId("view-source")).toHaveAttribute("aria-pressed", "true");
   await expect(content.locator("pre.text-body")).toHaveText(MARKDOWN);
@@ -60,7 +60,7 @@ test("Markdown を整形して表示し、HTML を無害化する。日本語ど
   await expect(content.locator("h1")).toHaveText("見出しの題");
 });
 
-test("整形した Markdown を mojilytics で分析する。「元の文字」に切り替えると記号も数える", async ({ context, extensionId, origin }) => {
+test("整形した Markdown を mojilytics で分析する。「元」に切り替えると記号も数える", async ({ context, extensionId, origin }) => {
   const viewer = await openViewer(context, origin, file);
   const panel = await openPanelFor(context, extensionId, viewer);
 

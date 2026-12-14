@@ -2,7 +2,16 @@
 // 座標は PDF と同じく y が上ほど大きい。日本語の字の幅は文字の大きさと同じ、英数字は半分とする。
 
 import { describe, expect, it } from "vitest";
-import { buildPdfText, fileNameOf, type PdfBox, type PdfPageText, type PdfRule, type PdfTable, type PdfTextItem } from "@/src/core/pdf-text";
+import {
+  buildPdfText,
+  fileNameOf,
+  type PdfBox,
+  type PdfFigure,
+  type PdfPageText,
+  type PdfRule,
+  type PdfTable,
+  type PdfTextItem,
+} from "@/src/core/pdf-text";
 
 const SIZE = 10;
 /** A4（595 × 842 pt）。本文は左右 50pt の余白で、幅 495pt（日本語 49 字分） */
@@ -154,6 +163,22 @@ describe("buildPdfText: 断片とかけら", () => {
     ]);
   });
 
+  it("目次の点線の後の頁番号は、点線から離れていても同じ行にする（右に揃えた 1 桁の番号）", () => {
+    // 学習指導要領解説の目次: 点線の終わりから 1 桁の番号まで 2.3 字分空く。2 桁の番号は 1.7 字分
+    const leader = "…".repeat(19);
+    const row = (title: string, num: string, y: number) => {
+      const end = LEFT + widthOf(title) + widthOf(leader);
+      return [item(title, LEFT, y, { eol: false }), item(leader, LEFT + widthOf(title), y, { eol: false }), item(num, end + (num.length === 1 ? 2.3 : 1.8) * SIZE, y)];
+    };
+    const items = [...row("第１章総説", "1", 780), ...row("改訂の経緯", "5", 757), ...row("一部改正の要点", "10", 734)];
+    expect(build([page(items)]).text.split("\n")).toEqual([`第１章総説${leader} 1`, `改訂の経緯${leader} 5`, `一部改正の要点${leader} 10`]);
+  });
+
+  it("点線で終わらないかけらは、間が 2 字分より空けば別のかけら（段組み）のまま", () => {
+    const items = [item("左の段の文。", LEFT, 780, { eol: false }), item("右の段の文。", LEFT + 60 + 2.3 * SIZE, 780)];
+    expect(build([page(items)]).text.split("\n")).toEqual(["左の段の文。", "右の段の文。"]);
+  });
+
   it("記号のフォントの印（私用領域の文字）で始まる行は、箇条書きとしてつながない", () => {
     expect(build([page(lines([FULL_JA, " 次の項目"]))]).text).toBe(`${FULL_JA}\n 次の項目`);
   });
@@ -302,6 +327,26 @@ describe("buildPdfText: 読めないフォント", () => {
   });
 });
 
+describe("buildPdfText: 制御文字", () => {
+  it("空白の字が制御文字（U+0007）になるフォントでは、空白にする。制御文字だけの行は残さない", () => {
+    // 学習指導要領解説のまえがき（ZenOMNR）: 「①　教育基本法…」の空白と、日付・署名の間の空白の字が U+0007 になる
+    const items = [
+      item("①\u0007", LEFT, 780, { eol: false }),
+      item(" ", LEFT + 13, 780, { eol: false }),
+      item("教育基本法を踏まえる。", LEFT + 20, 780),
+      item("\u0007", LEFT, 760),
+      item("平成29年７月", LEFT, 740),
+      item("\u0007", LEFT, 720),
+      item("文部科学省初等中等教育局長", LEFT, 700),
+    ];
+    expect(build([page(items)]).text.split("\n")).toEqual(["① 教育基本法を踏まえる。", "平成29年７月", "文部科学省初等中等教育局長"]);
+  });
+
+  it("行の中の制御文字も空白になり、日本語の字の間では詰める", () => {
+    expect(build([page([item("学校\u0007教育\u001F法 Act\u0007One", LEFT, 780)])]).text).toBe("学校教育法 Act One");
+  });
+});
+
 describe("buildPdfText: 表", () => {
   /**
    * 格子の罫線。xs は縦線の x（左から）、ys は横線の y（上から）。セルごとに辺を描く（Chrome の印刷と同じ）。
@@ -385,6 +430,36 @@ describe("buildPdfText: 表", () => {
     expect(tablesOf([{ view: VIEW, items: rotated, rules: grid(XS, YS) }])).toEqual([]);
     expect(tablesOf([{ view: VIEW, items: [cellItem("a", 0, 0), cellItem("b", 1, 0), cellItem("c", 0, 1), cellItem("d", 1, 1)] }])).toEqual([]);
   });
+
+  it("縦書きの見出しは見出しのセルに入れ、縦書きのセルにする。字の間の空白の断片だけが回してあっても表にする", () => {
+    // 学習指導要領解説の授業時数の表（別表第１）。pdf.js の縦書きの断片は、y が上端、width が字の大きさ、height が下へ伸びる長さ。
+    // 1 行目（高さ 80pt）の見出しは縦書きで、「外国語」は字ごとの断片の x が 0.02pt ずつずれ、字の間に回した空白の断片がある
+    const xs = [50, 150, 250, 350];
+    const ys = [760, 680, 660, 640];
+    const v = (str: string, x: number, y: number): PdfTextItem => ({ str, x, y, width: SIZE, height: SIZE * [...str].length, hasEOL: false, vertical: true });
+    const h = (str: string, col: number, row: number) => item(str, xs[col]! + 5, ys[row + 1]! + 5, { eol: false });
+    const items = [
+      h("区分", 0, 0),
+      v("外国語活動", 195, 755),
+      v("外", 295, 755),
+      { ...item(" ", 292, 742, { eol: false }), rotated: true },
+      v("国", 295.02, 740),
+      { ...item(" ", 292, 727, { eol: false }), rotated: true },
+      v("語", 295.04, 725),
+      h("第1学年", 0, 1),
+      h("34", 1, 1),
+      h("第2学年", 0, 2),
+      h("35", 1, 2),
+      h("70", 2, 2),
+    ];
+    const pages = [{ view: VIEW, items, rules: grid(xs, ys) }];
+    const [table] = tablesOf(pages);
+    expect(cells(table!)).toEqual([["区分", "外国語活動", "外国語"], ["第1学年", "34", "·"], ["第2学年", "35", "70"]]);
+    expect(table!.rows.map((row) => row.map((c) => !!c.vertical))).toEqual([[false, true, true], [false, false, false], [false, false, false]]);
+    // 書体を付けるとき、縦書きの字の大きさは width（height は列の長さ）
+    const styled = buildPdfText(pages, { includeHeaderFooter: false, styles: true }).blocks.flat().find((b): b is PdfTable => typeof b !== "string" && "rows" in b)!;
+    expect(styled.rows[0]![1]!.runs![0]!.map((r) => r.style.size)).toEqual([SIZE]);
+  });
 });
 
 describe("buildPdfText: 図", () => {
@@ -434,6 +509,103 @@ describe("buildPdfText: 図", () => {
       ...["区分", "春", "国語", "306"].map((str, k) => item(str, XS[k % 2]! + 5, YS[Math.floor(k / 2) + 1]! + 5, { eol: false })),
     ];
     expect(blocksOf([{ view: VIEW, items, rules, images: [[LEFT, 520, 300, 740]] }])).toEqual([["図と表の例", "図 50,520,300,740", "表"]]);
+  });
+
+  /**
+   * 線で描いた工程表。見出しの列（50〜110）と 6 か月の列（幅 60pt）、月の行と 3 つの工程の行。罫線は外枠の幅いっぱいに引く。
+   * cells は [文字, x, y]
+   */
+  const GANTT_XS = [50, 110, 170, 230, 290, 350, 410, 470];
+  const GANTT_YS = [700, 680, 640, 600, 560];
+  const ganttRules: PdfRule[] = [
+    ...GANTT_YS.map((y) => ({ horizontal: true, at: y, from: GANTT_XS[0]!, to: GANTT_XS.at(-1)! })),
+    ...GANTT_XS.map((x) => ({ horizontal: false, at: x, from: GANTT_YS.at(-1)!, to: GANTT_YS[0]! })),
+  ];
+  const gantt = (cells: [string, number, number][]): PdfPageText => ({
+    view: VIEW,
+    items: [item("工程は次のとおりです。", LEFT, 760), ...cells.map(([s, x, y]) => item(s, x, y)), item("工程は変わることがあります。", LEFT, 520)],
+    rules: ganttRules,
+  });
+  const months = ["４月", "５月", "６月", "７月", "８月", "９月"].map((s, k): [string, number, number] => [s, GANTT_XS[k + 1]! + 5, 685]);
+
+  it("線で描いた図（マスの多くが空の格子。工程表）は図にし、中の文字は行ごとに見出しの後へ左から並べ、縦に続く字はつなぐ", () => {
+    const result = build([
+      gantt([
+        ["工程", 55, 685],
+        ...months,
+        ["設計", 55, 660],
+        ["準備", 120, 665],
+        ["開発", 55, 620],
+        ["開発した", 235, 625],
+        ["機能", 235, 614],
+        ["試験", 55, 580],
+      ]),
+    ]);
+    const figure = result.blocks[0]![1] as PdfFigure;
+    expect(result.blocks[0]!.map((b) => (typeof b === "string" ? b : "box" in b ? "図" : "表"))).toEqual(["工程は次のとおりです。", "図", "工程は変わることがあります。"]);
+    // 外枠は線の外枠に、線の太さの分の余白を足したもの
+    expect(figure.box).toEqual([48, 558, 472, 702]);
+    expect(figure.texts!.map((t) => t.text)).toEqual(["工程", ...months.map(([s]) => s), "設計", "準備", "開発", "開発した機能", "試験"]);
+    // 2 行のまとまりは外枠を合わせ、行の高さ（基準線の間 11pt ÷ 字の大きさ 10pt）を持つ
+    const joined = figure.texts!.find((t) => t.text === "開発した機能")!;
+    expect(joined.box.map((v) => Math.round(v * 10) / 10)).toEqual([235, 612.8, 275, 633.8]);
+    expect(joined.lineHeight).toBeCloseTo(1.1);
+    // テキストには図の中の文字を 1 まとまりずつ行にして入れる（数は図にしないときと同じ字）
+    expect(result.text).toBe(["工程は次のとおりです。", ...figure.texts!.map((t) => t.text), "工程は変わることがあります。"].join("\n"));
+  });
+
+  it("文字の多い格子（文章を入れた表）・マスの半分以上に文字のある格子（表）は、線で描いた図にしない", () => {
+    const sentence = "児童の発達の段階を考慮して指導する。";
+    const wordy = build([gantt([["総則", 55, 685], [sentence, 115, 665], [sentence, 115, 625], [sentence, 115, 585]])]);
+    expect(wordy.blocks[0]!.some((b) => typeof b !== "string" && "box" in b)).toBe(false);
+    const full = build([gantt(GANTT_YS.slice(1).flatMap((y, r) => GANTT_XS.slice(0, -1).map((x, c): [string, number, number] => [`${r}${c}`, x + 5, y + 5])))]);
+    expect(full.blocks[0]!.filter((b) => typeof b !== "string").map((b) => ("box" in b ? "図" : "表"))).toEqual(["表"]);
+  });
+
+  it("横に置いた図（4 分の 1 回しの字と、まわりの形）は図にし、中の字は字の向きで行にして、ページの座標と回した向きを付ける", () => {
+    /** 反時計回りに 90 度回した字（下から上へ書く。x が基準線、y が字の始め） */
+    const turned = (str: string, x: number, y: number) => ({ ...item(str, x, y), rotated: true, turn: 90 as const });
+    const result = build([
+      {
+        view: VIEW,
+        items: [
+          item("構成図は次のとおりです。", LEFT, 760),
+          turned("問題情報管理", 200, 500),
+          turned("システム", 211, 500),
+          turned("受検", 300, 300),
+          turned("テスト結果の確認", 311, 300),
+          turned("教員", 350, 600),
+          item("以上です。", LEFT, 200),
+        ],
+        // 図の枠（曲線の角の枠も、描いた形の外枠として入る）
+        shapes: [[150, 250, 400, 650]],
+      },
+    ]);
+    const blocks = result.blocks[0]!;
+    expect(blocks.map((b) => (typeof b === "string" ? b : "box" in b ? "図" : "表"))).toEqual(["構成図は次のとおりです。", "図", "以上です。"]);
+    const figure = blocks[1] as PdfFigure;
+    expect(figure.box).toEqual([148, 248, 402, 652]);
+    // 字の向きで見た左（ページの下）から。並べた語（「受検」「テスト結果の確認」）は分け、折り返した名前はつなぐ
+    expect(figure.texts!.map((t) => t.text)).toEqual(["受検", "テスト結果の確認", "問題情報管理システム", "教員"]);
+    const name = figure.texts![2]!;
+    expect(name.turn).toBe(90);
+    expect(name.box.map((v) => Math.round(v * 10) / 10)).toEqual([191.2, 500, 212.2, 560]);
+    expect(name.origin!.map((v) => Math.round(v * 10) / 10)).toEqual([191.2, 500]);
+    expect(name.width).toBe(60);
+    expect(name.lineHeight).toBeCloseTo(1.1);
+    expect(result.text).toBe(["構成図は次のとおりです。", ...figure.texts!.map((t) => t.text), "以上です。"].join("\n"));
+  });
+
+  it("回した字が 2 つまでのページ（余白の印など）は、横に置いた図にしない", () => {
+    const turned = (str: string, x: number, y: number) => ({ ...item(str, x, y), rotated: true, turn: 90 as const });
+    const result = build([{ view: VIEW, items: [item("本文です。", LEFT, 760), turned("arXiv:2101.00001", 30, 300), turned("1 Jan 2021", 41, 300)], shapes: [[20, 200, 400, 650]] }]);
+    expect(result.blocks[0]!.some((b) => typeof b !== "string" && "box" in b)).toBe(false);
+  });
+
+  it("線で描いた図に重なる画像は、線で描いた図に含める", () => {
+    const result = build([{ ...gantt([["工程", 55, 685], ...months, ["設計", 55, 660]]), images: [[300, 570, 520, 620]] }]);
+    const figures = result.blocks[0]!.filter((b): b is PdfFigure => typeof b !== "string" && "box" in b);
+    expect(figures.map((f) => f.box)).toEqual([[48, 558, 520, 702]]);
   });
 });
 
