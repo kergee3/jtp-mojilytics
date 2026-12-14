@@ -192,3 +192,30 @@ test("ビューアー: 番号の違うものは受け取らない。待ってい
   await expect(viewer.getByTestId("handoff-waiting")).toHaveCount(0);
   expect(viewer.url()).toBe(`${origin}/viewer/index.html`);
 });
+
+test("画面が待ち始める前に届いた受け渡しも受け取る（拡張機能はタブの読み込みの完了で 1 回だけ渡す）", async ({ context, origin }) => {
+  const viewer = await context.newPage();
+  // 画面の useEffect より前（DOMContentLoaded。ページのスクリプトの実行の直後）に、Content Script と同じ形で渡す
+  await viewer.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const data = new TextEncoder().encode("# 早く届いた\n\n本文です。").buffer;
+      window.postMessage(
+        { type: "mojilytics:handoff", protocol: 1, token: "early", name: "早い.md", mimeType: "text/markdown", data },
+        location.origin,
+        [data],
+      );
+    });
+  });
+  const replies: unknown[] = [];
+  await viewer.exposeFunction("__reply", (r: unknown) => replies.push(r));
+  await viewer.addInitScript(() =>
+    window.addEventListener("message", (e) => {
+      if ((e.data as { type?: string })?.type === "mojilytics:handoff-result") void (window as unknown as { __reply: (r: unknown) => void }).__reply(e.data);
+    }),
+  );
+  await viewer.goto(`${origin}/viewer/index.html#handoff=early`);
+  await expect(viewer.getByTestId("file-name")).toHaveText("早い.md");
+  await expect(viewer.locator("article h1")).toHaveText("早く届いた");
+  await expect.poll(() => replies).toEqual([{ type: "mojilytics:handoff-result", token: "early", ok: true }]);
+  expect(viewer.url()).toBe(`${origin}/viewer/index.html`);
+});

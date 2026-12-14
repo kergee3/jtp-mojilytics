@@ -32,9 +32,27 @@ export function clearHandoffHash() {
   if (location.hash) history.replaceState(history.state, "", location.pathname + location.search);
 }
 
+/** 起動してから waitForHandoff で待ち始めるまでに届いた受け渡し */
+const early: HandoffToViewer[] = [];
+/** 待っている受け取り手（waitForHandoff） */
+const receivers = new Set<(msg: HandoffToViewer) => void>();
+
+/**
+ * 受け渡しは、このモジュールを読み込んだときから受け取る。拡張機能はタブの読み込みの完了（load）で 1 回だけ渡し、
+ * 画面の useEffect（描いた後に動く）で待ち始めると、それより遅れて取りこぼすことがある。待ち始める前に届いたものは取っておく
+ */
+if (typeof window !== "undefined" && currentHandoffToken()) {
+  window.addEventListener("message", (e: MessageEvent) => {
+    // 自分の window から（Content Script の postMessage はページの window から送られる）
+    if (e.source !== window || !isHandoffToViewer(e.data)) return;
+    if (receivers.size) receivers.forEach((receive) => receive(e.data));
+    else early.push(e.data);
+  });
+}
+
 /**
  * 番号の合う受け渡しを待つ。届いたら onReceive、timeoutMs のうちに届かなければ onTimeout を 1 回だけ呼ぶ。
- * 戻り値の関数で、待つのをやめる（どちらも呼ばない）
+ * 待ち始める前に届いていたものも受け取る。戻り値の関数で、待つのをやめる（どちらも呼ばない）
  */
 export function waitForHandoff(
   token: string,
@@ -43,20 +61,28 @@ export function waitForHandoff(
   timeoutMs = HANDOFF_WAIT_MS,
 ): () => void {
   const stop = () => {
-    window.removeEventListener("message", onMessage);
+    receivers.delete(receiver);
     clearTimeout(timer);
   };
-  const onMessage = (e: MessageEvent) => {
-    // 自分の window から（Content Script の postMessage はページの window から送られる）、番号の合うものだけ
-    if (e.source !== window || !isHandoffToViewer(e.data) || e.data.token !== token) return;
+  // 番号の合うものだけ
+  const receiver = (msg: HandoffToViewer) => {
+    if (msg.token !== token) return;
     stop();
-    onReceive(e.data);
+    onReceive(msg);
   };
   const timer = setTimeout(() => {
     stop();
     onTimeout();
   }, timeoutMs);
-  window.addEventListener("message", onMessage);
+  const i = early.findIndex((msg) => msg.token === token);
+  if (i >= 0) {
+    const [msg] = early.splice(i, 1);
+    clearTimeout(timer);
+    // 呼び出し元が戻り値（待つのをやめる関数）を受け取ってから渡す
+    queueMicrotask(() => onReceive(msg!));
+    return () => {};
+  }
+  receivers.add(receiver);
   return stop;
 }
 
