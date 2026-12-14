@@ -37,6 +37,7 @@ import {
   waitForHandoff,
   type ReceivedFile,
 } from "./loaders/handoff";
+import { applyWidth, CONTENT_WIDTHS, loadWidth, type ContentWidth } from "./width";
 import { HANDOFF_PROTOCOLS, type HandoffToViewer } from "@/src/bridge/handoff";
 import { VIEWER_DOCUMENT_ATTR, VIEWER_LOADING_ATTR } from "@/src/bridge/viewer-document";
 
@@ -471,6 +472,19 @@ export function App() {
   const jumps = useRef(new JumpHistory<ViewPosition>());
   const [, setNavVersion] = useState(0);
   const navChanged = () => setNavVersion((v) => v + 1);
+
+  /** 表示の幅（viewer-spec 3.3）。最初の幅は描く前に main.tsx で当てている */
+  const [width, setWidth] = useState<ContentWidth>(loadWidth);
+  /** 幅を変える。折り返しが変わっても、ツールバーの下端にあった段落の同じあたりを読み続けられるようにする */
+  const chooseWidth = (next: ContentWidth) => {
+    const before = currentPosition();
+    const height = before.el?.getBoundingClientRect().height ?? 0;
+    applyWidth(next, true);
+    setWidth(next);
+    if (!before.el) return;
+    const after = before.el.getBoundingClientRect().height;
+    restorePosition({ el: before.el, offset: height > 0 ? (before.offset * after) / height : before.offset });
+  };
   useEffect(() => {
     jumps.current.clear();
     navChanged();
@@ -761,6 +775,13 @@ export function App() {
             )}
           </form>
         )}
+        <div class="view-switch width-switch" role="group" aria-label="表示の幅">
+          {CONTENT_WIDTHS.map((w) => (
+            <button key={w.value} aria-pressed={width === w.value} title={w.title} onClick={() => chooseWidth(w.value)} data-testid={`width-${w.value}`}>
+              {w.label}
+            </button>
+          ))}
+        </div>
       </header>
       {error && (
         <p class="error" role="alert" data-mojilytics-ui="" data-testid="error">

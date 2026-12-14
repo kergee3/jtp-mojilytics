@@ -5,6 +5,14 @@
   --accent: #0072b2;
   --error: #b04a00;
   --ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", "Hiragino Sans", Meiryo, sans-serif;
+  /* 本文とその上下の案内・後ろの欄の最大幅（viewer-spec 3.3）。余白を除いた幅。em は使う要素の文字の大きさで決まる（本文は 14px で 672px、1 行 48 文字） */
+  --content-width: 48em;
+}
+:root[data-width="wide"] {
+  --content-width: 72em;
+}
+:root[data-width="full"] {
+  --content-width: none;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -62,7 +70,7 @@ body {
   gap: 4px;
 }
 main {
-  max-width: 48em;
+  max-width: var(--content-width);
   margin: 0 auto;
   padding: 16px 24px 48px;
 }
@@ -78,14 +86,14 @@ main {
 }
 .error,
 .warning {
-  max-width: 48em;
+  max-width: var(--content-width);
   margin: 12px auto 0;
   padding: 0 24px;
   color: var(--error);
 }
 /* 手元の Markdown の画像を読むフォルダーを選ぶ案内（viewer-spec 4.2） */
 .image-notice {
-  max-width: 48em;
+  max-width: var(--content-width);
   margin: 12px auto 0;
   padding: 0 24px;
   color: var(--muted);
@@ -120,6 +128,10 @@ main {
 .view-switch button:last-child {
   border-left: none;
   border-radius: 0 4px 4px 0;
+}
+/* 表示の幅はツールバーの右端に置く（形式ごとの操作が増えても同じ場所にある） */
+.width-switch {
+  margin-left: auto;
 }
 .view-switch button[aria-pressed="true"] {
   background: var(--accent);
@@ -281,7 +293,7 @@ main {
   padding: 1px 4px;
 }
 .progress {
-  max-width: 48em;
+  max-width: var(--content-width);
   margin: 12px auto 0;
   padding: 0 24px;
 }
@@ -391,7 +403,7 @@ main {
   color: var(--muted);
 }
 .pdf-margins {
-  max-width: 48em;
+  max-width: var(--content-width);
   margin: 0 auto;
   padding: 16px 24px 48px;
   border-top: 1px solid var(--border);
@@ -416,7 +428,7 @@ main {
   flex-wrap: wrap;
   justify-content: center;
   gap: 4px 20px;
-  max-width: 48em;
+  max-width: var(--content-width);
   margin: 0 auto;
   padding: 16px 24px 32px;
   border-top: 1px solid var(--border);
