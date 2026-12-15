@@ -702,9 +702,11 @@ export function App() {
     else setSidebar(!sidebar);
   };
   // ページ表示の Ctrl + ホイール・ピンチ・Ctrl + +・-・0 と回転の Ctrl + [・]（Chrome の PDF ビューアーと同じ。3.6）。
-  // ブラウザーの拡大の代わりにページの拡大を変える。テキスト表示ではブラウザーに任せる
-  const latest = useRef({ percent, zoomStep: (_: 1 | -1) => {}, fitWidth: () => {}, rotate });
+  // ブラウザーの拡大の代わりにページの拡大を変える。テキスト表示ではブラウザーに任せる（切り替えた直後は、リスナーを外す前に
+  // イベントが来ることがあるので、描いた後の表示を latest で確かめる）
+  const latest = useRef({ pageView, percent, zoomStep: (_: 1 | -1) => {}, fitWidth: () => {}, rotate });
   latest.current = {
+    pageView,
     percent,
     zoomStep: (direction) => chooseZoom({ percent: stepZoom(percent, direction) }),
     fitWidth: () => chooseZoom({ fit: "width" }),
@@ -713,7 +715,7 @@ export function App() {
   useEffect(() => {
     if (!pageView) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented || !latest.current.pageView) return;
       const l = latest.current;
       if (e.key === "+" || e.key === "=" || e.key === ";") l.zoomStep(1);
       else if (e.key === "-") l.zoomStep(-1);
@@ -727,7 +729,7 @@ export function App() {
     let wheel: { percent: number; x: number; y: number } | null = null;
     let frame = 0;
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
+      if (!e.ctrlKey || !latest.current.pageView) return;
       e.preventDefault();
       const base = wheel?.percent ?? latest.current.percent;
       wheel = { percent: wheelZoom(base, e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 40 : e.deltaY), x: e.clientX, y: e.clientY };

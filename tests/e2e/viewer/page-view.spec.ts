@@ -379,14 +379,16 @@ test("ページ表示: Ctrl + ホイールでポインターの下の場所を�
   await viewer.keyboard.press("Control+-");
   await viewer.keyboard.press("Control+-");
   await expect(zoom).toHaveValue("90%");
-  // テキスト表示では、ページの拡大を変えない（ブラウザーの拡大になる）
-  await viewer.getByTestId("pdf-view-text").click();
-  const prevented = await viewer.evaluate(() => {
+  // テキスト表示では、ページの拡大を変えない（ブラウザーの拡大になる）。切り替えた直後（描き直した後、ページ表示のリスナーを
+  // 外す前。Preact は描いた後に外す）でも同じ。CI の遅いマシンでは、この間にイベントが来て失敗した
+  const prevented = await viewer.evaluate(async () => {
+    (document.querySelector('[data-testid="pdf-view-text"]') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 0));
     const e = new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, cancelable: true });
     window.dispatchEvent(e);
-    return e.defaultPrevented;
+    return { wheel: e.defaultPrevented, text: !!document.querySelector("article.pdf-body") };
   });
-  expect(prevented).toBe(false);
+  expect(prevented).toEqual({ wheel: false, text: true });
 });
 
 test("サイドバー: 縮小版で移動して戻るで戻る。しおりで行き先へ移動する。テキスト表示でも使え、mojilytics は数えない", async ({
