@@ -53,3 +53,35 @@ export const ForwardIcon = () => (
     <path d="M5 12h14M13 6l6 6-6 6" />
   </Icon>
 );
+
+/** 縮小（虫眼鏡に −） */
+export const ZoomOutIcon = () => (
+  <Icon>
+    <circle cx="10.5" cy="10.5" r="6.5" />
+    <path d="M15.5 15.5 20 20M7.5 10.5h6" />
+  </Icon>
+);
+
+/** 拡大（虫眼鏡に +） */
+export const ZoomInIcon = () => (
+  <Icon>
+    <circle cx="10.5" cy="10.5" r="6.5" />
+    <path d="M15.5 15.5 20 20M7.5 10.5h6M10.5 7.5v6" />
+  </Icon>
+);
+
+/** 幅に合わせる（左右の矢印） */
+export const FitWidthIcon = () => (
+  <Icon>
+    <rect x="3" y="5" width="18" height="14" rx="1.5" />
+    <path d="M7 12h10M9.5 9.5 7 12l2.5 2.5M14.5 9.5 17 12l-2.5 2.5" />
+  </Icon>
+);
+
+/** ページに合わせる（ページ全体） */
+export const FitPageIcon = () => (
+  <Icon>
+    <rect x="3" y="3" width="18" height="18" rx="1.5" />
+    <rect x="8" y="6.5" width="8" height="11" rx="0.5" />
+  </Icon>
+);

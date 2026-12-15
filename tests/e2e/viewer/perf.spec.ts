@@ -92,6 +92,34 @@ for (const pages of [14, 100, 500, 1000]) {
   });
 }
 
+// 同じ PDF のページ表示（docs/viewer-page-view.md 8 章）。表示まで・mojilytics の抽出と、テキスト表示との切り替えの時間を見る
+for (const pages of [100, 1000]) {
+  test(`ビューアー: 生成した PDF（${pages} ページ・ページ表示）`, async ({ context, extensionId, origin }) => {
+    await context.addInitScript(() => localStorage.setItem("mojilytics-viewer-pdf-view", "page"));
+    const report: Report = { file: `pdf/large-${pages}.pdf（ページ表示）` };
+    const viewer = await openInViewer(context, origin, await pdfFile(origin, `large-${pages}`), pdfShown, report, pdfLoaded);
+    await expect(viewer.locator("main .pv-image canvas").first()).toBeVisible({ timeout: 60_000 });
+    const panel = await openPanel(context, extensionId, viewer, report);
+    await measureChars(panel, report);
+    const painted = () => viewer.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    let t0 = Date.now();
+    await viewer.getByTestId("pdf-view-text").click();
+    await expect(viewer.locator("article.pdf-body")).toBeVisible();
+    await painted();
+    report["ページ表示からテキスト表示へ"] = `${Date.now() - t0} ms`;
+    t0 = Date.now();
+    await viewer.getByTestId("pdf-view-page").click();
+    await expect(viewer.locator("main .pv-pages")).toBeVisible();
+    await painted();
+    report["テキスト表示からページ表示へ"] = `${Date.now() - t0} ms`;
+    t0 = Date.now();
+    await viewer.getByTestId("zoom-in").click();
+    await painted();
+    report["拡大（描き直す前まで）"] = `${Date.now() - t0} ms`;
+    console.log(JSON.stringify(report, null, 2));
+  });
+}
+
 // 大きな PDF（中身は 1 行だけで、ほかは乱数のバイト列。29 MB は拡張機能の上限の近く）。読み込みと pdf.js の時間・メモリーを見る
 for (const mb of [29, 60, 100]) {
   test(`ビューアー: ${mb} MB の PDF`, async ({ context, origin }) => {

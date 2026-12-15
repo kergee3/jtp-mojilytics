@@ -265,6 +265,14 @@ export const test = base.extend<Fixtures, { serverInfo: { origin: string; reques
     });
     // コピーした内容をテストで読めるようにする
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    // ビューアーの PDF は、テキスト表示で開く（既定はページ表示。docs/viewer-page-view.md 3.9）。ページ表示のテストは、自分で選ぶ
+    await context.addInitScript(() => {
+      try {
+        if (!localStorage.getItem("mojilytics-viewer-pdf-view")) localStorage.setItem("mojilytics-viewer-pdf-view", "text");
+      } catch {
+        // 保存領域のないページ（拡張機能のページ以外の特別なページなど）
+      }
+    });
     await use(context);
     await context.close();
   },

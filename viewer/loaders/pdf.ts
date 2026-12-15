@@ -6,7 +6,7 @@
 // 行とセルの行には、字ごとの書体（太字・斜体・下線・大きさ・明朝とゴシックの別）とリンクを付ける（spec.md 3.6 の「書体」「リンク」。
 // テキストは変わらない）
 
-import { buildPdfText, type PdfBlock, type PdfFontFamily } from "@/src/core/pdf-text";
+import { buildPdfText, type PdfBlock, type PdfBox, type PdfFontFamily, type PdfLink, type PdfPlace } from "@/src/core/pdf-text";
 import { readPdfText, type PdfDocumentText, type PdfPageRenderer } from "@/src/shared/pdf-read";
 
 export { PdfReadError, PDF_MESSAGES } from "@/src/shared/pdf-read";
@@ -16,6 +16,13 @@ export interface PdfPageView {
   blocks: PdfBlock[];
   /** ヘッダー・フッター・ページ番号と見なした行 */
   headerFooter: string[];
+  /** headerFooter の行ごとの字の元の位置（ページ表示。docs/viewer-page-view.md 3.5） */
+  headerFooterPlaces: PdfPlace[][];
+  /** ページの範囲（PDF の座標）と回転（/Rotate。時計回りの角度）。ページ表示がページの大きさにする */
+  box: PdfBox;
+  rotate: number;
+  /** リンクの範囲と行き先（ページ表示が範囲に置く） */
+  links: { box: PdfBox; link: PdfLink }[];
 }
 
 export interface PdfView {
@@ -26,7 +33,7 @@ export interface PdfView {
   noText: boolean;
   /** 本文のいちばん多い字の大きさ（pt）と書体の種類。ビューアーの本文の大きさにする */
   bodyStyle: { size: number; family?: PdfFontFamily };
-  /** 図を描く（開いたままの PDF）。表示をやめたら close で閉じる。文字のない PDF では閉じてあり、ない */
+  /** ページと図を描く（開いたままの PDF）。表示をやめたら close で閉じる */
   renderer?: PdfPageRenderer;
 }
 
@@ -95,21 +102,20 @@ export async function loadPdf(
     onPage,
   });
   if (!doc) return null;
-  const view = toView(doc);
-  const hasFigures = view.pages.some((p) => p.blocks.some((b) => typeof b !== "string" && "box" in b));
-  if (!view.noText && hasFigures) return view;
-  // 図のない PDF・文字のない PDF は、閉じる
-  doc.renderer?.close();
-  const { renderer: _, ...rest } = view;
-  return rest;
+  // ページ表示がページを描くので、図のない PDF・文字のない PDF も開いたままにする（docs/viewer-page-view.md 4 章）
+  return toView(doc);
 }
 
 /** 読んだページを組み立てる。renderer は渡されたものをそのまま付ける（途中の表示では、図があるかに関わらず付ける） */
 function toView(doc: PdfDocumentText): PdfView {
-  const built = buildPdfText(doc.pages, { includeHeaderFooter: false, styles: true });
+  const built = buildPdfText(doc.pages, { includeHeaderFooter: false, styles: true, positions: true });
   const pages = built.blocks.map((blocks, i) => ({
     blocks: blocks.filter((b) => (typeof b === "string" ? b.trim() : "runs" in b ? b.text.trim() : true)),
     headerFooter: built.headerFooter[i] ?? [],
+    headerFooterPlaces: built.headerFooterPlaces?.[i] ?? [],
+    box: doc.pages[i]!.view,
+    rotate: doc.pages[i]!.rotate ?? 0,
+    links: doc.pages[i]!.links ?? [],
   }));
   const noText = !built.text.trim();
   return { title: doc.title, pages, noText, bodyStyle: built.bodyStyle ?? { size: 0 }, ...(doc.renderer && { renderer: doc.renderer }) };

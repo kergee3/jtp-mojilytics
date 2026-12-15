@@ -558,3 +558,105 @@ main {
 .site-footer a {
   color: var(--muted);
 }
+/*
+ * PDF のページ表示（docs/viewer-page-view.md）。ページを縦に並べ、ページの絵（canvas）の上に、見えない文字の層（SVG）と
+ * リンクの範囲を重ねる。ヘッダー・フッターの文字の層（<main> の外）は、同じ並びの箱をページに重ねる
+ */
+.pv-stack {
+  position: relative;
+  background: color-mix(in srgb, currentColor 12%, Canvas);
+}
+main.pv-main {
+  max-width: none;
+  padding: 0;
+}
+.pv-pages {
+  display: flex;
+  flex-direction: column;
+  /* ページが画面より広いときは、左の端からスクロールできるように（中央に寄せると左がはみ出して見えない） */
+  align-items: safe center;
+  gap: 12px;
+  /* 余白は pdf-view.ts の PAGE_MARGIN と同じ */
+  padding: 16px;
+}
+.pv-page {
+  position: relative;
+  flex: none;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+  /*
+   * 画面から遠いページは、文字の層（SVG の字）の配置と描画を省く（大きさは style で決めてあるので、並びは変わらない）。
+   * 中身は DOM にあるので、mojilytics は数え、移動のときはブラウザーがそのページを配置する（docs/viewer-page-view.md 8 章）
+   */
+  content-visibility: auto;
+}
+.pv-image,
+.pv-image canvas,
+.pv-text,
+.pv-links {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pv-image canvas {
+  display: block;
+}
+.pv-text {
+  overflow: visible;
+  /*
+   * 文字の層はページの絵の上にあるので、mojilytics のハイライト（不透明な背景）や選んだときの色が、そのままでは絵の字を隠す。
+   * 乗算で重ね、紙の白はハイライトの色に、絵の字は黒のままにする
+   */
+  mix-blend-mode: multiply;
+}
+/* つないだ行ごとに <text>（mojilytics のブロック）。字は透明で、選んだときとハイライトの背景だけが見える */
+.pv-text text {
+  display: block;
+  white-space: pre;
+  fill: transparent;
+  font-family: sans-serif;
+  cursor: text;
+}
+.pv-links a {
+  position: absolute;
+}
+.pv-links a:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* ヘッダー・フッターの文字の層: ページに重ね、字のほかは下の本文の操作を妨げない */
+.pv-margins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /*
+   * 下の本文のページの絵と乗算で重ねる（.pv-text と同じ理由）。中のページは content-visibility で
+   * 重ね合わせが閉じるので、欄の全体で重ねる
+   */
+  mix-blend-mode: multiply;
+}
+.pv-margins .pv-text {
+  mix-blend-mode: normal;
+}
+.pv-margins .pv-page {
+  background: none;
+  box-shadow: none;
+}
+.pv-margins text {
+  pointer-events: auto;
+}
+.zoom-control {
+  margin-left: auto;
+  gap: 2px;
+}
+.zoom-input {
+  width: 5ch;
+  font: inherit;
+  text-align: right;
+  color: CanvasText;
+  padding: 1px 4px;
+}
+/* ページ表示では、文字サイズ・表示幅を出さない（display: flex より優先する） */
+.view-control[hidden] {
+  display: none;
+}

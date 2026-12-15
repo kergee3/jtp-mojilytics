@@ -3,7 +3,7 @@
 // （mojilytics は自分の UI としてその要素を抽出と変更の検知から除く）。
 
 import { memo } from "preact/compat";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { decodeText, ENCODING_LABELS, type DecodedText, type TextEncoding } from "./loaders/text";
 import { BINARY_MESSAGES, binaryKind } from "./loaders/binary";
 import { isMarkdownName, renderMarkdown } from "./loaders/markdown";
@@ -24,9 +24,12 @@ import { DOCX_MESSAGES, wordFormat } from "./loaders/docx-format";
 import type { DocxView } from "./loaders/docx";
 import { fromDataTransfer, PASTE_MESSAGES, pastedFormat, pastedName, readClipboard, type PastedContent } from "./loaders/paste";
 import { PdfFigure } from "./PdfFigure";
+import { PdfPageMargins, PdfPages } from "./PdfPages";
+import { loadPdfViewMode, parseZoom, savePdfViewMode, stepZoom, zoomPercent, CSS_PER_PT, type PdfViewMode, type Zoom } from "./pdf-view";
+import { topOffset } from "./pdf-text-layer";
 import { familyClass, PdfLine } from "./PdfLine";
 import { inPageTarget, scrollToTarget } from "./links";
-import { currentPdfPage, currentPosition, JumpHistory, parsePageNumber, restorePosition, type ViewPosition } from "./history";
+import { currentPdfPage, currentPosition, JumpHistory, parsePageNumber, restorePosition, toolbarBottom, type ViewPosition } from "./history";
 import {
   clearHandoffHash,
   currentHandoffToken,
@@ -40,7 +43,7 @@ import {
 import { applyWidth, CONTENT_WIDTHS, loadWidth, type ContentWidth } from "./width";
 import { applyTextSize, loadTextSize, TEXT_SIZES, type TextSize } from "./text-size";
 import { splitFileName } from "./file-name";
-import { BackIcon, ForwardIcon, OpenFileIcon, PasteIcon } from "./icons";
+import { BackIcon, FitPageIcon, FitWidthIcon, ForwardIcon, OpenFileIcon, PasteIcon, ZoomInIcon, ZoomOutIcon } from "./icons";
 import { HANDOFF_PROTOCOLS, type HandoffToViewer } from "@/src/bridge/handoff";
 import { VIEWER_DOCUMENT_ATTR, VIEWER_LOADING_ATTR } from "@/src/bridge/viewer-document";
 
@@ -286,11 +289,10 @@ export function App() {
           view?.renderer?.close();
           return null;
         }
-        if (view.noText) {
-          setDoc(null);
-          return fail(PDF_MESSAGES.noText);
-        }
+        // 文字のない PDF（画像だけ）は、ページ表示ではページを見せ、テキスト表示では理由だけを出す（docs/viewer-page-view.md 10 章の Q2）。
+        // mojilytics には、どちらでも開けなかったと返す（分析できる文字がない）
         setDoc({ kind: "pdf", id: gen, name: file.name, view });
+        if (view.noText) return { ok: false, message: PDF_MESSAGES.noText };
         return { ok: true };
       }
       // Word の文書（viewer-spec 4.7）。古い Word の文書・パスワード付きの文書は開かない（表示中のファイルを残す）。
@@ -494,6 +496,20 @@ export function App() {
   const followInPageLink = (e: MouseEvent) => {
     const a = (e.target as Element | null)?.closest?.("a");
     if (!a || e.button !== 0) return;
+    // ページ表示のリンクの範囲（docs/viewer-page-view.md 3.4）: 行き先のページの、行き先の上端までスクロールする
+    if (pageView && a.dataset.pdfPage !== undefined) {
+      e.preventDefault();
+      const page = Number(a.dataset.pdfPage);
+      const section = document.querySelectorAll<HTMLElement>("main#content .pdf-page")[page];
+      const info = pdf?.view?.pages[page];
+      if (!section || !info) return;
+      const top = a.dataset.pdfTop === undefined ? NaN : Number(a.dataset.pdfTop);
+      const y = Number.isFinite(top) ? topOffset(info.box, (info.rotate + rotation) % 360, top) * (percent / 100) * CSS_PER_PT : 0;
+      jumps.current.push(currentPosition());
+      restorePosition({ el: section, offset: y - 8 });
+      navChanged();
+      return;
+    }
     const target = inPageTarget(a, pdf?.view);
     if (target === undefined) return;
     e.preventDefault();
@@ -582,6 +598,60 @@ export function App() {
       window.removeEventListener("resize", onScroll);
     };
   }, [pdf?.view]);
+  // PDF の表示（docs/viewer-page-view.md）。テキスト表示とページ表示を選び、選んだものを覚える。ページ表示の拡大と回転は
+  // ファイルを開くたびに既定（幅に合わせる・回さない）に戻す
+  const [pdfMode, setPdfMode] = useState<PdfViewMode>(loadPdfViewMode);
+  const pageView = !!pdf?.view && pdfMode === "page";
+  const [zoom, setZoom] = useState<Zoom>({ fit: "width" });
+  const [rotation, setRotation] = useState(0);
+  const [area, setArea] = useState(() => ({ width: document.documentElement.clientWidth, height: window.innerHeight }));
+  useEffect(() => {
+    setZoom({ fit: "width" });
+    setRotation(0);
+  }, [pdf?.id]);
+  useEffect(() => {
+    const onResize = () => setArea({ width: document.documentElement.clientWidth, height: window.innerHeight - toolbarBottom() });
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [pageView]);
+  const percent = pdf?.view ? zoomPercent(zoom, pdf.view.pages, rotation, area) : 100;
+  const [zoomInput, setZoomInput] = useState<string | null>(null);
+  /**
+   * 表示・拡大・回転を変えた後に戻す位置（変える前の、ツールバーの下端にあったページと、ページの中の割合）。
+   * 変えた後の描画が終わってから（useLayoutEffect）スクロールする
+   */
+  const pendingPosition = useRef<{ page: number; ratio: number } | null>(null);
+  const rememberPage = () => {
+    const page = currentPdfPage();
+    const section = document.querySelectorAll<HTMLElement>("main#content .pdf-page")[page];
+    if (!section) return;
+    const r = section.getBoundingClientRect();
+    pendingPosition.current = { page, ratio: r.height > 0 ? (toolbarBottom() - r.top) / r.height : 0 };
+  };
+  useLayoutEffect(() => {
+    const p = pendingPosition.current;
+    pendingPosition.current = null;
+    if (!p) return;
+    const section = document.querySelectorAll<HTMLElement>("main#content .pdf-page")[p.page];
+    if (!section) return;
+    const r = section.getBoundingClientRect();
+    window.scrollTo({ top: r.top + window.scrollY - toolbarBottom() + Math.max(0, p.ratio) * r.height, behavior: "instant" });
+  }, [pdfMode, percent, rotation]);
+  const chooseZoom = (next: Zoom) => {
+    rememberPage();
+    setZoom(next);
+  };
+  const choosePdfMode = (mode: PdfViewMode) => {
+    if (mode === pdfMode) return;
+    rememberPage();
+    savePdfViewMode(mode);
+    setPdfMode(mode);
+    // 覚えた位置（要素）は、表示を切り替えるとなくなる
+    jumps.current.clear();
+    navChanged();
+  };
+
   const jumpToPage = (input: HTMLInputElement) => {
     const n = parsePageNumber(input.value, pageCount);
     setPageInput(null);
@@ -783,6 +853,21 @@ export function App() {
         {docx && (
           <ViewSwitch label="Word の文書の表示" names={["書式あり", "文字だけ"]} view={docx.mode} onChange={(mode) => setDoc({ ...docx, mode })} />
         )}
+        {pdf?.view && (
+          // PDF の表示（docs/viewer-page-view.md 3.7）。ページ表示は元のページの見た目、テキスト表示は文章を読みやすい形
+          <div class="view-switch" role="group" aria-label="PDF の表示">
+            {(
+              [
+                ["text", "テキスト", "文章を読みやすい形で表示します（文字サイズ・表示幅を選べます）"],
+                ["page", "ページ", "元のページの見た目で表示します"],
+              ] as const
+            ).map(([mode, name, title]) => (
+              <button key={mode} aria-pressed={pdfMode === mode} title={title} onClick={() => choosePdfMode(mode)} data-testid={`pdf-view-${mode}`}>
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
         {navigable && (
           <div class="nav" role="group" aria-label="戻る・進む">
             <button
@@ -842,7 +927,82 @@ export function App() {
             )}
           </form>
         )}
-        <div class="view-control text-size-control">
+        {pageView && (
+          // ページ表示の拡大（docs/viewer-page-view.md 3.6）
+          <div class="view-control zoom-control" role="group" aria-label="拡大">
+            <button
+              class="icon-button"
+              disabled={percent <= 25}
+              onClick={() => chooseZoom({ percent: stepZoom(percent, -1) })}
+              aria-label="縮小"
+              data-tip="縮小"
+              data-testid="zoom-out"
+            >
+              <ZoomOutIcon />
+            </button>
+            <form
+              class="zoom-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const input = e.currentTarget.querySelector("input")!;
+                const value = parseZoom(input.value);
+                setZoomInput(null);
+                if (value) chooseZoom({ percent: value });
+                input.blur();
+              }}
+            >
+              <input
+                class="zoom-input"
+                type="text"
+                inputMode="numeric"
+                value={zoomInput ?? `${Math.round(percent)}%`}
+                onFocus={(e) => e.currentTarget.select()}
+                onInput={(e) => setZoomInput(e.currentTarget.value)}
+                onBlur={() => setZoomInput(null)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return;
+                  setZoomInput(null);
+                  e.currentTarget.blur();
+                }}
+                aria-label="拡大率（%。入れて Enter で変える）"
+                title="拡大率を入れて Enter で変える"
+                data-testid="zoom-input"
+              />
+            </form>
+            <button
+              class="icon-button"
+              disabled={percent >= 500}
+              onClick={() => chooseZoom({ percent: stepZoom(percent, 1) })}
+              aria-label="拡大"
+              data-tip="拡大"
+              data-testid="zoom-in"
+            >
+              <ZoomInIcon />
+            </button>
+            {"fit" in zoom && zoom.fit === "width" ? (
+              <button
+                class="icon-button"
+                onClick={() => chooseZoom({ fit: "page" })}
+                aria-label="ページに合わせる"
+                data-tip="ページに合わせる（1 ページ全体を画面に入れます）"
+                data-testid="fit-page"
+              >
+                <FitPageIcon />
+              </button>
+            ) : (
+              <button
+                class="icon-button"
+                onClick={() => chooseZoom({ fit: "width" })}
+                aria-label="幅に合わせる"
+                data-tip="幅に合わせる（ページの幅を画面の幅に合わせます）"
+                data-testid="fit-width"
+              >
+                <FitWidthIcon />
+              </button>
+            )}
+          </div>
+        )}
+        <div class="view-control text-size-control" hidden={pageView}>
           <span aria-hidden="true">字</span>
           <div class="view-switch" role="group" aria-label="文字サイズ">
             {TEXT_SIZES.map((t) => (
@@ -858,7 +1018,7 @@ export function App() {
             ))}
           </div>
         </div>
-        <div class="view-control">
+        <div class="view-control" hidden={pageView}>
           <span aria-hidden="true">幅</span>
           <div class="view-switch" role="group" aria-label="表示幅">
             {CONTENT_WIDTHS.map((w) => (
@@ -900,18 +1060,30 @@ export function App() {
           )}
         </p>
       )}
+      {pdf?.view?.noText && !pdf.progress && (
+        // 文字のない PDF（docs/viewer-page-view.md 10 章の Q2）。テキスト表示では理由だけ、ページ表示ではページの上に出す
+        <p class={pageView ? "warning" : "error"} role={pageView ? "status" : "alert"} data-mojilytics-ui="" data-testid={pageView ? "no-text" : "error"}>
+          {pageView ? "この PDF には文字がないので、mojilytics では分析できません。" : PDF_MESSAGES.noText}
+        </p>
+      )}
       {pdf?.progress && !pdf.view && (
         <p class="progress" role="status" data-mojilytics-ui="" data-testid="pdf-progress">
           PDF を読み込んでいます…{pdf.progress.total > 0 && `（${fmt(pdf.progress.done)} / ${fmt(pdf.progress.total)} ページ）`}
         </p>
       )}
+      <div class={pageView ? "pv-stack" : undefined}>
       <main
         id="content"
+        class={pageView ? "pv-main" : undefined}
         data-testid="content"
         onClick={followInPageLink}
         // 表示しているファイルの番号と、読み込み中か（src/bridge/viewer-document.ts）。mojilytics は、別のファイルを開いて
-        // 表示し終えたら自動で数え直す（viewer-spec 4 章）
-        {...{ [VIEWER_DOCUMENT_ATTR]: doc ? String(doc.id) : "", [VIEWER_LOADING_ATTR]: pdf?.progress ? "" : undefined }}
+        // 表示し終えたら自動で数え直す（viewer-spec 4 章）。PDF は表示（テキスト・ページ）も付ける。切り替えても文字は同じなので、
+        // mojilytics は「ページが変更されました」を出さずに数え直す（docs/viewer-page-view.md 3.9）
+        {...{
+          [VIEWER_DOCUMENT_ATTR]: doc ? (pdf ? `${doc.id}-${pageView ? "page" : "text"}` : String(doc.id)) : "",
+          [VIEWER_LOADING_ATTR]: pdf?.progress ? "" : undefined,
+        }}
       >
         {docx ? (
           docx.mode === "rendered" ? (
@@ -925,7 +1097,9 @@ export function App() {
           <article class="markdown-body pasted-html" dangerouslySetInnerHTML={{ __html: text.html.body }} />
         ) : text ? (
           <pre class="text-body">{text.decoded.text}</pre>
-        ) : pdf?.view ? (
+        ) : pageView ? (
+          <PdfPages view={pdf!.view!} loading={!!pdf!.progress} percent={percent} rotation={rotation} />
+        ) : pdf?.view && !pdf.view.noText ? (
           <PdfBody view={pdf.view} loading={!!pdf.progress} />
         ) : pdf ? null : receiving ? (
           <p class="progress" role="status" data-mojilytics-ui="" data-testid="handoff-waiting">
@@ -957,7 +1131,12 @@ export function App() {
           </section>
         )}
       </main>
-      {pdf?.view && !pdf.progress && pdf.view.pages.some((p) => p.headerFooter.length) && (
+      {pageView && !pdf!.progress && pdf!.view!.pages.some((p) => p.headerFooter.length) && (
+        // ヘッダー・フッター・ページ番号は <main> の外に置き、ページに重ねる（docs/viewer-page-view.md 3.5）
+        <PdfPageMargins view={pdf!.view!} percent={percent} rotation={rotation} />
+      )}
+      </div>
+      {!pageView && pdf?.view && !pdf.progress && pdf.view.pages.some((p) => p.headerFooter.length) && (
         // ヘッダー・フッター・ページ番号は本文（<main>）の外に置く。mojilytics の「本文」では数えず、「すべて」では数える（viewer-spec 4.4）
         <aside class="pdf-margins" aria-labelledby="pdf-margins-title" data-testid="pdf-margins">
           <h2 id="pdf-margins-title" data-mojilytics-ui="">

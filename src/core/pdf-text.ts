@@ -36,6 +36,8 @@ export interface PdfTextItem {
   font?: string;
   /** 回した文字（横向きのページなど。表を見分けない） */
   rotated?: boolean;
+  /** 字の向き（反時計回りのラジアン。回した字だけ。ビューアーのページ表示が字を置く） */
+  angle?: number;
   /** 4 分の 1 回しの字の向き（反時計回りの角度。回していないページだけ。横に置いた図を見分ける） */
   turn?: 90 | 180 | 270;
   /** 斜めに傾けた字（斜体に見せたもの。書体を集めるときだけ） */
@@ -63,6 +65,21 @@ export interface PdfTextStyle {
   underline: boolean;
   family?: PdfFontFamily;
   link?: PdfLink;
+  /**
+   * 字の元の断片（位置を追跡するときだけ。buildPdfText の positions）。書体と一緒に字ごとに引き継ぎ、ビューアーのページ表示が
+   * 字をページの上の元の位置に置く（docs/viewer-page-view.md 4 章）。書体の比べ方（runs のまとめ方）には使わない
+   */
+  src?: PdfTextItem;
+}
+
+/**
+ * 行の文字の [start, end) が、元の断片 item から来たこと（位置を追跡するときだけ。docs/viewer-page-view.md 4 章）。
+ * つなぐときに足した空白は、前の字の断片に入る（item.str にない字）
+ */
+export interface PdfPlace {
+  start: number;
+  end: number;
+  item: PdfTextItem;
 }
 
 /** 書体の同じ字の続き */
@@ -76,6 +93,8 @@ export interface PdfStyledLine {
   text: string;
   runs: PdfRun[];
   top?: number;
+  /** 字の元の位置（位置を追跡するときだけ） */
+  places?: PdfPlace[];
 }
 
 /** 表の罫線になりうる縦横の線分（PDF の座標）。横線は y が at で x が from〜to、縦線は x が at で y が from〜to */
@@ -105,12 +124,16 @@ export interface PdfPageText {
   strokes?: { text: string; stroked: boolean }[];
   /** リンクの範囲と行き先（PDF の Link の注釈。リンクを集めるときだけ） */
   links?: { box: PdfBox; link: PdfLink }[];
+  /** ページの回転（/Rotate。時計回りの角度。回していなければなし） */
+  rotate?: number;
 }
 
 /** 表のセル。lines はセルの中のつないだ行（空のセルは空）。runs は行ごとの書体の区切り（書体を付けたときだけ） */
 export interface PdfTableCell {
   lines: string[];
   runs?: PdfRun[][];
+  /** 行ごとの字の元の位置（位置を追跡するときだけ） */
+  places?: PdfPlace[][];
   rowSpan: number;
   colSpan: number;
   /** 縦書きのセル（字がすべて縦書きの断片。ビューアーは縦書きで描く） */
@@ -146,6 +169,8 @@ export interface PdfFigureText {
   turn?: 90 | 180 | 270;
   origin?: [number, number];
   width?: number;
+  /** 字の元の位置（位置を追跡するときだけ） */
+  places?: PdfPlace[];
 }
 
 /** ページの本文の並びの 1 つ: つないだ行（書体を付けたときは PdfStyledLine）か表か図 */
@@ -156,6 +181,11 @@ export interface PdfTextOptions {
   includeHeaderFooter: boolean;
   /** 字ごとの書体を付ける（ビューアー。並びの行を PdfStyledLine にする。テキストは変わらない） */
   styles?: boolean;
+  /**
+   * 字の元の位置を付ける（ビューアーのページ表示。docs/viewer-page-view.md 4 章）。styles と一緒に使う。
+   * 行・セルの行・図の中の文字に places、ヘッダー・フッターに headerFooterPlaces を付ける。テキストは変わらない
+   */
+  positions?: boolean;
 }
 
 export interface PdfText {
@@ -174,6 +204,8 @@ export interface PdfText {
   blocks: PdfBlock[][];
   /** 本文のいちばん多い字の大きさと書体の種類（字の数で数える。書体を付けたときだけ。ビューアーがこれを本文の大きさにする） */
   bodyStyle?: { size: number; family?: PdfFontFamily };
+  /** ページごとの、headerFooter の行の字の元の位置（位置を追跡するときだけ） */
+  headerFooterPlaces?: PdfPlace[][][];
 }
 
 /** 同じ基準線の上で続いて並ぶ断片のまとまり */
@@ -284,10 +316,13 @@ const LIST_MARKER =
 /** PDF のページごとの断片から、テキストを組み立てる */
 export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): PdfText {
   const track = !!options.styles;
+  const placing = track && !!options.positions;
   if (track) pages = pages.map((p) => ({ ...p, items: styledItems(p) }));
   const unreadable = unreadableFonts(pages);
   // 読めるフォントの制御文字は空白にする（読めないフォントを見分けた後。見分けには制御文字を使う）
   pages = pages.map((p) => (p.items.some((it) => CONTROL.test(it.str)) ? { ...p, items: p.items.map(spaceControls) } : p));
+  // 位置の追跡: 字の書体に元の断片を付ける（書体と同じ道筋で、かけら・後始末・つなぎ直し・セルの行に引き継がれる）
+  if (placing) pages = pages.map((p) => ({ ...p, items: p.items.map(withSource) }));
   const drawn = pages.map((p, i) => piecesOf(p, i, unreadable, track));
   const headerFooterLines = markHeaderFooter(pages, drawn);
   const pieces = drawn.map(readingOrder);
@@ -298,6 +333,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
   const parts: string[] = [];
   const pageStarts: number[] = [];
   const headerFooter: string[][] = [];
+  const headerFooterPlaces: PdfPlace[][][] = [];
   const blocks: PdfBlock[][] = [];
   const counts = track ? new StyleCounts() : null;
   let length = 0;
@@ -313,6 +349,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
     const lines: string[] = [];
     const pageBlocks: PdfBlock[] = [];
     headerFooter.push(ps.filter((p) => p.headerFooter).map((p) => p.text));
+    if (placing) headerFooterPlaces.push(ps.filter((p) => p.headerFooter).map((p) => placesOf(p.styles ?? [])));
     // 図は、左右が重なり、図の上端より下に基準線（表は上端）のある最初の行・表の前に入れる。なければページの終わりに置く。
     // 線で描いた図に重なる画像の図は、線で描いた図に含める（1 つの図として描く）
     const pending = [...figures[i]!];
@@ -369,7 +406,7 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
       if (styles) {
         const runs = runsOf(line, styles);
         if (!p.headerFooter) counts!.add(runs);
-        pageBlocks.push({ text: line, runs, top: p.y + p.size });
+        pageBlocks.push({ text: line, runs, top: p.y + p.size, ...(placing && { places: placesOf(styles) }) });
       } else pageBlocks.push(line);
     }
     for (const box of pending) pageBlocks.push({ box });
@@ -378,7 +415,42 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
     parts.push(page);
     length += page.length;
   });
-  return { text: parts.join(""), pageStarts, headerFooterLines, headerFooter, blocks, ...(counts && { bodyStyle: counts.body() }) };
+  return {
+    text: parts.join(""),
+    pageStarts,
+    headerFooterLines,
+    headerFooter,
+    blocks,
+    ...(counts && { bodyStyle: counts.body() }),
+    ...(placing && { headerFooterPlaces }),
+  };
+}
+
+/** 断片の字の書体に、元の断片（src）を付けた断片。同じ書体は断片の中で 1 つにする */
+function withSource(it: PdfTextItem): PdfTextItem {
+  const out: PdfTextItem = { ...it };
+  const tagged = new Map<PdfTextStyle, PdfTextStyle>();
+  const tag = (s: PdfTextStyle) => {
+    let t = tagged.get(s);
+    if (!t) tagged.set(s, (t = { ...s, src: out }));
+    return t;
+  };
+  out.style = tag(it.style ?? PLAIN);
+  if (it.unitStyles) out.unitStyles = it.unitStyles.map(tag);
+  return out;
+}
+
+/** 字ごとの書体（src の付いたもの）から、同じ断片の字の続き。元の断片の分からない字（src のない字）は含めない */
+function placesOf(styles: readonly PdfTextStyle[]): PdfPlace[] {
+  const places: PdfPlace[] = [];
+  for (let k = 0; k < styles.length; k++) {
+    const item = styles[k]!.src;
+    if (!item) continue;
+    const last = places.at(-1);
+    if (last && last.item === item && last.end === k) last.end = k + 1;
+    else places.push({ start: k, end: k + 1, item });
+  }
+  return places;
 }
 
 /** 書体ごとの字の数（本文の大きさと書体の種類を決める。空白は数えない） */
@@ -754,6 +826,7 @@ function figureText(unit: Piece[], track: boolean): PdfFigureText {
     size,
     ...(unit.length > 1 && { lineHeight: (first.y - last.y) / (unit.length - 1) / size }),
     ...(styles && { runs: runsOf(text, styles) }),
+    ...(styles?.some((s) => s.src) && { places: placesOf(styles) }),
   };
 }
 
@@ -848,6 +921,7 @@ function tablePiece(t: PdfTableLayout, index: number, track: boolean): Piece {
     rows[c.row]!.push({
       lines: lines.map((l) => l.text),
       ...(track && { runs: lines.map((l) => runsOf(l.text, l.styles!)) }),
+      ...(track && lines.some((l) => l.styles!.some((s) => s.src)) && { places: lines.map((l) => placesOf(l.styles!)) }),
       rowSpan: c.rowSpan,
       colSpan: c.colSpan,
       ...(texts.length > 0 && texts.every((it) => it.vertical) && { vertical: true as const }),

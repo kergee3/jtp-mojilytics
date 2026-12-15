@@ -50,6 +50,12 @@ export interface PdfPageRenderer {
    * 画像のほか、外枠の中の線・文字も描く
    */
   render(page: number, box: PdfBox, scale: number): Promise<Blob | null>;
+  /**
+   * ページ（0 から）全体を canvas に描く（ビューアーのページ表示。docs/viewer-page-view.md 3.3）。1pt を scale ピクセルにし、
+   * rotation（時計回りの角度。ページの /Rotate に足す）だけ回す。注釈の見た目も描く。cancel で描くのをやめる。
+   * promise は描き終えたら true、やめた・描けなかった・閉じた後は false
+   */
+  renderPage(page: number, canvas: HTMLCanvasElement, scale: number, rotation: number): { promise: Promise<boolean>; cancel(): void };
   close(): void;
 }
 
@@ -91,7 +97,7 @@ export async function readPdfText(
     const info = (meta?.info ?? {}) as { Title?: unknown };
     const title = typeof info.Title === "string" ? info.Title.trim() : "";
     const pages: PdfPageText[] = [];
-    const renderer = options.keepOpen ? pageRenderer(doc, () => void task.destroy(), pdfjs.AnnotationMode.DISABLE) : undefined;
+    const renderer = options.keepOpen ? pageRenderer(doc, () => void task.destroy(), pdfjs.AnnotationMode.DISABLE, pdfjs.AnnotationMode.ENABLE) : undefined;
     /** 名前の付いた行き先（目次などが同じ行き先を何度も指す） */
     const dests = new Map<string, Promise<PdfLink | null>>();
     onProgress(0, doc.numPages);
@@ -113,6 +119,8 @@ export async function readPdfText(
           vertical: content.styles[it.fontName]?.vertical ?? false,
           font: it.fontName,
           rotated: Math.abs(it.transform[1]) > 1e-3 * Math.abs(it.transform[0]) || it.transform[0] < 0,
+          // 字の向き（ビューアーのページ表示が字を置く。docs/viewer-page-view.md 3.2）
+          ...((Math.abs(it.transform[1]) > 1e-3 * Math.abs(it.transform[0]) || it.transform[0] < 0) && { angle: Math.atan2(it.transform[1], it.transform[0]) }),
           // 4 分の 1 回しの字（横に置いた図の字。回したページでは見ない。spec 3.6 の「横に置いた図」）
           ...(page.rotate % 360 === 0 && quarterTurn(it.transform)),
           // 斜めに傾けた字（横書きで、縦の向きが傾いたもの。斜体に見せる）
@@ -143,6 +151,7 @@ export async function readPdfText(
         ...(shapes.length && { shapes }),
         ...(options.styles && hasText && { fonts: fontsOf(page, content.styles, items), ...(strokes && { strokes }) }),
         ...(links.length && { links }),
+        ...(page.rotate % 360 !== 0 && { rotate: ((page.rotate % 360) + 360) % 360 }),
       });
       page.cleanup();
       options.onPage?.({ title, pages, ...(renderer && { renderer }) }, doc.numPages);
@@ -269,7 +278,12 @@ function fontNameOf(page: import("pdfjs-dist").PDFPageProxy, id: string): string
 /** 1 枚の絵のピクセルの数の上限（大きな図を高い倍率で描いて、メモリーを使いすぎない） */
 const MAX_PIXELS = 4_000_000;
 
-function pageRenderer(doc: import("pdfjs-dist").PDFDocumentProxy, destroy: () => void, annotationMode: number): PdfPageRenderer {
+function pageRenderer(
+  doc: import("pdfjs-dist").PDFDocumentProxy,
+  destroy: () => void,
+  annotationMode: number,
+  pageAnnotationMode: number,
+): PdfPageRenderer {
   let closed = false;
   return {
     async render(pageIndex, [x0, y0, x1, y1], scale) {
@@ -294,6 +308,32 @@ function pageRenderer(doc: import("pdfjs-dist").PDFDocumentProxy, destroy: () =>
       } catch {
         return null;
       }
+    },
+    renderPage(pageIndex, canvas, scale, rotation) {
+      let task: { cancel(): void; promise: Promise<void> } | null = null;
+      let cancelled = false;
+      const promise = (async () => {
+        if (closed) return false;
+        try {
+          const page = await doc.getPage(pageIndex + 1);
+          if (cancelled || closed) return false;
+          const viewport = page.getViewport({ scale, rotation: (page.rotate + rotation) % 360 });
+          canvas.width = Math.max(1, Math.round(viewport.width));
+          canvas.height = Math.max(1, Math.round(viewport.height));
+          task = page.render({ canvas, viewport, annotationMode: pageAnnotationMode });
+          await task.promise;
+          return !cancelled && !closed;
+        } catch {
+          return false;
+        }
+      })();
+      return {
+        promise,
+        cancel() {
+          cancelled = true;
+          task?.cancel();
+        },
+      };
     },
     close() {
       if (closed) return;
