@@ -93,32 +93,27 @@ test("ページをまたいで切れた語（実現可能｜性）は、パネ�
   await showWords(panel);
   expect(await num(panel, '[data-testid="total-words"]')).toBe(pdfWords);
 
-  // ページ表示: 文字の層の、次のページの最初の行に印を付ける（ページ表示を選んだビューアーで開く。パネルはタブを URL で探すので、
-  // 同じ URL のテキスト表示のビューアーは閉じる）
-  await panel.close();
-  await viewer.close();
-  const paged = await context.newPage();
-  await paged.addInitScript(() => localStorage.setItem("mojilytics-viewer-pdf-view", "page"));
-  await paged.goto(`${origin}/viewer/index.html`);
-  await paged.getByTestId("file-input").setInputFiles(await pdfFile(origin, "cross-page"));
-  await expect(paged.getByTestId("pdf-view-page")).toHaveAttribute("aria-pressed", "true");
-  await expect(paged.locator("main .pv-page")).toHaveCount(2);
-  await expect(paged.locator("main .pv-page").nth(1).locator("text.pv-line").first()).toHaveAttribute("data-mojilytics-continues", "");
-  await expect(paged.locator("[data-mojilytics-continues]")).toHaveCount(1);
-  const pagedPanel = await openPanelFor(context, extensionId, paged);
-  expect(await total(pagedPanel)).toBe(pdfTotal);
-  await searchCount(pagedPanel, "実現可能性", "1 / 59 件");
+  // ページ表示に切り替える: 文字の層の、次のページの最初の行に印を付ける。文字は同じなので数え直さず、検索し直さなくても
+  // 検索のハイライトが文字の層の字に付き直す（spec 20 章）
+  await searchCount(panel, "実現可能性", "1 / 59 件");
+  await viewer.getByTestId("pdf-view-page").click();
+  await expect(viewer.locator("main .pv-page")).toHaveCount(2);
+  await expect(viewer.locator("article.pdf-body")).toHaveCount(0);
+  await expect(viewer.locator("main .pv-page").nth(1).locator("text.pv-line").first()).toHaveAttribute("data-mojilytics-continues", "");
+  await expect(viewer.locator("[data-mojilytics-continues]")).toHaveCount(1);
   await expect
     .poll(() =>
-      paged.evaluate(() =>
+      viewer.evaluate(() =>
         [...(CSS.highlights.get("mojilytics-search") ?? [])].map((r) =>
           (r as Range).startContainer.parentElement?.closest("svg.pv-text") ? (r as Range).toString() : "",
         ),
       ),
     )
     .toEqual(Array(59).fill("実現可能性"));
-  await showWords(pagedPanel);
-  expect(await num(pagedPanel, '[data-testid="total-words"]')).toBe(pdfWords);
+  await expect(panel.getByTestId("search-count")).toHaveText("1 / 59 件");
+  await expect(panel.getByTestId("changed")).toHaveCount(0);
+  await showWords(panel);
+  expect(await num(panel, '[data-testid="total-words"]')).toBe(pdfWords);
 });
 
 /** パネルの検索のタブで語を検索し、件数を確かめる */

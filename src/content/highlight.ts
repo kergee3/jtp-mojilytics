@@ -28,10 +28,13 @@ export class Highlighter {
   private readonly sheets = new Map<StyleScope, CSSStyleSheet>();
   private readonly docs = new Set<Document>();
   private readonly names = new Set<string>();
+  /** 最後に付けた層（clear で捨てる。reapply が使う） */
+  private layers: HighlightLayer[] | null = null;
 
   /** layers の内容でハイライトを置き換える */
   apply(extracted: Extracted, layers: HighlightLayer[]): { ranges: number; truncated: boolean } {
     this.clear();
+    this.layers = layers;
     const roots = extracted.segments.map((s) => s.node.getRootNode() as StyleScope);
     const scopes = new Set<StyleScope>();
     let total = 0;
@@ -68,8 +71,17 @@ export class Highlighter {
     return { ranges: total, truncated };
   }
 
+  /**
+   * 最後に付けた層を、抽出し直した結果に付け直す。文字（連結文字列）が同じで、テキストノードだけが入れ替わったとき
+   * （ビューアーの表示の切り替え）に使う。範囲は連結文字列の位置なので、そのまま使える。何も付けていなければ何もしない
+   */
+  reapply(extracted: Extracted) {
+    if (this.layers) this.apply(extracted, this.layers);
+  }
+
   /** 登録したハイライトとスタイルシートをすべて取り除く */
   clear() {
+    this.layers = null;
     for (const doc of this.docs) {
       const highlights = doc.defaultView?.CSS.highlights;
       if (!highlights) continue;

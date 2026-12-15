@@ -135,7 +135,7 @@ export default defineContentScript({
           textNodes: extracted.segments.length,
           elapsedMs: Math.round(performance.now() - t0),
         });
-        watchChanges(options, target, (changedAt, latest) => {
+        watchChanges(options, target, rebind, (changedAt, latest) => {
           // 読み込み直後の変化（同じ画面のまま）と、ビューアーで別のファイルを開いて表示し終えたときは、数え直す。
           // サイドパネルはハイライトと検索を付け直す。選択部分の分析は、別のファイルを開いても数え直さない（選んだ範囲がない）
           const opened = target.scope !== "selection" && viewerOpenedAnother(analyzedViewerDoc, viewerDocumentOf(document));
@@ -149,6 +149,22 @@ export default defineContentScript({
         });
         stopSelectionWatch?.();
         stopSelectionWatch = target.scope === "selection" ? watchSelection(target.range, () => send({ type: "pageChanged", reason: "selection" })) : null;
+      };
+
+      /**
+       * 文字は同じで、テキストノードが入れ替わったとき（ビューアーのテキスト表示とページ表示の切り替え）。数え直さず、知らせも出さずに、
+       * 抽出の結果を差し替えて、ハイライト（文字種・本文の範囲・検索のヒット・単語の出現）を新しいノードに付け直す（spec 20 章）。
+       * 位置は連結文字列の位置なので変わらず、パネルの結果（extractionId）もそのまま使える
+       */
+      const rebind = (latest: Extraction) => {
+        extracted = latest.extracted;
+        extractedScope = latest.scope;
+        // 表示の番号（12-text → 12-page）も今のものにする。前のままだと、後の変化を「別のファイルを開いた」とみなして黙って数え直す
+        analyzedViewerDoc = viewerDocumentOf(document);
+        classHighlighter.reapply(extracted);
+        mainArea.reapply(extracted);
+        searchSession.rebind(extracted);
+        variantPopup.refresh();
       };
 
       /** 分析した結果を捨て、ハイライトと監視をやめる */
@@ -279,9 +295,15 @@ export default defineContentScript({
      * DOM が変わっても、数える文字が変わらなければ呼ばない。読み込み直後のページの JS による
      * 要素の組み替え（Wikipedia の表示設定メニューなど）や、非表示の要素の追加で通知しないため。
      * 選択部分はその中の文字だけを、本文は見つけ直した本文の文字を比べる。
+     * 文字が同じでもテキストノードが入れ替わっていれば（ビューアーの表示の切り替え）、onRebind を呼んで監視を続ける。
      * changedAt は一続きの変更の最初の時刻（performance.now()）、latest は抽出し直した結果
      */
-    function watchChanges(options: ExtractOptions, target: Target, onChange: (changedAt: number, latest: Extraction) => void) {
+    function watchChanges(
+      options: ExtractOptions,
+      target: Target,
+      onRebind: (latest: Extraction) => void,
+      onChange: (changedAt: number, latest: Extraction) => void,
+    ) {
       observer?.disconnect();
       let timer: ReturnType<typeof setTimeout> | undefined;
       let changedAt: number | null = null;
@@ -300,7 +322,11 @@ export default defineContentScript({
           // ビューアーがファイルを読み込んでいる途中は、読み終えるまで待つ（読み終えて表示を変えると、また検知する）
           if (viewerDocumentOf(document)?.loading) return;
           const latest = extractFor(options, target);
-          if (extracted && latest.extracted.text === extracted.text) return; // 監視を続ける
+          if (extracted && latest.extracted.text === extracted.text) {
+            // 監視を続ける。ノードが入れ替わっていれば、古いノードに付いたハイライトを付け直す
+            if (nodesMoved(extracted, latest.extracted)) onRebind(latest);
+            return;
+          }
           current.disconnect();
           observer = null;
           onChange(at, latest);
@@ -311,6 +337,15 @@ export default defineContentScript({
     }
   },
 });
+
+/** 同じ文字の 2 つの抽出の結果で、テキストノード（またはその中の位置）が違うか */
+function nodesMoved(a: Extracted, b: Extracted): boolean {
+  if (a.segments.length !== b.segments.length) return true;
+  return a.segments.some((s, i) => {
+    const t = b.segments[i]!;
+    return s.node !== t.node || s.start !== t.start || s.nodeStart !== t.nodeStart;
+  });
+}
 
 /** # 以降を除いた URL */
 function urlKey(): string {

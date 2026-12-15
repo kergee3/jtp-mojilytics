@@ -78,6 +78,51 @@ for (const name of ["long-header-footer", "basic", "table", "schedule", "turned"
   });
 }
 
+test("表示を切り替えても、文字種と検索のハイライトは数え直さずに、新しい表示の字に付け直す", async ({ context, extensionId, origin }) => {
+  const viewer = await context.newPage();
+  await viewer.goto(`${origin}/viewer/index.html`);
+  await viewer.getByTestId("file-input").setInputFiles(await pdfFile(origin, "basic"));
+  await expect(viewer.locator("article.pdf-body")).toBeVisible();
+  const panel = await openPanelFor(context, extensionId, viewer);
+  /** ハイライトの範囲の文字と、範囲がどちらの表示にあるか（画面から外れたノードは "gone"） */
+  const where = (name: string) =>
+    viewer.evaluate((n) => {
+      const ranges = [...(CSS.highlights.get(n) ?? [])] as Range[];
+      return ranges.map((r) => {
+        const el = r.startContainer.parentElement;
+        const at = !r.startContainer.isConnected ? "gone" : el?.closest("svg.pv-text") ? "page" : el?.closest("article.pdf-body") ? "text" : "other";
+        return `${at}:${r.toString()}`;
+      });
+    }, name);
+  const at = (list: string[], view: string) => list.map((x) => x.replace(/^\w+:/, `${view}:`));
+
+  // 漢字の分類（教育漢字）のハイライトと、検索のヒット（検索のタブを開いたまま切り替える）
+  await panel.getByTestId("tab-kanji").click();
+  await panel.locator('input[data-highlight-class="edu"]').check();
+  await expect(panel.getByTestId("highlight-result")).toContainText("箇所");
+  await panel.getByTestId("tab-search").click();
+  await panel.getByTestId("search-input").fill("セキュリティ");
+  await expect(panel.getByTestId("search-count")).toHaveText("1 / 1 件");
+  const classes = await where("mojilytics-cls-edu");
+  expect(classes.length).toBeGreaterThan(0);
+  expect(classes.every((x) => x.startsWith("text:"))).toBe(true);
+  expect(await where("mojilytics-search")).toEqual(["text:セキュリティ"]);
+
+  // ページ表示へ。同じ文字の範囲が、文字の層に付く
+  await viewer.getByTestId("pdf-view-page").click();
+  await expect(viewer.locator("article.pdf-body")).toHaveCount(0);
+  await expect.poll(() => where("mojilytics-search")).toEqual(["page:セキュリティ"]);
+  await expect.poll(() => where("mojilytics-search-current")).toEqual(["page:セキュリティ"]);
+  await expect.poll(() => where("mojilytics-cls-edu")).toEqual(at(classes, "page"));
+  // テキスト表示に戻すと、また付け直す
+  await viewer.getByTestId("pdf-view-text").click();
+  await expect(viewer.locator("article.pdf-body")).toBeVisible();
+  await expect.poll(() => where("mojilytics-search")).toEqual(["text:セキュリティ"]);
+  await expect.poll(() => where("mojilytics-cls-edu")).toEqual(classes);
+  await expect(panel.getByTestId("search-count")).toHaveText("1 / 1 件");
+  await expect(panel.getByTestId("changed")).toHaveCount(0);
+});
+
 test("ページ表示: 行をまたぐ語の出現へ移動し、ハイライトがページの上の字に付く", async ({ context, extensionId, origin }) => {
   const viewer = await openPageView(context, origin, "large-3");
   const panel = await openPanelFor(context, extensionId, viewer);

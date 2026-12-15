@@ -70,6 +70,18 @@ export class SearchSession {
     this.segmentByNode = null;
   }
 
+  /**
+   * 文字が同じまま抽出し直した結果に差し替え、ヒット・今のヒット・異体字のハイライトを新しいテキストノードに付け直す
+   * （ビューアーの表示の切り替え。spec 20 章）。ヒットの位置と正規化したテキストはそのまま使う。スクロールはしない
+   */
+  rebind(extracted: Extracted) {
+    this.extracted = extracted;
+    this.segmentByNode = null;
+    this.hitHighlighter.reapply(extracted);
+    this.currentHighlighter.reapply(extracted);
+    this.aj1Highlighter.reapply(extracted);
+  }
+
   clear() {
     this.hitHighlighter.clear();
     this.currentHighlighter.clear();
