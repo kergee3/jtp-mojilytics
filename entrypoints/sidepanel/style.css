@@ -147,7 +147,7 @@ header {
   font-weight: bold;
   border-color: var(--tab-line);
   border-bottom-color: Canvas;
-  box-shadow: inset 0 3px 0 var(--accent);
+  /* 2.2.0 の提出前は上端にアクセントの色の帯（inset の box-shadow）を付けていたが、影のように目立ちすぎたので外した（2026-12-16） */
 }
 
 /* 文字種 */
