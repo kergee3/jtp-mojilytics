@@ -41,7 +41,6 @@ describe("loadSettings", () => {
       includeFunction: false,
       includeNumbers: false,
       mergeSpellingVariants: false,
-      autoCompounds: true,
       cloudPalette: DEFAULT_SETTINGS.cloudPalette,
       listView: "cloud",
       pdfHeaderFooter: false,
@@ -55,8 +54,13 @@ describe("loadSettings", () => {
 
   it("保存して読み込むと、単語の項目も同じ値に戻る", async () => {
     stubStorage(undefined);
-    const next = { ...DEFAULT_SETTINGS, includeFunction: true, mergeSpellingVariants: true, autoCompounds: false, cloudPalette: "night" as const, listView: "list" as const };
+    const next = { ...DEFAULT_SETTINGS, includeFunction: true, mergeSpellingVariants: true, cloudPalette: "night" as const, listView: "list" as const };
     await saveSettings(next);
     expect(await loadSettings()).toEqual(next);
+  });
+
+  it("2.0.0 で保存した「複合語を 1 語にする」（autoCompounds。2.2.0 でなくした）は読み捨てる", async () => {
+    stubStorage({ ...DEFAULT_SETTINGS, includeFunction: true, autoCompounds: false });
+    expect(await loadSettings()).toEqual({ ...DEFAULT_SETTINGS, includeFunction: true });
   });
 });

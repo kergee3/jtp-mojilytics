@@ -237,14 +237,9 @@ interface Props extends PickHandlers {
   /** 「ゆれのある行だけ」（spec 13.4） */
   mergedOnly: boolean;
   onMergedOnly: (v: boolean) => void;
-  /** 単語のタブの「複合語を 1 語にする」（spec 13.1。設定に保存する） */
-  autoCompounds: boolean;
-  onAutoCompounds: (v: boolean) => void;
-  /** フレーズの語数と「1 回のものも表示」（spec 15 章） */
+  /** フレーズの語数（spec 15 章） */
   phraseSize: PhraseSize;
   onPhraseSize: (n: PhraseSize) => void;
-  phraseAll: boolean;
-  onPhraseAll: (v: boolean) => void;
   query: string;
   onQuery: (q: string) => void;
   onLang: (lang: LangFilter) => void;
@@ -269,9 +264,6 @@ const WORD_HEADINGS: Record<ListMode, string> = { words: "単語", phrases: "フ
 /** 複合語・用語の中の出現（spec 13.3）として表示する件数 */
 const INSIDE_SHOWN = 5;
 
-/** 「複合語を 1 語にする」の説明（ツールチップと読み上げ。ラベルの title はチェックボックスの説明として読み上げられないので、aria-description にも入れる） */
-const AUTO_COMPOUNDS_NOTE = "地球温暖化 を 地球・温暖・化 に分けずに、1 語として数えます";
-
 /** まとめた行の説明（読み上げとツールチップ。spec 13.4） */
 function mergedNote(merged: string[]): string {
   return `表記ゆれをまとめた行（${merged.join("・")}）`;
@@ -281,7 +273,7 @@ function mergedNote(merged: string[]): string {
 const isUnitRow = (r: Row) => r.pos === "用語" || r.pos === "複合語";
 
 export function WordList(props: Props) {
-  const { result, mode, options, merging, mergedOnly, onMergedOnly, autoCompounds, onAutoCompounds, phraseSize, onPhraseSize, phraseAll, onPhraseAll } = props;
+  const { result, mode, options, merging, mergedOnly, onMergedOnly, phraseSize, onPhraseSize } = props;
   const { query, onQuery, onLang, onCooccur, onRegister, termsOnly, onTermsOnly, view, onView, palette, onPalette, pageUrl, pick, onPick, onMove, onClear } = props;
   const cloud = view === "cloud";
   const phrases = mode === "phrases";
@@ -347,40 +339,20 @@ export function WordList(props: Props) {
           data-testid="filter"
         />
         {phrases && (
-          <>
-            <div class="lang-switch phrase-size" role="radiogroup" aria-label="フレーズの語数">
-              {([2, 3] as const).map((n) => (
-                <label key={n}>
-                  <input type="radio" name="phrase-size" checked={phraseSize === n} onChange={() => onPhraseSize(n)} data-testid={`phrase-${n}`} />
-                  <span data-label={`${n} 語`}>{n} 語</span>
-                </label>
-              ))}
-            </div>
-            <label class="merged-only">
-              <input type="checkbox" checked={phraseAll} onChange={(e) => onPhraseAll(e.currentTarget.checked)} data-testid="phrase-all" />
-              <span>1 回のものも表示</span>
-            </label>
-          </>
-        )}
-        {words && (
-          <>
-            <label class="merged-only" title={AUTO_COMPOUNDS_NOTE}>
-              <input
-                type="checkbox"
-                checked={autoCompounds}
-                onChange={(e) => onAutoCompounds(e.currentTarget.checked)}
-                aria-description={AUTO_COMPOUNDS_NOTE}
-                data-testid="auto-compounds"
-              />
-              <span>複合語を 1 語にする</span>
-            </label>
-            {hasUnitRows && (
-              <label class="merged-only">
-                <input type="checkbox" checked={termsOnly} onChange={(e) => onTermsOnly(e.currentTarget.checked)} data-testid="terms-only" />
-                <span>複合語・用語だけ</span>
+          <div class="lang-switch phrase-size" role="radiogroup" aria-label="フレーズの語数">
+            {([2, 3] as const).map((n) => (
+              <label key={n}>
+                <input type="radio" name="phrase-size" checked={phraseSize === n} onChange={() => onPhraseSize(n)} data-testid={`phrase-${n}`} />
+                <span data-label={`${n} 語`}>{n} 語</span>
               </label>
-            )}
-          </>
+            ))}
+          </div>
+        )}
+        {hasUnitRows && (
+          <label class="merged-only">
+            <input type="checkbox" checked={termsOnly} onChange={(e) => onTermsOnly(e.currentTarget.checked)} data-testid="terms-only" />
+            <span>複合語・用語だけ</span>
+          </label>
         )}
         {merging && (
           <label class="merged-only">
@@ -399,9 +371,7 @@ export function WordList(props: Props) {
           {result.rows.length > 0
             ? `絞り込みに一致する${phrases ? "フレーズ" : "単語"}がありません。`
             : phrases
-              ? phraseAll
-                ? "続けて出るフレーズがありません。"
-                : "2 回以上出るフレーズがありません。「1 回のものも表示」で、1 回だけのものも表示します。"
+              ? "2 回以上出るフレーズがありません。"
               : "数える単語がありません。"}
         </p>
       ) : cloud ? (

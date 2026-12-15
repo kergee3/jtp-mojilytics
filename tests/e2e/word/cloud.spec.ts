@@ -79,7 +79,6 @@ test("表示の既定はクラウドで、一覧の語をワードクラウド�
 
   // フレーズに切り替えてもクラウドのまま。ハイライトは単語のタブの語なので、フレーズには印を付けない
   await panel.getByTestId("tab-phrases").click();
-  await panel.getByTestId("phrase-all").check();
   await expect(panel.getByTestId("view-cloud")).toBeChecked();
   await expect(panel.getByTestId("cloud-svg")).toBeVisible();
   await expect(panel.getByTestId("cloud-current")).toHaveCount(0);

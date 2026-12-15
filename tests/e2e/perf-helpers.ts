@@ -104,15 +104,6 @@ export async function measureWords(panel: Page, report: Report) {
   });
   report["再分析の解析（Worker 内）"] = `${await timing.getAttribute("data-tokenize-ms")} ms`;
 
-  // 「複合語を 1 語にする」の切り替え（目標は 200 ms 以内）
-  for (const on of [false, true]) {
-    const t1 = Date.now();
-    await panel.getByTestId("auto-compounds").setChecked(on);
-    await expect(panel.getByTestId("auto-compounds")).toBeChecked({ checked: on });
-    await expect(rowsOf(panel).first()).toBeVisible();
-    report[`複合語を 1 語にする: ${on ? "オン" : "オフ"}`] = `${Date.now() - t1} ms（${await panel.getByTestId("distinct-words").textContent()} 行）`;
-  }
-
   const top = rowsOf(panel).first();
   const key = await top.getAttribute("data-key");
   const t2 = Date.now();

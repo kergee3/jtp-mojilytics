@@ -111,7 +111,6 @@ test("ストアの画像", async ({ openPanel, openWords, context }) => {
     await target.setViewportSize({ width: W - PANEL_W - 1, height: H });
     await panel.setViewportSize({ width: PANEL_W, height: H });
     await panel.getByTestId("tab-phrases").click();
-    await panel.getByTestId("phrase-all").check();
     await expect(panel.getByTestId("view-cloud")).toBeChecked();
     await expect(panel.getByTestId("cloud-svg")).toBeVisible();
     await panel.waitForTimeout(600);

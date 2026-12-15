@@ -22,14 +22,7 @@ test("「コピー」で、表示中のタブの絞り込み後の行をタブ�
   expect(lines[1]).toMatch(/^1\tdog\t単語\t名詞\t英語\t3\t[\d.]+%\tdogs:2 dog:1\t0\t$/);
   // 結果の表示は 2 秒で消える
   await expect(panel.getByTestId("toast")).toHaveText("", { timeout: 4000 });
-
-  // フレーズのタブでは、フレーズの列
-  await panel.getByTestId("filter").fill("");
-  await panel.getByTestId("tab-phrases").click();
-  await panel.getByTestId("phrase-all").check();
-  await panel.getByTestId("copy").click();
-  const phrases = (await clipboard(panel)).split("\n");
-  expect(phrases[0]).toBe("順位\tフレーズ\t見出し語の並び\t言語\t回数\t割合\t表記の内訳");
+  // フレーズのタブの列は phrases.spec.ts の「コピーの列」で確かめる
 });
 
 test("「CSV を保存」で、BOM 付き UTF-8 の CSV を保存する。表示していない行（500 行より後）も含める", async ({ openWords }) => {

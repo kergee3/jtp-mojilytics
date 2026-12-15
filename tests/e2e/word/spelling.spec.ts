@@ -82,8 +82,6 @@ test("「ゆれのある行だけ」で絞り込み、コピーに「まとめ�
 
 test("異体字（IVS の有無）はいつもまとめ、表記の内訳を選ぶとその表記だけをハイライトする", async ({ openWords }) => {
   const { target, panel } = await openWords("word/spelling.html");
-  // 葛飾区 は 2 回出るので複合語になる。1 語の 葛飾 で確かめるため、複合語をまとめない
-  await panel.getByTestId("auto-compounds").uncheck();
   await expect.poll(() => countOf(panel, "葛飾")).toBe(2);
   expect(await countOf(panel, "葛\u{E0100}飾")).toBe(0);
   // 表記ゆれをまとめる設定がオフでも「ゆれのある行だけ」は出さない（異体字は表記ゆれとして扱わない）

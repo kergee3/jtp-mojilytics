@@ -2,7 +2,7 @@
 // Phase 13・18: 単語のタブ（spec 13 章・13.1・13.3）。複合語、複合語・用語の中の出現、用語辞書の編集・保存、「用語に登録」、辞書が残ること。
 
 import type { Page } from "@playwright/test";
-import { test, expect, countOf, listedWords, showWords } from "../fixtures";
+import { test, expect, countOf, listedWords } from "../fixtures";
 
 async function highlighted(target: Page): Promise<string[]> {
   return target.evaluate(() => [...(CSS.highlights.get("mojilytics-search") ?? [])].map((r) => (r as Range).toString()));
@@ -64,10 +64,6 @@ test("1 語の行を開くと、複合語・用語の中に出た回数と内訳
   await inside.getByTestId("inside-item").click();
   await expect(panel.getByTestId("pick-status")).toHaveText("「教育政策」の出現（1 / 2 件）");
   await expect.poll(() => highlighted(target)).toEqual(["教育政策", "教育政策"]);
-  // 複合語をまとめないときは、中の出現を出さない
-  await panel.getByTestId("auto-compounds").uncheck();
-  expect(await countOf(panel, "教育")).toBe(3);
-  await expect(row(panel, "教育").getByTestId("expand")).toHaveCount(0);
 });
 
 test("用語辞書を編集して保存すると、解析し直さずに単語を数え直す。辞書はパネルを開き直しても残る", async ({ openWords, context, extensionId }) => {
@@ -110,24 +106,6 @@ test("用語辞書を編集して保存すると、解析し直さずに単語�
   await expect(again.getByTestId("term-dict-count")).toHaveText("1 用語");
 });
 
-test("「複合語を 1 語にする」の切り替えは保存し、パネルを開き直しても残る", async ({ openWords, context, extensionId }) => {
-  const { target, panel } = await openWords("word/terms.html");
-  await expect(panel.getByTestId("auto-compounds")).toBeChecked();
-  await panel.getByTestId("auto-compounds").uncheck();
-  expect(await countOf(panel, "教育政策")).toBe(0);
-  // 「複合語・用語だけ」は、複合語・用語の行がないときは出さない
-  await expect(panel.getByTestId("terms-only")).toHaveCount(0);
-
-  const [sw] = context.serviceWorkers();
-  const tabId = await sw!.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id, target.url());
-  const again = await context.newPage();
-  await again.goto(`chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`);
-  await showWords(again);
-  await expect(again.getByTestId("auto-compounds")).not.toBeChecked();
-  expect(await countOf(again, "教育政策")).toBe(0);
-  expect(await countOf(again, "教育")).toBe(3);
-});
-
 test("フレーズの行の「用語に登録」で辞書に足すと、単語のタブに用語として出る。複合語の行からも登録できる", async ({ openWords }) => {
   const { panel } = await openWords("word/terms.html");
   await panel.getByTestId("tab-phrases").click();
@@ -157,7 +135,7 @@ test("フレーズの行の「用語に登録」で辞書に足すと、単語�
   await expect(panel.getByTestId("term-text")).toHaveValue("learning analytics\n教育政策\n");
 });
 
-test("「複合語を 1 語にする」をオフにすると、複合語をまとめない。単語のタブの共起語", async ({ openWords }) => {
+test("単語のタブの共起語", async ({ openWords }) => {
   const { panel } = await openWords("word/terms.html");
   await panel.getByTestId("tab-words").click();
   // 共起語は、複合語・用語を 1 語として数える
@@ -168,9 +146,4 @@ test("「複合語を 1 語にする」をオフにすると、複合語をま�
   await expect.poll(() => listedWords(panel)).toEqual(["進める", "見直す"]);
   await row(panel, "進める").getByTestId("word").click();
   await expect(panel.getByTestId("pick-status")).toHaveText("「教育政策」と「進める」（同じ文 1）の出現（1 / 2 件）");
-  await panel.getByTestId("cooccur-back").click();
-
-  await panel.getByTestId("auto-compounds").uncheck();
-  expect(await countOf(panel, "教育政策")).toBe(0);
-  expect(await countOf(panel, "教育")).toBe(3);
 });

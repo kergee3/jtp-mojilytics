@@ -210,9 +210,8 @@ export function App() {
   const [wordQuery, setWordQuery] = useState("");
   /** 「ゆれのある行だけ」。保存しない */
   const [mergedOnly, setMergedOnly] = useState(false);
-  /** フレーズの語数と「1 回のものも表示」。保存しない */
+  /** フレーズの語数。保存しない */
   const [phraseSize, setPhraseSize] = useState<PhraseSize>(DEFAULT_PHRASE_SIZE);
-  const [phraseAll, setPhraseAll] = useState(false);
   /** 単語のタブの「複合語・用語だけ」。保存しない */
   const [termsOnly, setTermsOnly] = useState(false);
   /** 用語辞書のテキストと、編集画面を開いているか */
@@ -822,12 +821,11 @@ export function App() {
   const tableText = table && result ? result.text : null;
   const termMatches = useMemo(() => (table && tableText !== null ? matchTerms(table, tableText, termDict) : null), [table, tableText, termDict]);
 
-  // 単語のタブの単位。単語の一覧を出すときと、単語の行をハイライトしているときだけ作る
+  // 単語のタブの単位（複合語はいつも 1 語にまとめる。spec 13.1）。単語の一覧を出すときと、単語の行をハイライトしているときだけ作る
   const needWords = listMode === "words" || pick?.mode === "words";
-  const autoCompounds = settings?.autoCompounds ?? true;
   const words = useMemo(
-    () => (table && termMatches && needWords ? buildTerms(table, termDict, termMatches, countOptions, { autoCompounds, lemmaMerge }) : null),
-    [table, termDict, termMatches, needWords, countOptions, autoCompounds, lemmaMerge],
+    () => (table && termMatches && needWords ? buildTerms(table, termDict, termMatches, countOptions, { autoCompounds: true, lemmaMerge }) : null),
+    [table, termDict, termMatches, needWords, countOptions, lemmaMerge],
   );
 
   // フレーズ。要素は、すべての語を単位にし、複合語をいつもまとめた単位。
@@ -1055,12 +1053,12 @@ export function App() {
     setShowTermEditor(open);
   };
 
-  // 単語・フレーズのタブの集計（タブの先頭の延べ語数・異なり語数にも使う）
+  // 単語・フレーズのタブの集計（タブの先頭の延べ語数・異なり語数にも使う）。フレーズは 2 回以上出たものだけ（spec 15 章）
   const wordResult = useMemo(() => {
     if (!table) return null;
-    if (listMode === "phrases") return phrases ? aggregateUnits(table, phrases, { display: "sub", minCount: phraseAll ? 1 : 2 }) : null;
+    if (listMode === "phrases") return phrases ? aggregateUnits(table, phrases, { display: "sub", minCount: 2 }) : null;
     return words ? aggregateUnits(table, words, { display: "sub" }) : null;
-  }, [table, listMode, phrases, phraseAll, words]);
+  }, [table, listMode, phrases, words]);
   const excludesSome = !countOptions.includeFunction || !countOptions.includeNumbers;
 
   // 共起語の一覧。対象の語は単語のタブの行から探す（数え方・まとめ方を変えたら集計し直す）
@@ -1185,12 +1183,8 @@ export function App() {
             merging={mode === "words" && lemmaMerge !== null}
             mergedOnly={mergedOnly}
             onMergedOnly={setMergedOnly}
-            autoCompounds={autoCompounds}
-            onAutoCompounds={(v) => settings && changeSettings({ ...settings, autoCompounds: v })}
             phraseSize={phraseSize}
             onPhraseSize={setPhraseSize}
-            phraseAll={phraseAll}
-            onPhraseAll={setPhraseAll}
             query={wordQuery}
             onQuery={setWordQuery}
             onLang={setLang}

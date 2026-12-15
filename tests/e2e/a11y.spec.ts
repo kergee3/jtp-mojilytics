@@ -219,10 +219,8 @@ test("灰色の文字は、白地でコントラスト比 4.5:1 以上", async (
 
 test("一覧の上の切り替えは、名前の付いたチェックボックスとラジオボタン（単語・フレーズ）", async ({ openWords }) => {
   const { panel } = await openWords("word/terms.html");
-  const compounds = panel.getByRole("checkbox", { name: "複合語を 1 語にする" });
-  await expect(compounds).toBeChecked();
-  await expect(compounds).toHaveAccessibleDescription("地球温暖化 を 地球・温暖・化 に分けずに、1 語として数えます");
-  await expect(panel.getByRole("checkbox", { name: "複合語・用語だけ" })).not.toBeChecked();
+  const termsOnly = panel.getByRole("checkbox", { name: "複合語・用語だけ" });
+  await expect(termsOnly).not.toBeChecked();
   const view = panel.getByRole("radiogroup", { name: "表示のしかた" });
   await expect(view.getByRole("radio", { name: "一覧" })).toBeChecked();
   // ラジオボタンは ← → で選ぶ
@@ -234,11 +232,11 @@ test("一覧の上の切り替えは、名前の付いたチェックボック�
   await panel.keyboard.press("ArrowLeft");
   await expect(view.getByRole("radio", { name: "一覧" })).toBeChecked();
   // チェックボックスは Space で切り替える
-  await compounds.focus();
+  await termsOnly.focus();
   await panel.keyboard.press("Space");
-  await expect(compounds).not.toBeChecked();
+  await expect(termsOnly).toBeChecked();
   await panel.keyboard.press("Space");
-  await expect(compounds).toBeChecked();
+  await expect(termsOnly).not.toBeChecked();
 
   await panel.getByRole("tab", { name: "フレーズ" }).click();
   const size = panel.getByRole("radiogroup", { name: "フレーズの語数" });
@@ -246,8 +244,7 @@ test("一覧の上の切り替えは、名前の付いたチェックボック�
   await size.getByRole("radio", { name: "3 語" }).focus();
   await panel.keyboard.press("ArrowLeft");
   await expect(size.getByRole("radio", { name: "2 語" })).toBeChecked();
-  await expect(panel.getByRole("checkbox", { name: "1 回のものも表示" })).not.toBeChecked();
-  await expect(panel.getByRole("checkbox", { name: "複合語を 1 語にする" })).toHaveCount(0);
+  await expect(panel.getByRole("checkbox", { name: "複合語・用語だけ" })).toHaveCount(0);
 });
 
 test("単語の行を開き、複合語・用語の中の出現のボタンを Enter で押すと、その複合語をハイライトする", async ({ openWords }) => {
