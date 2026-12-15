@@ -107,10 +107,100 @@ describe("buildPdfText: 行のつなぎ直し", () => {
     expect(build([page(items)]).text).toBe(`${FULL_JA.repeat(3)}\n離れた行`);
   });
 
-  it("ページの間は改行で、ページをまたいではつながない。pageStarts は各ページの始まり", () => {
-    const result = build([page(lines([FULL_JA])), page(lines(["次のページ"]))]);
-    expect(result.text).toBe(`${FULL_JA}\n次のページ`);
-    expect(result.pageStarts).toEqual([0, FULL_JA.length + 1]);
+  it("ページの間は改行。pageStarts は各ページの始まり", () => {
+    const result = build([page(lines(["短い行。"])), page(lines(["次のページ"]))]);
+    expect(result.text).toBe("短い行。\n次のページ");
+    expect(result.pageStarts).toEqual([0, 5]);
+    expect(result.continued).toEqual([false, false]);
+  });
+});
+
+describe("buildPdfText: ページをまたいだ行", () => {
+  /** ページの本文の最後の行（y = 150。ヘッダー・フッターを探す下の端の帯より上） */
+  const bottom = (texts: string[], opts: { x?: number; size?: number } = {}) => lines(texts, { ...opts, top: 150 + (texts.length - 1) * 16 });
+
+  it("ページの最後の行が右端まで詰まり、次のページの最初の行が続きなら、ページの間に何も入れない（実現可能｜性）", () => {
+    const last = "あ".repeat(45) + "実現可能";
+    const result = build([page([...lines(["前の段落の行です。"]), ...bottom([FULL_JA, last])]), page(lines(["性に即して検討する。", FULL_JA]))]);
+    expect(result.text).toBe(`前の段落の行です。\n${FULL_JA}${last}性に即して検討する。\n${FULL_JA}`);
+    expect(result.continued).toEqual([false, true]);
+    // 2 ページ目は続きの行の頭から
+    expect(result.pageStarts[1]).toBe(result.text.indexOf("性に即して"));
+    // ページごとの並びは分けたまま（ビューアーはページごとに描き、次のページの最初の行に印を付ける）
+    expect(result.blocks[0]!.at(-1)).toBe(FULL_JA + last);
+    expect(result.blocks[1]![0]).toBe("性に即して検討する。");
+  });
+
+  it("字下げした箇条書きの中の行どうしもつなぐ。英単語の途中のハイフンもつなぐ", () => {
+    const x = LEFT + 20;
+    const indented = "い".repeat(46) + "させる";
+    const fullIndented = "う".repeat(49);
+    expect(build([page(bottom([fullIndented, indented], { x })), page(lines(["こと。"], { x }))]).text).toBe(`${fullIndented}${indented}こと。`);
+    const a = "x".repeat(90) + " infor-";
+    const full = "y".repeat(99);
+    expect(build([page(bottom([full, a])), page(lines(["mation systems."]))]).text).toBe(`${full} ${a}mation systems.`);
+  });
+
+  it("右端は、左の余白と同じだけ右を空けた所。短い行ばかりのページ（スライドなど）の行は、列でいちばん長くてもつながない", () => {
+    const short = ["春の行事です", "夏の行事です", "秋の行事です"];
+    expect(build([page(bottom(short)), page(lines(["冬の行事です。", "次の行"]))]).continued).toEqual([false, false]);
+    // 1 行だけのページでも、右の余白まで詰まっていればつなぐ
+    expect(build([page(bottom([FULL_JA])), page(lines(["続きの文です。"]))]).continued).toEqual([false, true]);
+  });
+
+  it("短い行・目次の行の後、箇条書き・番号・見出し（大きい字）・左端のずれた行（段組み）の前ではつながない", () => {
+    const cases: [PdfTextItem[], PdfTextItem[]][] = [
+      [bottom(["短い行で終わる"]), lines(["続きのような行。"])],
+      [bottom(["あ".repeat(40) + "………… 12"]), lines(["目次の次の行"])],
+      [bottom([FULL_JA]), lines(["・箇条書きの行"])],
+      [bottom([FULL_JA]), lines(["1. 番号の行"])],
+      [bottom([FULL_JA]), lines(["大きな見出し"], { size: 14 })],
+      [bottom([FULL_JA]), lines(["右の段の行"], { x: 320 })],
+    ];
+    for (const [a, b] of cases) expect(build([page(a), page(b)]).continued).toEqual([false, false]);
+  });
+
+  it("空白を挟むつなぎ目（英語の単語の間・日本語と英字）はつながない（改行のままでも語は切れない）", () => {
+    const a = "The students in the partner school asked many questions about our festivals and our town in";
+    const items = [...bottom([a]), item("x".repeat(99), LEFT, 300)];
+    expect(build([page(items), page(lines(["English."]))]).continued).toEqual([false, false]);
+    expect(build([page(bottom([FULL_JA])), page(lines(["AI を使う。"]))]).continued).toEqual([false, false]);
+  });
+
+  it("ページの最後が表のとき、次のページの最初が表のときはつながない", () => {
+    const rules = [
+      { horizontal: true, at: 300, from: LEFT, to: RIGHT },
+      { horizontal: true, at: 250, from: LEFT, to: RIGHT },
+      { horizontal: true, at: 200, from: LEFT, to: RIGHT },
+      { horizontal: false, at: LEFT, from: 200, to: 300 },
+      { horizontal: false, at: 300, from: 200, to: 300 },
+      { horizontal: false, at: RIGHT, from: 200, to: 300 },
+    ];
+    const cells = [item("見出し", LEFT + 5, 280), item("値", 305, 280), item("項目", LEFT + 5, 230), item("内容", 305, 230)];
+    // 最後の行の下の表
+    const withTable: PdfPageText = { view: VIEW, items: [...lines([FULL_JA], { top: 400 }), ...cells], rules };
+    expect(build([withTable, page(lines(["続きの行。"]))]).continued).toEqual([false, false]);
+    // 最初の行の上の表
+    const tableFirst: PdfPageText = { view: VIEW, items: [...cells, ...lines(["続きの行。"], { top: 150 })], rules };
+    expect(build([page(bottom([FULL_JA])), tableFirst]).continued).toEqual([false, false]);
+  });
+
+  it("ヘッダー・フッターは間に挟まっていてもつなぐ。含める設定では、間にその行が入るのでつながない", () => {
+    const hf = (n: number, body: PdfTextItem[]) => page([item("令和8年度　報告書", LEFT, 815), ...body, item(`- ${n} -`, 290, 30)]);
+    const pages = [hf(1, bottom([FULL_JA, FULL_JA])), hf(2, [...lines(["続きの文です。"]), ...bottom([FULL_JA])]), hf(3, lines(["終わりの文。"]))];
+    const result = build(pages);
+    expect(result.headerFooterLines).toBe(6);
+    expect(result.text).toBe(`${FULL_JA}${FULL_JA}続きの文です。\n${FULL_JA}終わりの文。`);
+    expect(result.continued).toEqual([false, true, true]);
+    expect(build(pages, true).continued).toEqual([false, false, false]);
+  });
+
+  it("書体を付けても（ビューアー）テキストとつなぐ所は同じ", () => {
+    const pages = [page(bottom([FULL_JA, FULL_JA])), page(lines(["続きの文です。"]))];
+    const plain = build(pages);
+    const styled = buildPdfText(pages, { includeHeaderFooter: false, styles: true, positions: true });
+    expect(styled.text).toBe(plain.text);
+    expect(styled.continued).toEqual([false, true]);
   });
 });
 

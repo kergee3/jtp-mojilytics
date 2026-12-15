@@ -23,6 +23,11 @@ export interface PdfPageView {
   rotate: number;
   /** リンクの範囲と行き先（ページ表示が範囲に置く） */
   links: { box: PdfBox; link: PdfLink }[];
+  /**
+   * 最初の行（blocks の最初）が、前のページの最後の行の続き（ページをまたいで切れた語。spec.md 3.6）。
+   * テキスト表示・ページ表示とも、その行に data-mojilytics-continues を付け、mojilytics に語をつなげさせる（viewer-spec 4.4）
+   */
+  continued: boolean;
 }
 
 export interface PdfView {
@@ -116,6 +121,7 @@ function toView(doc: PdfDocumentText): PdfView {
     box: doc.pages[i]!.view,
     rotate: doc.pages[i]!.rotate ?? 0,
     links: doc.pages[i]!.links ?? [],
+    continued: built.continued[i] ?? false,
   }));
   const noText = !built.text.trim();
   return { title: doc.title, pages, noText, bodyStyle: built.bodyStyle ?? { size: 0 }, ...(doc.renderer && { renderer: doc.renderer }) };

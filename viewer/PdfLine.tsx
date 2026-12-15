@@ -32,12 +32,16 @@ const FAMILY_CLASS: Record<PdfFontFamily, string> = { serif: "pdf-serif", "sans-
 /** 書体の種類のクラス（本文の書体の種類。ページの入れ物に付ける） */
 export const familyClass = (family: PdfFontFamily | undefined) => (family ? FAMILY_CLASS[family] : undefined);
 
-/** 行（書体がなければ文字だけ）。行の大きさは、行の中でいちばん多い大きさ（字の数で数える） */
-export function PdfLine({ text, runs, body }: { text: string; runs: PdfRun[] | undefined; body: PdfBodyStyle }) {
-  if (!runs) return <p>{text}</p>;
+/**
+ * 行（書体がなければ文字だけ）。行の大きさは、行の中でいちばん多い大きさ（字の数で数える）。
+ * continues なら、前のページの最後の行の続き（mojilytics がブロックの境界を入れず、ページをまたいだ語をつなぐ。viewer-spec 4.4）
+ */
+export function PdfLine({ text, runs, body, continues }: { text: string; runs: PdfRun[] | undefined; body: PdfBodyStyle; continues?: boolean }) {
+  const mark = continues ? { "data-mojilytics-continues": "" } : undefined;
+  if (!runs) return <p {...mark}>{text}</p>;
   const lineScale = scaleOf(mostSize(runs), body.size);
   return (
-    <p style={lineScale !== 1 ? { fontSize: `${lineScale}em` } : undefined}>
+    <p {...mark} style={lineScale !== 1 ? { fontSize: `${lineScale}em` } : undefined}>
       {runs.map((run, k) => (
         <Run key={k} run={run} lineScale={lineScale} body={body} />
       ))}

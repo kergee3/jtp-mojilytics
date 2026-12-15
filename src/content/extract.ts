@@ -3,7 +3,8 @@
 // ブロックの境界: テキストノードごとに「ブロックの入れ物」（display が inline・contents・ruby 系以外の、いちばん近い祖先要素）を求め、
 // 前のテキストノードと入れ物が違えば、連結文字列に改行を 1 字入れる。<br> や置換要素（<img> など）を通ったときも入れる。
 // この改行はどのセグメントにも属さない仮の文字で、単語の区切りに使う（<li>Apple</li><li>Banana</li> を 1 語にしない）。
-// 文字の集計では数えない（segmentText）。検索はブロックをまたいで一致しなくなる
+// 文字の集計では数えない（segmentText）。検索はブロックをまたいで一致しなくなる。
+// ただし、CONTINUES_ATTR の付いたブロックに入るときは、改行を入れない（ビューアーの PDF の、ページをまたいで切れた行。spec 3.6）
 //
 // ソースの改行: 改行をつめる要素（white-space-collapse が collapse・preserve-spaces）の中のテキストノードの改行は、
 // 画面では空白として描かれるので、連結するときに空白にする。長さを変えないので、位置と Range の対応は変わらない。
@@ -43,6 +44,12 @@ export interface Extracted {
 
 /** 拡張機能自身が挿入する要素に付ける属性。抽出の対象から外す */
 export const OWN_UI_ATTR = "data-mojilytics-ui";
+/**
+ * 前のブロックの文字の続きであることを示す属性（spec 3.6・viewer-spec 4.4）。この属性の付いたブロックの入れ物に入るときは、
+ * ブロックの境界の改行を入れない（間の要素の改行も入れない）。ビューアーが、PDF のページをまたいで切れた行
+ * （「実現可能」＋「性」）の、次のページの最初の行に付ける。ページの区切り・ページの絵・文字の層の <svg> があっても、語がつながる
+ */
+export const CONTINUES_ATTR = "data-mojilytics-continues";
 
 /** 中身を抽出しない要素（localName。SVG の style も対象） */
 const EXCLUDED = new Set(["script", "style", "noscript", "template", "textarea", "select", "object"]);
@@ -272,7 +279,8 @@ export function extractText(doc: Document, options: ExtractOptions = DEFAULT_EXT
         let piece = from === 0 && to === data.length ? data : data.slice(from, to);
         if (parent && LINE_BREAKS.test(piece) && collapsesBreaks(parent)) piece = piece.replace(LINE_BREAKS_ALL, " ");
         const block = parent ? blockOf(parent) : null;
-        if (lastBlock !== undefined && (block !== lastBlock || pendingBreak)) {
+        const continues = block !== lastBlock && !!block?.hasAttribute(CONTINUES_ATTR);
+        if (lastBlock !== undefined && (block !== lastBlock || pendingBreak) && !continues) {
           parts.push(BLOCK_BREAK);
           length += BLOCK_BREAK.length;
         }

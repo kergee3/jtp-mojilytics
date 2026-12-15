@@ -62,6 +62,72 @@ test("PDF をページごとのテキストにし、ヘッダー・フッター�
   await expect.poll(() => total(panel)).toBe(pdfTotal + (10 + 3) * 3);
 });
 
+test("ページをまたいで切れた語（実現可能｜性）は、パネルの分析・テキスト表示・ページ表示のどれでもつながる", async ({
+  context,
+  extensionId,
+  origin,
+}) => {
+  // どの行も「実現可能」で終わり「性」で始まる、40 字の行が 60 行の段落（2 ページ）。ページの境の 1 か所を含めて 59 か所がつながる
+  const ext = await openTarget(context, extensionId, `${origin}/pdf/cross-page.pdf`);
+  await expect(ext.panel.getByTestId("pdf-label")).toHaveText("PDF・2 ページ");
+  const pdfTotal = await total(ext.panel);
+  await searchCount(ext.panel, "実現可能性", "1 / 59 件");
+  await showWords(ext.panel);
+  const pdfWords = await num(ext.panel, '[data-testid="total-words"]');
+
+  // テキスト表示: ページはページのまま分け、次のページの最初の行に印を付ける
+  const viewer = await openViewer(context, origin, await pdfFile(origin, "cross-page"));
+  await expect(viewer.getByTestId("pdf-progress")).toHaveCount(0);
+  const pages = viewer.locator(".pdf-page");
+  await expect(pages).toHaveCount(2);
+  await expect(pages.nth(0).locator("p").last()).toHaveText(/実現可能$/);
+  await expect(pages.nth(1).locator("p").first()).toHaveText(/^性/);
+  await expect(pages.nth(1).locator("p").first()).toHaveAttribute("data-mojilytics-continues", "");
+  await expect(viewer.locator("[data-mojilytics-continues]")).toHaveCount(1);
+  const panel = await openPanelFor(context, extensionId, viewer);
+  expect(await total(panel)).toBe(pdfTotal);
+  await searchCount(panel, "実現可能性", "1 / 59 件");
+  // ページをまたいだ一致も、1 つの範囲としてハイライトする
+  const searched = () => viewer.evaluate(() => [...(CSS.highlights.get("mojilytics-search") ?? [])].map((r) => (r as Range).toString()));
+  await expect.poll(searched).toEqual(Array(59).fill("実現可能性"));
+  await showWords(panel);
+  expect(await num(panel, '[data-testid="total-words"]')).toBe(pdfWords);
+
+  // ページ表示: 文字の層の、次のページの最初の行に印を付ける（ページ表示を選んだビューアーで開く。パネルはタブを URL で探すので、
+  // 同じ URL のテキスト表示のビューアーは閉じる）
+  await panel.close();
+  await viewer.close();
+  const paged = await context.newPage();
+  await paged.addInitScript(() => localStorage.setItem("mojilytics-viewer-pdf-view", "page"));
+  await paged.goto(`${origin}/viewer/index.html`);
+  await paged.getByTestId("file-input").setInputFiles(await pdfFile(origin, "cross-page"));
+  await expect(paged.getByTestId("pdf-view-page")).toHaveAttribute("aria-pressed", "true");
+  await expect(paged.locator("main .pv-page")).toHaveCount(2);
+  await expect(paged.locator("main .pv-page").nth(1).locator("text.pv-line").first()).toHaveAttribute("data-mojilytics-continues", "");
+  await expect(paged.locator("[data-mojilytics-continues]")).toHaveCount(1);
+  const pagedPanel = await openPanelFor(context, extensionId, paged);
+  expect(await total(pagedPanel)).toBe(pdfTotal);
+  await searchCount(pagedPanel, "実現可能性", "1 / 59 件");
+  await expect
+    .poll(() =>
+      paged.evaluate(() =>
+        [...(CSS.highlights.get("mojilytics-search") ?? [])].map((r) =>
+          (r as Range).startContainer.parentElement?.closest("svg.pv-text") ? (r as Range).toString() : "",
+        ),
+      ),
+    )
+    .toEqual(Array(59).fill("実現可能性"));
+  await showWords(pagedPanel);
+  expect(await num(pagedPanel, '[data-testid="total-words"]')).toBe(pdfWords);
+});
+
+/** パネルの検索のタブで語を検索し、件数を確かめる */
+async function searchCount(panel: Parameters<typeof num>[0], query: string, count: string) {
+  await panel.getByTestId("tab-search").click();
+  await panel.getByTestId("search-input").fill(query);
+  await expect(panel.getByTestId("search-count")).toHaveText(count);
+}
+
 test("大きな PDF は、読み終える前に読めたページまでを表示する。途中の表示は mojilytics に数えさせず、読み終えたら外す", async ({
   context,
   extensionId,

@@ -13,6 +13,7 @@ import { findTables, type PdfTableLayout } from "./pdf-table";
 // 3. つなぎ直し: 右端まで詰まったかけらを、同じ列のすぐ下のかけらとつなぐ。表のセルの中で折り返した行もつなぐ
 //    （セルを左から右へ描く PDF では、同じ列の下の行が少し後に来るので、間にある別の列のかけらは飛ばして探す）
 // 4. 出力: つないだ行ごとに改行、ページの間も改行。日本語どうしは何も挟まずにつなぎ、ほかは空白を挟む
+//    ページの最後の行が右端まで詰まっていて、次のページの最初の行がその続きなら、ページの間に改行を入れない（ページをまたいだ語。spec 3.6）
 // 表: 罫線で囲まれた表（src/core/pdf-table.ts）は、1 つのかけらとして読む順に入れ、セルごとに行をつなぐ。出力ではセルを 1 行ずつにする
 // 図: ページに貼られた画像（src/core/pdf-figure.ts）は、ビューアーが描くように並び（blocks）にだけ入れる。テキストには何も足さない。
 //     線で描いた図（工程表など）は、表と同じく 1 つのかけらにし、図の中の文字を 1 まとまりずつ行にしてテキストに入れる
@@ -189,10 +190,18 @@ export interface PdfTextOptions {
 }
 
 export interface PdfText {
-  /** 組み立てたテキスト。行とページの間に改行を入れる（改行は文字として数えない。spec 3.6） */
+  /**
+   * 組み立てたテキスト。行とページの間に改行を入れる（改行は文字として数えない。spec 3.6）。
+   * ページをまたいでつないだ行（continued）の所では、ページの間に何も入れない
+   */
   text: string;
   /** ページごとの、text の中の始まりの位置 */
   pageStarts: number[];
+  /**
+   * ページごとの、最初の行が前のページの最後の行の続きか（ページをまたいで語が切れた所。spec 3.6）。テキストでは間に何も入れず、
+   * ビューアーは次のページの最初の行に印を付けて、mojilytics の抽出にブロックの境界を入れさせない（viewer-spec 4.4）
+   */
+  continued: boolean[];
   /** ヘッダー・フッター・ページ番号と見なした行の数（含めたかどうかに関わらない） */
   headerFooterLines: number;
   /** ページごとの、ヘッダー・フッター・ページ番号と見なした行（ページの中の順。含めたかどうかに関わらない。ビューアーが本文の外に置く） */
@@ -330,21 +339,17 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
   // 行送りはページごとに求める（スライドの PDF はページによって違う）。見本の少ないページは PDF 全体の値を使う
   const docPitch = linePitch(body).pitch;
   const figures = findFigures(pages);
-  const parts: string[] = [];
-  const pageStarts: number[] = [];
+  const pageTexts: string[] = [];
+  /** ページごとの、並びの最初と最後の行のかけら（ページをまたいでつなぐかを決める） */
+  const edges: PageEdges[] = [];
   const headerFooter: string[][] = [];
   const headerFooterPlaces: PdfPlace[][][] = [];
   const blocks: PdfBlock[][] = [];
   const counts = track ? new StyleCounts() : null;
-  let length = 0;
   pieces.forEach((ps, i) => {
-    if (i > 0) {
-      parts.push("\n");
-      length += 1;
-    }
-    pageStarts.push(length);
     const own = linePitch([body[i]!]);
     const { next, tight } = continuations(ps, body[i]!, own.samples >= MIN_PITCH_SAMPLES ? own.pitch : docPitch);
+    const edge: PageEdges = { right: mirroredRight(pages[i]!.view, body[i]!) };
     const continued = new Set(next.values());
     const lines: string[] = [];
     const pageBlocks: PdfBlock[] = [];
@@ -393,15 +398,19 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
       if (continued.has(p) || (p.headerFooter && !options.includeHeaderFooter)) continue;
       let line = p.text;
       const styles = p.styles && [...p.styles];
+      let tail = p;
       for (let cur = p, b = next.get(p); b; cur = b, b = next.get(b)) {
         const sep = tight.has(b) ? "" : separator(cur.text, b.text);
         line += sep + b.text;
+        tail = b;
         if (styles) {
           // つなぎ目の空白は前の字の書体にする（リンクの切れ目の空白は、runsOf がリンクから外す）
           for (let k = 0; k < sep.length; k++) styles.push(styles.at(-1)!);
           append(styles, b.styles!);
         }
       }
+      if (!pageBlocks.length) edge.first = { piece: p, text: line };
+      edge.last = { piece: tail, text: line, block: pageBlocks.length };
       lines.push(line);
       if (styles) {
         const runs = runsOf(line, styles);
@@ -410,14 +419,24 @@ export function buildPdfText(pages: PdfPageText[], options: PdfTextOptions): Pdf
       } else pageBlocks.push(line);
     }
     for (const box of pending) pageBlocks.push({ box });
+    // 最後の行の後に表・図・ヘッダー・フッターの行が来たら、その行はページの最後ではない
+    if (edge.last && edge.last.block !== pageBlocks.length - 1) edge.last = undefined;
     blocks.push(pageBlocks);
-    const page = lines.join("\n");
-    parts.push(page);
-    length += page.length;
+    edges.push(edge);
+    pageTexts.push(lines.join("\n"));
+  });
+  const continued = edges.map((edge, i) => i > 0 && continuesAcrossPages(edges[i - 1]!, edge));
+  const pageStarts: number[] = [];
+  let text = "";
+  pageTexts.forEach((page, i) => {
+    if (i > 0 && !continued[i]) text += "\n";
+    pageStarts.push(text.length);
+    text += page;
   });
   return {
-    text: parts.join(""),
+    text,
     pageStarts,
+    continued,
     headerFooterLines,
     headerFooter,
     blocks,
@@ -1202,14 +1221,59 @@ function continuations(all: Piece[], body: Piece[], pitch: number): { next: Map<
       continue;
     }
     if (dy > size * maxPitch) continue;
-    if (b.left < a.left - size * 4 || b.left > a.left + size * 2 || LIST_MARKER.test(b.text)) continue;
-    const right = Math.max(colRight.get(a) ?? a.right, colRight.get(b) ?? b.right);
-    const slack = LATIN.test(lastChar(a.text)) ? size * 6 : size * 1.5;
-    if (a.right < right - slack) continue;
+    if (!wrapsTo(a, b, Math.max(colRight.get(a) ?? a.right, colRight.get(b) ?? b.right))) continue;
     next.set(a, b);
     taken.add(b);
   }
   return { next, tight };
+}
+
+/**
+ * かけら a が列の右端（right）まで詰まっていて、b が a の折り返した続きになれるか（上下の位置は見ない）。字の大きさが近く、
+ * 左端が揃い（a が字下げした段落の 1 行目なら b は左に 4 字分まで、右には 2 字分まで）、b が箇条書き・番号で始まらないとき。
+ * 右端の余裕は、英語などの字で終わる行では単語 1 つ分（6 字分）、ほかは 1.5 字分
+ */
+function wrapsTo(a: Piece, b: Piece, right: number): boolean {
+  const size = a.size;
+  if (Math.abs(b.size - size) > size * 0.2) return false;
+  if (b.left < a.left - size * 4 || b.left > a.left + size * 2 || LIST_MARKER.test(b.text)) return false;
+  const slack = LATIN.test(lastChar(a.text)) ? size * 6 : size * 1.5;
+  return a.right >= right - slack;
+}
+
+/** ページの並びの最初と最後の行（ページをまたいでつなぐかを決める）。right はページの本文の右端（mirroredRight） */
+interface PageEdges {
+  right: number;
+  /** 並びの最初が行なら、その行の頭のかけらと行 */
+  first?: { piece: Piece; text: string };
+  /** 並びの最後が行なら、その行の終わりのかけら（つないだ行の最後）と行。block は並びの中の位置 */
+  last?: { piece: Piece; text: string; block: number };
+}
+
+/**
+ * 前のページの最後の行が、次のページの最初の行に続くか（ページをまたいで語が切れた所。spec 3.6）。ページの中のつなぎ直しと同じ条件
+ * （右端まで詰まり、左端と字の大きさが揃い、箇条書き・番号で始まらない）で、行の間の代わりに、どちらもページの本文の並びの端の行であることを見る。
+ * 右端は、前のページの本文の左の余白と同じだけ右を空けた所（mirroredRight）。ページの中のように列の行の右端の最大を使うと、
+ * 短い行ばかりのページ（スライド・1 行だけのページ）で、短い行を右端まで詰まった行とみなしてしまう。左右の余白の違う文書では、つなぐ所を見落とす。
+ * 間に何も挟まないつなぎ目（日本語どうし・英単語の途中のハイフン）だけをつなぐ。空白を挟むつなぎ目は、改行のままでも語が切れない。
+ * ヘッダー・フッター・表・図・縦書き・目次の行はつながない（ヘッダー・フッターを含める設定では、間にそれらの行が入るのでつながない）
+ */
+function continuesAcrossPages(prev: PageEdges, cur: PageEdges): boolean {
+  const a = prev.last;
+  const b = cur.first;
+  if (!a || !b || !a.text.trim() || !b.text.trim()) return false;
+  const [pa, pb] = [a.piece, b.piece];
+  if (pa.vertical || pa.headerFooter || isBlock(pa) || TOC_ENTRY.test(pa.text)) return false;
+  if (pb.vertical || pb.headerFooter || isBlock(pb)) return false;
+  if (separator(a.text, b.text) !== "") return false;
+  return wrapsTo(pa, pb, prev.right);
+}
+
+/** ページの本文の右端の見込み: 本文のいちばん左の端と、ページの左端の間（左の余白）と同じだけ、ページの右端から内側。本文がなければ Infinity */
+function mirroredRight(view: PdfBox, body: Piece[]): number {
+  if (!body.length) return Infinity;
+  const left = Math.min(...body.map((p) => p.left));
+  return view[2] - (left - view[0]);
 }
 
 /** URL の切れた行をつなぐときの、行の間の上限（文字の大きさに対する比。図の説明などは本文より行の間が広い） */

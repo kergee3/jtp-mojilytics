@@ -179,7 +179,8 @@ export const PdfPageMargins = memo(function PdfPageMargins({ view, percent, rota
 const PageText = memo(function PageText({ page }: { page: PdfPageView }) {
   const lines: { text: string; places?: PdfPlace[] }[] = [];
   for (const block of page.blocks) lines.push(...linesOf(block));
-  return <>{lines.map((l, k) => <LayerLine key={k} text={l.text} places={l.places} page={page} />)}</>;
+  // 前のページから続く最初の行には、テキスト表示と同じく印を付ける（mojilytics がページをまたいだ語をつなぐ）
+  return <>{lines.map((l, k) => <LayerLine key={k} text={l.text} places={l.places} page={page} continues={k === 0 && page.continued} />)}</>;
 });
 
 const MarginText = memo(function MarginText({ page }: { page: PdfPageView }) {
@@ -194,19 +195,20 @@ function linesOf(block: PdfBlock): { text: string; places?: PdfPlace[] }[] {
   return block.rows.flatMap((row) => row.flatMap((cell) => cell.lines.map((text, k) => ({ text, ...(cell.places?.[k] && { places: cell.places[k] }) }))));
 }
 
-function LayerLine({ text, places, page }: { text: string; places: PdfPlace[] | undefined; page: PdfPageView }) {
+function LayerLine({ text, places, page, continues }: { text: string; places: PdfPlace[] | undefined; page: PdfPageView; continues?: boolean }) {
   const spans = lineSpans(text, places, page.box, measure);
+  const mark = continues ? { "data-mojilytics-continues": "" } : undefined;
   // 1 つにまとまった行は <tspan> を使わず、<text> に字の位置を付ける（要素を減らす）
   const only = spans.length === 1 && spans[0]!.xs ? spans[0]! : null;
   if (only) {
     return (
-      <text class="pv-line" {...glyphAttributes(only)}>
+      <text class="pv-line" {...mark} {...glyphAttributes(only)}>
         {only.text}
       </text>
     );
   }
   return (
-    <text class="pv-line">
+    <text class="pv-line" {...mark}>
       {spans.map((s, k) => (
         <Span key={k} span={s} />
       ))}

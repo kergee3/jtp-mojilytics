@@ -193,11 +193,15 @@ const PdfBody = memo(function PdfBody({ view, loading }: { view: PdfView; loadin
             <h2 class="page-break" data-mojilytics-ui="" data-label={fmt(i + 1)} aria-label={`${fmt(i + 1)} ページ`} />
           )}
           {page.blocks.map((block, j) =>
-            typeof block === "string" ? (
-              <p key={j}>{block}</p>
-            ) : "runs" in block ? (
-              // 書体を付けた行（spec.md 3.6 の「書体」）
-              <PdfLine key={j} text={block.text} runs={block.runs} body={view.bodyStyle} />
+            typeof block === "string" || "runs" in block ? (
+              // 行。書体を付けた行は書体を反映する（spec.md 3.6 の「書体」）。前のページから続く最初の行には印を付ける
+              <PdfLine
+                key={j}
+                text={typeof block === "string" ? block : block.text}
+                runs={typeof block === "string" ? undefined : block.runs}
+                body={view.bodyStyle}
+                continues={j === 0 && page.continued}
+              />
             ) : "box" in block ? (
               // 図（spec.md 3.6）。見えたときに描く。線で描いた図は、中の文字を透明にして重ねる
               <PdfFigure key={j} renderer={view.renderer} page={i} box={block.box} texts={block.texts} />

@@ -45,7 +45,7 @@ async function inkIn(viewer: Page, clip: { x: number; y: number; width: number; 
   }, png);
 }
 
-for (const name of ["long-header-footer", "basic", "table", "schedule", "turned", "styles", "links"]) {
+for (const name of ["long-header-footer", "basic", "table", "schedule", "turned", "styles", "links", "cross-page"]) {
   test(`${name}.pdf: テキスト表示とページ表示で、文字の数・語の数が同じ。切り替えても「ページが変更されました」は出ない`, async ({
     context,
     extensionId,
