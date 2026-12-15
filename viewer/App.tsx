@@ -26,7 +26,7 @@ import { fromDataTransfer, PASTE_MESSAGES, pastedFormat, pastedName, readClipboa
 import { PdfFigure } from "./PdfFigure";
 import { PdfPageMargins, PdfPages } from "./PdfPages";
 import { PdfSidebar } from "./PdfSidebar";
-import { clampZoom, loadPdfViewMode, parseZoom, savePdfViewMode, stepZoom, wheelZoom, zoomPercent, CSS_PER_PT, SIDEBAR_WIDTH, type PdfViewMode, type Zoom } from "./pdf-view";
+import { clampZoom, loadPdfViewMode, parseZoom, savePdfViewMode, stepZoom, wheelZoom, zoomPercent, CSS_PER_PT, MAX_ZOOM, MIN_ZOOM, SIDEBAR_WIDTH, type PdfViewMode, type Zoom } from "./pdf-view";
 import { topOffset } from "./pdf-text-layer";
 import { familyClass, PdfLine } from "./PdfLine";
 import { inPageTarget, pdfTarget, scrollToTarget } from "./links";
@@ -42,17 +42,16 @@ import {
   type ReceivedFile,
 } from "./loaders/handoff";
 import { applyWidth, CONTENT_WIDTHS, loadWidth, type ContentWidth } from "./width";
-import { applyTextSize, loadTextSize, TEXT_SIZES, type TextSize } from "./text-size";
+import { applyTextSize, loadTextSize, MAX_TEXT_SIZE, MIN_TEXT_SIZE, parseTextSize, stepTextSize } from "./text-size";
+import { PercentControl } from "./PercentControl";
 import { splitFileName } from "./file-name";
-import { BackIcon, FitPageIcon, FitWidthIcon, ForwardIcon, OpenFileIcon, PasteIcon, RotateLeftIcon, SidebarIcon, ZoomInIcon, ZoomOutIcon } from "./icons";
+import { BackIcon, FitPageIcon, FitWidthIcon, ForwardIcon, RotateLeftIcon, SidebarIcon, WidthStandardIcon, WidthWideIcon } from "./icons";
+import { AppMenu, SHORTCUTS } from "./AppMenu";
 import { HANDOFF_PROTOCOLS, type HandoffToViewer } from "@/src/bridge/handoff";
 import { VIEWER_DOCUMENT_ATTR, VIEWER_LOADING_ATTR } from "@/src/bridge/viewer-document";
 
-/** タブの題名（mojilytics のパネルにも出る）。ツールバーでは、mojilytics のアイコンの横に「ビューアー」とだけ出す */
+/** タブの題名（mojilytics のパネルにも出る）。ツールバーには、ファイルを開く前だけ、mojilytics のアイコンのメニューの右に出す */
 const APP_TITLE = "mojilytics ビューアー";
-const REPO_URL = "https://github.com/kergee3/jtp-mojilytics";
-const PRIVACY_URL = `${REPO_URL}/blob/main/PRIVACY.md#ファイルビューアー`;
-const STORE_URL = "https://chromewebstore.google.com/detail/mojilytics/epcmppfebmjfkbknhhleepkcfelpglmf";
 
 interface TextDocument {
   kind: "text";
@@ -535,7 +534,7 @@ export function App() {
 
   /** 表示の幅（viewer-spec 3.3）と文字サイズ（3.4）。最初のものは描く前に main.tsx で当てている */
   const [width, setWidth] = useState<ContentWidth>(loadWidth);
-  const [textSize, setTextSize] = useState<TextSize>(loadTextSize);
+  const [textSize, setTextSize] = useState<number>(loadTextSize);
   /** 表示を変える。折り返しが変わっても、ツールバーの下端にあった段落の同じあたりを読み続けられるようにする */
   const keepReading = (change: () => void) => {
     const before = currentPosition();
@@ -550,7 +549,7 @@ export function App() {
       applyWidth(next, true);
       setWidth(next);
     });
-  const chooseTextSize = (next: TextSize) =>
+  const chooseTextSize = (next: number) =>
     keepReading(() => {
       applyTextSize(next, true);
       setTextSize(next);
@@ -644,7 +643,6 @@ export function App() {
     return () => observer.disconnect();
   }, []);
   const percent = pdf?.view ? zoomPercent(zoom, pdf.view.pages, rotation, area) : 100;
-  const [zoomInput, setZoomInput] = useState<string | null>(null);
   /**
    * 表示・拡大・回転・サイドバーを変えた後に戻す位置。変える前の、ツールバーの下端にあったページとページの中の割合か、
    * ポインターの下にあったページの中の点（Ctrl + ホイールの拡大。点を動かさない）。変えた後の描画が終わってから（useLayoutEffect）
@@ -887,28 +885,11 @@ export function App() {
   return (
     <>
       <header class="toolbar" data-mojilytics-ui="">
-        <img class="logo" src="./icon/32.png" alt="" width={24} height={24} />
-        <h1>
-          <span class="visually-hidden">mojilytics </span>ビューアー
+        <AppMenu onOpenFile={() => void chooseFile()} onPaste={() => void openClipboard()} />
+        {/* 名前は、ファイルを開く前だけアイコンの右に出す。開いた後は読み上げだけ（ツールバーにファイル名と操作を並べる） */}
+        <h1 class={doc ? "visually-hidden" : "app-name"} data-testid="app-name">
+          {APP_TITLE}
         </h1>
-        <button
-          class="icon-button"
-          onClick={() => void chooseFile()}
-          aria-label="ファイルを開く"
-          data-tip="ファイルを開く（テキスト・Markdown・PDF・Word）。画面にドロップしても開けます"
-          data-testid="open-file"
-        >
-          <OpenFileIcon />
-        </button>
-        <button
-          class="icon-button"
-          onClick={() => void openClipboard()}
-          aria-label="貼り付けて開く"
-          data-tip="貼り付けて開く（コピーした文字・Web ページや Word の内容）。Ctrl+V でも開けます"
-          data-testid="open-paste"
-        >
-          <PasteIcon />
-        </button>
         <input
           ref={input}
           type="file"
@@ -944,7 +925,7 @@ export function App() {
         {text?.markdown && (
           <ViewSwitch
             label="Markdown の表示"
-            names={["整形", "元"]}
+            names={["書式あり", "文字だけ"]}
             titles={["整形して表示します（# や * などの記号は数えません）", "元の文字のまま表示します（記号も数えます）"]}
             view={text.markdown.view}
             onChange={(view) => setDoc({ ...text, markdown: { view } })}
@@ -976,11 +957,12 @@ export function App() {
             ))}
           </div>
         )}
-        {navigable && (
+        {doc && (
+          // ファイルを開いたらいつも出す（使えない表示では押せない）。表示を切り替えても、横の項目が動かない
           <div class="nav" role="group" aria-label="戻る・進む">
             <button
               class="icon-button"
-              disabled={!jumps.current.canBack}
+              disabled={!navigable || !jumps.current.canBack}
               onClick={() => go("back")}
               aria-label="戻る"
               data-tip="リンクやページ番号で移動する前の位置に戻る（←）"
@@ -990,7 +972,7 @@ export function App() {
             </button>
             <button
               class="icon-button"
-              disabled={!jumps.current.canForward}
+              disabled={!navigable || !jumps.current.canForward}
               onClick={() => go("forward")}
               aria-label="進む"
               data-tip="戻る前の位置に進む（→）"
@@ -1047,116 +1029,88 @@ export function App() {
             <SidebarIcon />
           </button>
         )}
-        {pageView && (
-          // ページ表示の拡大（docs/viewer-page-view.md 3.6）
-          <div class="view-control zoom-control" role="group" aria-label="拡大">
-            <button
-              class="icon-button"
-              disabled={percent <= 25}
-              onClick={() => chooseZoom({ percent: stepZoom(percent, -1) })}
-              aria-label="縮小"
-              data-tip="縮小"
-              data-testid="zoom-out"
-            >
-              <ZoomOutIcon />
-            </button>
-            <form
-              class="zoom-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const input = e.currentTarget.querySelector("input")!;
-                const value = parseZoom(input.value);
-                setZoomInput(null);
-                if (value) chooseZoom({ percent: value });
-                input.blur();
-              }}
-            >
-              <input
-                class="zoom-input"
-                type="text"
-                inputMode="numeric"
-                value={zoomInput ?? `${Math.round(percent)}%`}
-                onFocus={(e) => e.currentTarget.select()}
-                onInput={(e) => setZoomInput(e.currentTarget.value)}
-                onBlur={() => setZoomInput(null)}
-                onKeyDown={(e) => {
-                  if (e.key !== "Escape") return;
-                  setZoomInput(null);
-                  e.currentTarget.blur();
-                }}
-                aria-label="拡大率（%。入れて Enter で変える）"
-                title="拡大率を入れて Enter で変える"
-                data-testid="zoom-input"
+        {
+          // 大きさと幅（viewer-spec 3.1）。どの表示でも右端に同じ形で置く。ページ表示ではページの拡大と合わせ方（と回転）、
+          // ほかの表示では本文の文字サイズと表示幅（ファイルを開く前から選べる）
+          <div class="toolbar-end">
+            {pageView ? (
+              <PercentControl
+                label="拡大"
+                percent={percent}
+                min={MIN_ZOOM}
+                max={MAX_ZOOM}
+                names={{ out: "縮小", in: "拡大", input: "拡大率" }}
+                onStep={(direction) => chooseZoom({ percent: stepZoom(percent, direction) })}
+                onSet={(value) => chooseZoom({ percent: value })}
+                parse={parseZoom}
+                testId="zoom"
               />
-            </form>
-            <button
-              class="icon-button"
-              disabled={percent >= 500}
-              onClick={() => chooseZoom({ percent: stepZoom(percent, 1) })}
-              aria-label="拡大"
-              data-tip="拡大"
-              data-testid="zoom-in"
-            >
-              <ZoomInIcon />
-            </button>
-            {"fit" in zoom && zoom.fit === "width" ? (
-              <button
-                class="icon-button"
-                onClick={() => chooseZoom({ fit: "page" })}
-                aria-label="ページに合わせる"
-                data-tip="ページに合わせる（1 ページ全体を画面に入れます）"
-                data-testid="fit-page"
-              >
-                <FitPageIcon />
-              </button>
             ) : (
+              <PercentControl
+                label="文字サイズ"
+                percent={textSize}
+                min={MIN_TEXT_SIZE}
+                max={MAX_TEXT_SIZE}
+                names={{ out: "文字を小さく", in: "文字を大きく", input: "文字サイズ" }}
+                onStep={(direction) => chooseTextSize(stepTextSize(textSize, direction))}
+                onSet={chooseTextSize}
+                parse={parseTextSize}
+                testId="text-size"
+              />
+            )}
+            {pageView ? (
+              <div class="icon-switch" role="group" aria-label="ページの合わせ方">
+                <button
+                  class="icon-button"
+                  aria-pressed={"fit" in zoom && zoom.fit === "page"}
+                  onClick={() => chooseZoom({ fit: "page" })}
+                  aria-label="ページに合わせる"
+                  data-tip="ページに合わせる（1 ページ全体を画面に入れます）"
+                  data-testid="fit-page"
+                >
+                  <FitPageIcon />
+                </button>
+                <button
+                  class="icon-button"
+                  aria-pressed={"fit" in zoom && zoom.fit === "width"}
+                  onClick={() => chooseZoom({ fit: "width" })}
+                  aria-label="幅に合わせる"
+                  data-tip="幅に合わせる（ページの幅を画面の幅に合わせます）"
+                  data-testid="fit-width"
+                >
+                  <FitWidthIcon />
+                </button>
+              </div>
+            ) : (
+              <div class="icon-switch" role="group" aria-label="表示幅">
+                {CONTENT_WIDTHS.map((w) => (
+                  <button
+                    key={w.value}
+                    class="icon-button"
+                    aria-pressed={width === w.value}
+                    onClick={() => chooseWidth(w.value)}
+                    aria-label={`表示幅: ${w.label}`}
+                    data-tip={`${w.label}（${w.title}）`}
+                    data-testid={`width-${w.value}`}
+                  >
+                    {w.value === "standard" ? <WidthStandardIcon /> : w.value === "wide" ? <WidthWideIcon /> : <FitWidthIcon />}
+                  </button>
+                ))}
+              </div>
+            )}
+            {pageView && (
               <button
                 class="icon-button"
-                onClick={() => chooseZoom({ fit: "width" })}
-                aria-label="幅に合わせる"
-                data-tip="幅に合わせる（ページの幅を画面の幅に合わせます）"
-                data-testid="fit-width"
+                onClick={() => rotate(-90)}
+                aria-label="左に回す"
+                data-tip="左に回す（Ctrl+[。右に回すのは Ctrl+]）"
+                data-testid="rotate"
               >
-                <FitWidthIcon />
+                <RotateLeftIcon />
               </button>
             )}
-            <button
-              class="icon-button"
-              onClick={() => rotate(-90)}
-              aria-label="左に回す"
-              data-tip="左に回す（Ctrl+[。右に回すのは Ctrl+]）"
-              data-testid="rotate"
-            >
-              <RotateLeftIcon />
-            </button>
           </div>
-        )}
-        <div class="view-control text-size-control" hidden={pageView}>
-          <span aria-hidden="true">字</span>
-          <div class="view-switch" role="group" aria-label="文字サイズ">
-            {TEXT_SIZES.map((t) => (
-              <button
-                key={t.value}
-                aria-pressed={textSize === t.value}
-                title={t.title}
-                onClick={() => chooseTextSize(t.value)}
-                data-testid={`text-size-${t.value}`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div class="view-control" hidden={pageView}>
-          <span aria-hidden="true">幅</span>
-          <div class="view-switch" role="group" aria-label="表示幅">
-            {CONTENT_WIDTHS.map((w) => (
-              <button key={w.value} aria-pressed={width === w.value} title={w.title} onClick={() => chooseWidth(w.value)} data-testid={`width-${w.value}`}>
-                {w.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        }
       </header>
       {error && (
         <p class="error" role="alert" data-mojilytics-ui="" data-testid="error">
@@ -1247,18 +1201,15 @@ export function App() {
         ) : (
           <section class="welcome" data-mojilytics-ui="">
             <p>
-              テキスト・Markdown・PDF・Word（.docx）のファイルをこの画面にドロップするか、上の
+              テキスト・Markdown・PDF・Word（.docx）のファイルをこの画面にドロップするか、左上の
               <span class="inline-icon">
-                <OpenFileIcon />
+                <img src="./icon/32.png" alt="mojilytics のアイコン" width={18} height={18} />
               </span>
-              「ファイルを開く」で選んでください。
+              のメニューの「ファイルを開く」（{SHORTCUTS.open[0]}）で選んでください。
             </p>
             <p>
-              コピーした文字や、Web ページ・Word・Excel からコピーした内容は、この画面で Ctrl+V（Mac は ⌘V）を押すか
-              <span class="inline-icon">
-                <PasteIcon />
-              </span>
-              「貼り付けて開く」で開けます。見出し・表などの書式も表示します。
+              コピーした文字や、Web ページ・Word・Excel からコピーした内容は、この画面で {SHORTCUTS.paste[0]}{" "}
+              を押すか、メニューの「貼り付けて開く」で開けます。見出し・表などの書式も表示します。
             </p>
             <p>
               Web 上の PDF は、Chrome のタブで開いてから、mojilytics のパネルの「ビューアーで開く」を押すと開けます。Chrome のタブで開いたパソコンの中の Markdown も、同じ方法で、相対パスの画像と一緒に開けます。
@@ -1318,20 +1269,6 @@ export function App() {
           ))}
         </aside>
       )}
-      <footer class="site-footer" data-mojilytics-ui="">
-        <a href="./licenses.html" target="_blank" rel="noopener">
-          ライセンス表記
-        </a>
-        <a href={PRIVACY_URL} target="_blank" rel="noopener">
-          プライバシーポリシー
-        </a>
-        <a href={STORE_URL} target="_blank" rel="noopener">
-          mojilytics（Chrome ウェブストア）
-        </a>
-        <a href={REPO_URL} target="_blank" rel="noopener">
-          ソースコード（GitHub）
-        </a>
-      </footer>
       {dragging && (
         <div class="drop-overlay" data-mojilytics-ui="">
           ここにドロップして開く

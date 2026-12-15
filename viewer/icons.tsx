@@ -101,3 +101,19 @@ export const RotateLeftIcon = () => (
     <path d="M4.6 9A8 8 0 1 1 6 16.5" />
   </Icon>
 );
+
+/** 表示幅の標準（窓の中の細い段の文字） */
+export const WidthStandardIcon = () => (
+  <Icon>
+    <rect x="3" y="5" width="18" height="14" rx="1.5" />
+    <path d="M9.5 9h5M9.5 12h5M9.5 15h5" />
+  </Icon>
+);
+
+/** 表示幅の広い（窓の中の広い段の文字） */
+export const WidthWideIcon = () => (
+  <Icon>
+    <rect x="3" y="5" width="18" height="14" rx="1.5" />
+    <path d="M6.5 9h11M6.5 12h11M6.5 15h11" />
+  </Icon>
+);

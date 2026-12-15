@@ -217,6 +217,7 @@ test("選んだフォルダーは覚え、ページを開き直した後も、�
   );
   const openFile = async (name: string) => {
     await viewer.evaluate((n) => ((window as unknown as Record<string, unknown>).__next = n), name);
+    await viewer.getByTestId("app-menu").click();
     await viewer.getByTestId("open-file").click();
   };
   const content = viewer.getByTestId("content");

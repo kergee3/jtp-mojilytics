@@ -6,7 +6,7 @@
 
 ## パッケージ
 
-- `npm run zip` で `.output/mojilytics-<version>-chrome.zip` を作り、ダッシュボードの「パッケージ」にアップロードする（2.0.0 から約 17MB。ほとんどが単語の解析の辞書。2.2.0 は pdf.js の分 0.9MB 増えて 17.59MB）
+- `npm run zip` で `.output/mojilytics-<version>-chrome.zip` を作り、ダッシュボードの「パッケージ」にアップロードする（2.0.0 から約 17MB。ほとんどが単語の解析の辞書。2.2.0 は pdf.js の分 0.9MB 増えて 17.61MB。2026-12-15 に fafabef で作り直した）
 - 版を上げるときは `package.json` の `version` を変える（manifest の `version` になる）
 
 ## ストアの掲載情報

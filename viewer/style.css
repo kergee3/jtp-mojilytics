@@ -5,7 +5,7 @@
   --accent: #0072b2;
   --error: #b04a00;
   --ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", "Hiragino Sans", Meiryo, sans-serif;
-  /* 本文の文字サイズ（viewer-spec 3.4）。ツールバー・案内・フッターの文字は変えない */
+  /* 本文の文字サイズ（viewer-spec 3.4）。ツールバー・案内の文字は変えない */
   --text-size: 14px;
   /*
    * 本文とその上下の案内・後ろの欄の最大幅（viewer-spec 3.3）。余白を除いた幅。本文の文字サイズの 48 字分
@@ -13,12 +13,7 @@
    */
   --content-width: calc(48 * var(--text-size));
 }
-:root[data-text-size="large"] {
-  --text-size: 16px;
-}
-:root[data-text-size="xlarge"] {
-  --text-size: 18px;
-}
+/* 標準でない文字サイズは、text-size.ts が <html> の style の --text-size で当てる（14px の 80〜200%） */
 :root[data-width="wide"] {
   --content-width: calc(72 * var(--text-size));
 }
@@ -57,13 +52,6 @@ body {
   /* 本文（ページの区切りの番号など）より手前に出す */
   z-index: 10;
 }
-.toolbar h1 {
-  margin: 0;
-  font-size: 16px;
-}
-.toolbar .logo {
-  display: block;
-}
 .toolbar button,
 .toolbar select {
   font: inherit;
@@ -77,7 +65,7 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* アイコンのボタン（ファイルを開く・貼り付けて開く・戻る・進む）。説明は data-tip のツールチップで出す */
+/* アイコンのボタン（メニュー・戻る・進むなど）。説明は data-tip のツールチップで出す */
 .icon-button {
   position: relative;
   display: inline-flex;
@@ -130,6 +118,121 @@ body {
     background: #e6edf3;
     color: #1f2328;
   }
+}
+/*
+ * mojilytics のアイコンのメニュー（viewer/AppMenu.tsx）。ボタンはアイコンだけで、枠を出さない。メニューはボタンの下に重ねる
+ */
+.app-menu {
+  position: relative;
+}
+.app-menu-button {
+  padding: 0 3px;
+  border-color: transparent;
+}
+.app-menu-button img {
+  display: block;
+}
+/* ファイルを開く前だけ、アイコンの右に出す名前 */
+.app-name {
+  margin: 0;
+  font-size: 16px;
+}
+/* メニューを開いている間は、ボタンのツールチップを出さない（メニューに重なる） */
+.app-menu-button[aria-expanded="true"]::after {
+  display: none;
+}
+.app-menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  min-width: 17em;
+  padding: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: Canvas;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  font-size: 14px;
+}
+.app-menu-list [role="menuitem"] {
+  /* リンク（<a>）の項目も、ボタンと同じ高さにする */
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* 絵のない項目も、字の始まりを絵のある項目とそろえる */
+.app-menu-list [role="menuitem"]:not(:has(.icon)) {
+  padding-left: calc(14px + 18px + 8px);
+}
+.app-menu-list [role="menuitem"]:hover,
+.app-menu-list [role="menuitem"]:focus {
+  background: color-mix(in srgb, currentColor 10%, Canvas);
+  outline: none;
+}
+.app-menu-list .shortcut {
+  margin-left: auto;
+  padding-left: 24px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.app-menu-list [role="separator"] {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+/* 「このアプリについて」 */
+.about {
+  max-width: min(36em, calc(100vw - 48px));
+  padding: 20px 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: Canvas;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.about::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+.about h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+.about ul {
+  padding-left: 1.4em;
+}
+.about p {
+  margin: 0 0 8px;
+}
+.about form {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.about-close {
+  padding: 4px 16px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: Canvas;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 /* 本文の案内の中のアイコン（ボタンと同じ絵） */
 .inline-icon {
@@ -224,17 +327,45 @@ main {
   border-left: none;
   border-radius: 0 4px 4px 0;
 }
-/* 表示の幅はツールバーの右端に置く（形式ごとの操作が増えても同じ場所にある） */
-.view-control {
+/*
+ * 大きさと幅（viewer-spec 3.1）。ツールバーの右端に置く（形式ごとの操作が増えても同じ場所にある）。ページ表示ではページの拡大・
+ * 合わせ方・回転、ほかの表示では文字サイズ・表示幅で、どれも同じ形のアイコンのボタン
+ */
+.toolbar-end {
   display: flex;
   align-items: center;
-  gap: 4px;
-}
-.text-size-control {
+  gap: 8px;
   margin-left: auto;
 }
-.view-control > span {
-  color: var(--muted);
+.percent-control {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.percent-input {
+  width: 5ch;
+  font: inherit;
+  text-align: right;
+  color: CanvasText;
+  padding: 1px 4px;
+}
+/* 選ぶアイコンのボタンを 1 つにつなげる（選んでいるものは表示の切り替えと同じ色） */
+.icon-switch {
+  display: flex;
+}
+.icon-switch .icon-button:not(:first-child) {
+  border-left: none;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.icon-switch .icon-button:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.icon-switch .icon-button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: Canvas;
 }
 .view-switch button[aria-pressed="true"] {
   background: var(--accent);
@@ -544,20 +675,6 @@ main {
 .margin-page p {
   margin: 0;
 }
-.site-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px 20px;
-  max-width: var(--content-width);
-  margin: 0 auto;
-  padding: 16px 24px 32px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-}
-.site-footer a {
-  color: var(--muted);
-}
 /*
  * PDF のページ表示（docs/viewer-page-view.md）。ページを縦に並べ、ページの絵（canvas）の上に、見えない文字の層（SVG）と
  * リンクの範囲を重ねる。ヘッダー・フッターの文字の層（<main> の外）は、同じ並びの箱をページに重ねる
@@ -660,21 +777,6 @@ main.pv-main {
 }
 .pv-margins text {
   pointer-events: auto;
-}
-.zoom-control {
-  margin-left: auto;
-  gap: 2px;
-}
-.zoom-input {
-  width: 5ch;
-  font: inherit;
-  text-align: right;
-  color: CanvasText;
-  padding: 1px 4px;
-}
-/* ページ表示では、文字サイズ・表示幅を出さない（display: flex より優先する） */
-.view-control[hidden] {
-  display: none;
 }
 /*
  * PDF のサイドバー（docs/viewer-page-view.md 3.8）。ツールバーの下の左に置き、開いている間は本文を右にずらす。

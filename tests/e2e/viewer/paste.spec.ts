@@ -9,7 +9,7 @@ import { openPanelFor } from "./helpers";
 async function openEmptyViewer(context: BrowserContext, origin: string) {
   const viewer = await context.newPage();
   await viewer.goto(`${origin}/viewer/index.html`);
-  await expect(viewer.getByTestId("open-paste")).toBeVisible();
+  await expect(viewer.getByTestId("app-menu")).toBeVisible();
   return viewer;
 }
 
@@ -112,7 +112,7 @@ test("Markdown の文字は整形して表示する（エディターが付け�
   const content = viewer.getByTestId("content");
   await expect(content.locator("article.markdown-body h2")).toHaveText("使い方");
   await expect(content.locator("li")).toHaveText(["一つ目の手順", "二つ目の手順"]);
-  await expect(viewer.getByTestId("view-rendered")).toHaveText("整形");
+  await expect(viewer.getByTestId("view-rendered")).toHaveText("書式あり");
 
   const code = "const a = 1;\nconsole.log(a);";
   await copy(viewer, { "text/plain": code, "text/html": editorHtml(code) });
@@ -135,11 +135,13 @@ test("「貼り付けて開く」でクリップボードを読んで開く。�
   await expect(viewer.getByTestId("file-name")).toHaveCount(0);
 
   await copy(viewer, { "text/html": WORD_HTML, "text/plain": WORD_TEXT });
+  await viewer.getByTestId("app-menu").click();
   await viewer.getByTestId("open-paste").click();
   await expect(viewer.getByTestId("content").locator("article.pasted-html h1")).toHaveText("町の図書館だより");
   await expect(viewer.getByTestId("file-name")).toHaveText(/^貼り付けた内容/);
 
   await copy(viewer, { "text/plain": "  \n " });
+  await viewer.getByTestId("app-menu").click();
   await viewer.getByTestId("open-paste").click();
   await expect(viewer.getByTestId("error")).toHaveText(/貼り付けた内容に、開ける文字がありません/);
   await viewer.locator("body").click({ position: { x: 5, y: 300 } });

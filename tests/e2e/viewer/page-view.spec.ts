@@ -126,19 +126,24 @@ test("ページ表示: 行をまたぐ語の出現へ移動し、ハイライト
 test("ページ表示: 拡大率の操作と、ページ番号での移動", async ({ context, origin }) => {
   const viewer = await openPageView(context, origin, "large-3");
   const zoom = viewer.getByTestId("zoom-input");
-  // 既定は幅に合わせる
-  await expect(viewer.getByTestId("fit-page")).toBeVisible();
+  // 既定は幅に合わせる（選んでいる合わせ方は押された形）
+  await expect(viewer.getByTestId("fit-width")).toHaveAttribute("aria-pressed", "true");
+  await expect(viewer.getByTestId("fit-page")).toHaveAttribute("aria-pressed", "false");
   const width = await viewer.locator("main .pv-page").first().evaluate((el) => el.getBoundingClientRect().width);
   const viewport = viewer.viewportSize()!.width;
   expect(width).toBeGreaterThan(viewport * 0.8);
   // ページに合わせると、1 ページ全体が画面に入る
   await viewer.getByTestId("fit-page").click();
+  await expect(viewer.getByTestId("fit-page")).toHaveAttribute("aria-pressed", "true");
   const height = await viewer.locator("main .pv-page").first().evaluate((el) => el.getBoundingClientRect().height);
   expect(height).toBeLessThanOrEqual(viewer.viewportSize()!.height);
   // 拡大率を入れる
   await zoom.fill("100");
   await zoom.press("Enter");
   await expect(zoom).toHaveValue("100%");
+  // 拡大率を選ぶと、どちらの合わせ方でもない
+  await expect(viewer.getByTestId("fit-page")).toHaveAttribute("aria-pressed", "false");
+  await expect(viewer.getByTestId("fit-width")).toHaveAttribute("aria-pressed", "false");
   const a4 = await viewer.locator("main .pv-page").first().evaluate((el) => el.getBoundingClientRect().width);
   expect(Math.round(a4)).toBe(Math.round((595.92 * 96) / 72));
   await viewer.getByTestId("zoom-in").click();
@@ -146,9 +151,9 @@ test("ページ表示: 拡大率の操作と、ページ番号での移動", asy
   await viewer.getByTestId("zoom-out").click();
   await viewer.getByTestId("zoom-out").click();
   await expect(zoom).toHaveValue("90%");
-  // 文字サイズ・表示幅はページ表示では出さない
-  await expect(viewer.getByTestId("text-size-standard")).toBeHidden();
-  await expect(viewer.getByTestId("width-standard")).toBeHidden();
+  // 文字サイズ・表示幅はページ表示では出さない（同じ場所に拡大と合わせ方を出す）
+  await expect(viewer.getByTestId("text-size-input")).toHaveCount(0);
+  await expect(viewer.getByTestId("width-standard")).toHaveCount(0);
   // ページ番号で移動する
   await viewer.getByTestId("page-input").fill("3");
   await viewer.getByTestId("page-input").press("Enter");
@@ -370,7 +375,7 @@ test("ページ表示: Ctrl + ホイールでポインターの下の場所を�
   // Ctrl + 0 で幅に合わせるに戻し、Ctrl + = と Ctrl + - は「+」「−」と同じ段階
   await viewer.keyboard.press("Control+0");
   await expect(zoom).toHaveValue(percent);
-  await expect(viewer.getByTestId("fit-page")).toBeVisible();
+  await expect(viewer.getByTestId("fit-width")).toHaveAttribute("aria-pressed", "true");
   await zoom.fill("100");
   await zoom.press("Enter");
   await viewer.locator("main").click({ position: { x: 5, y: 5 } });

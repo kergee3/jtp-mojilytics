@@ -1,4 +1,4 @@
-// 表示の設定（表示幅・文字サイズ。viewer-spec 3.3・3.4）。選んだものを <html> の data 属性で CSS に伝え、
+// 表示の設定（表示幅・PDF の表示。viewer-spec 3.3・docs/viewer-page-view.md 3.9）。選んだものを <html> の data 属性で CSS に伝え、
 // このビューアーの出どころの localStorage に覚える。既定のものを選んだときは、属性も覚えたものも消す
 
 export interface StoredChoice<T extends string> {
@@ -8,7 +8,7 @@ export interface StoredChoice<T extends string> {
   apply(value: T, remember: boolean): void;
 }
 
-/** key は localStorage の名前、attr は <html> の dataset の名前（textSize なら data-text-size） */
+/** key は localStorage の名前、attr は <html> の dataset の名前（width なら data-width） */
 export function storedChoice<T extends string>(key: string, attr: string, values: readonly T[], fallback: T): StoredChoice<T> {
   const isValue = (value: unknown): value is T => values.includes(value as T);
   return {

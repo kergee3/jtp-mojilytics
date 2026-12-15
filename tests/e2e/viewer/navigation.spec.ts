@@ -95,16 +95,19 @@ test("Markdown: 見出しへのリンクの後で戻る・進む。表示を切�
   await viewer.keyboard.press("Shift+ArrowLeft");
   expect(await scrollY(viewer)).toBe(before);
 
-  // 「元」にすると戻る・進むは出さず、「整形」に戻すと覚えた位置は消えている
+  // 「文字だけ」にすると戻る・進むは押せず（ボタンは同じ場所に残る）、「書式あり」に戻すと覚えた位置は消えている
   await viewer.getByTestId("view-source").click();
-  await expect(back).toHaveCount(0);
+  await expect(back).toBeDisabled();
+  await expect(forward).toBeDisabled();
   await viewer.getByTestId("view-rendered").click();
   await expect(back).toBeDisabled();
   await expect(forward).toBeDisabled();
 
   await viewer.getByTestId("file-input").setInputFiles({ name: "メモ.txt", mimeType: "text/plain", buffer: Buffer.from("テキスト") });
   await expect(viewer.getByTestId("file-name")).toHaveText("メモ.txt");
-  await expect(back).toHaveCount(0);
+  // テキストのファイルでも戻る・進むは出す（押せない）
+  await expect(back).toBeDisabled();
+  await expect(forward).toBeDisabled();
 });
 
 test("PDF: スクロールしても、ページの区切りの番号はツールバーの裏に隠れる（手前に出ない）", async ({ context, origin }) => {
