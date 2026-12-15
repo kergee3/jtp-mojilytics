@@ -216,6 +216,83 @@ test("ページ表示: 選んでコピーすると、行ごとに改行が入り
   expect(copied.replace(/\r\n/g, "\n").replace(/\n+/g, "\n").trim()).toBe(`${lines[0]}\n${lines[1]}`);
 });
 
+/**
+ * ブラウザーの検索で、文書の初めから順に見つけた数と、最後に見つけた所。window.find は Ctrl+F の検索バーと同じ Blink の文字の検索
+ * （検索バーはテストから開けないので、手で確かめた。docs/viewer-page-view.md 9 章）。見つけた所へスクロールし、そこを選ぶ
+ */
+const findAll = (viewer: Page, word: string) =>
+  viewer.evaluate((w) => {
+    const find = (window as unknown as { find(s: string, c: boolean, b: boolean, wrap: boolean): boolean }).find;
+    getSelection()!.removeAllRanges();
+    scrollTo(0, 0);
+    let count = 0;
+    let lines = 0;
+    while (count < 1000 && find(w, true, false, false)) {
+      count++;
+      const rects = [...getSelection()!.getRangeAt(0).getClientRects()];
+      lines = Math.max(lines, new Set(rects.map((r) => Math.round(r.top))).size);
+    }
+    const range = getSelection()!.rangeCount ? getSelection()!.getRangeAt(0) : null;
+    const node = range?.startContainer.parentElement;
+    const rect = range?.getBoundingClientRect();
+    return {
+      count,
+      text: range?.toString(),
+      layer: node?.closest("main svg.pv-text") ? "main" : node?.closest(".pv-margins svg.pv-text") ? "margins" : node?.tagName,
+      page: Number((node?.closest(".pv-page") as HTMLElement | null)?.dataset.page),
+      visible: !!rect && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight,
+      /** 見つけた所のうち、いちばん多くの見た目の行にまたがったもの */
+      lines,
+    };
+  }, word);
+
+test("ページ表示: ブラウザーの検索（Ctrl+F）で文字の層の字が見つかる。行をまたぐ語も、遠いページの字も、ヘッダー・フッターも", async ({
+  context,
+  origin,
+}) => {
+  const viewer = await openPageView(context, origin, "large-3");
+  // 見た目の行をまたぐ所の前後 2 字ずつ（つないだ行は 1 つの <text>。字の位置で行が変わる）
+  const across = await viewer.evaluate(() => {
+    for (const t of document.querySelectorAll("main .pv-text text")) {
+      const node = [...t.childNodes].map((n) => (n.nodeType === Node.TEXT_NODE ? n : n.firstChild)).find((n) => n && n.textContent!.length > 4)!;
+      if (!node) continue;
+      const s = node.textContent!;
+      const top = (i: number) => {
+        const r = document.createRange();
+        r.setStart(node, i);
+        r.setEnd(node, i + 1);
+        return r.getBoundingClientRect().top;
+      };
+      for (let i = 2; i + 2 <= s.length; i++) {
+        const word = s.slice(i - 2, i + 2);
+        if (!/\s/.test(word) && Math.abs(top(i) - top(i - 1)) > 5) return word;
+      }
+    }
+    return null;
+  });
+  expect(across, "行をまたぐ所").toBeTruthy();
+  const found = await findAll(viewer, across!);
+  expect(found).toMatchObject({ text: across, layer: "main", visible: true });
+  expect(found.lines).toBe(2);
+
+  // 遠いページ（content-visibility で配置を省いたページ）の字も見つけ、そこへスクロールする。数はテキスト表示と同じ
+  const last = await viewer.evaluate(() => {
+    const texts = [...[...document.querySelectorAll("main .pv-page")].at(-1)!.querySelectorAll(".pv-text text")];
+    return texts.at(-1)!.textContent!.replace(/\s/g, "").slice(0, 6);
+  });
+  const inPages = await findAll(viewer, last);
+  expect(inPages).toMatchObject({ text: last, layer: "main", page: await viewer.locator("main .pv-page").count(), visible: true });
+  await expect(viewer.getByTestId("page-input")).toHaveValue(String(inPages.page));
+  await viewer.getByTestId("pdf-view-text").click();
+  await expect(viewer.locator("article.pdf-body")).toBeVisible();
+  expect((await findAll(viewer, last)).count).toBe(inPages.count);
+  expect((await findAll(viewer, across!)).count).toBe(found.count);
+
+  // ヘッダー・フッター（<main> の外の文字の層）
+  const margins = await openPageView(context, origin, "long-header-footer");
+  expect(await findAll(margins, "みなと町だより")).toMatchObject({ count: 3, layer: "margins", visible: true });
+});
+
 test("ページ表示: 左に回す・Ctrl+[・Ctrl+] で全ページを回す。文字は変わらないので数え直さず、ハイライトはページの上の字に付いたまま", async ({
   context,
   extensionId,
