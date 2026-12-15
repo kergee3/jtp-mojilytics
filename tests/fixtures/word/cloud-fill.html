@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Cloud fill</title></head>
+<body>
+<p id="text"></p>
+<script>
+  // 150 種類の英単語らしい語（回数は順位に反比例。1 位 60 回〜150 位 1 回）。ワードクラウドがパネルの見えている高さを埋めるかを確かめる
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const out = [];
+  for (let i = 0; i < 150; i++) {
+    const w = "zq" + letters[Math.floor(i / 26) % 26] + letters[i % 26] + "x".repeat(i % 3);
+    for (let n = 0; n < Math.max(1, Math.round(60 / (i + 1))); n++) out.push(w);
+  }
+  document.getElementById("text").textContent = out.join(" ") + ".";
+</script>
+</body>
+</html>

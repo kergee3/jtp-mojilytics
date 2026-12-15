@@ -236,6 +236,33 @@ test("パネルの幅が変わったら配置し直す", async ({ openWords }) =
   expect(inside).toBe(true);
 });
 
+test("クラウドはパネルの見えている高さを埋め、下に大きな余白を残さない。凡例のある配色では、凡例まで見えている高さに収める", async ({
+  openWords,
+}) => {
+  // フィクスチャー cloud-fill.html: 150 種類の語（回数は順位に反比例）。2.2.0 より前は、凡例のない配色でも下に 40px 残し、
+  // 置いた語の上下で切り詰めた分も空いたので、パネルの下が 70〜80px 空いていた
+  const { panel } = await openWords("word/cloud-fill.html", { keepView: true });
+  for (const [width, height] of [
+    [460, 1000],
+    [600, 1000],
+  ] as const) {
+    await panel.setViewportSize({ width, height });
+    for (const palette of ["colorful", "pos"]) {
+      await panel.getByTestId("cloud-palette").selectOption(palette);
+      // 下の端: 凡例があれば凡例、なければクラウドの下端（画面の px）。配置し直すのを待つ
+      const space = () =>
+        panel.evaluate(() => {
+          const last = document.querySelector('[data-testid="cloud-legend"]') ?? document.querySelector('[data-testid="cloud-svg"]')!;
+          const scroller = document.scrollingElement!;
+          return { below: innerHeight - last.getBoundingClientRect().bottom, overflow: scroller.scrollHeight - scroller.clientHeight };
+        });
+      await expect.poll(async () => (await space()).below, { message: `${width}×${height}・${palette}` }).toBeLessThan(48);
+      expect(await space(), `${width}×${height}・${palette}`).toMatchObject({ overflow: 0 });
+      expect((await space()).below).toBeGreaterThanOrEqual(0);
+    }
+  }
+});
+
 test("101 行以上あれば上位 100 行を描く。コピーは一覧と同じ（クラウドに出していない行も含む）", async ({ openWords }) => {
   const { panel } = await openWords("word/many-words.html");
   const distinct = Number((await panel.getByTestId("distinct-words").textContent())!.replace(/,/g, ""));

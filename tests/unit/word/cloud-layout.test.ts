@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   FILL,
+  GROW_FONT_RATIO,
   fontRange,
   fontSizes,
   layoutCloud,
@@ -92,6 +93,24 @@ describe("領域を埋める", () => {
       expect(area(l) / (width * height)).toBeGreaterThan(FILL * 0.6);
       expect(l.height).toBeLessThanOrEqual(height);
       expect(l.height).toBeGreaterThan(height * 0.75);
+    }
+  });
+
+  it("置いた語の上下で切り詰めても、領域の高さ近くまで埋める（足りなければ語を大きくして置き直す）", () => {
+    const items = sampleItems(100);
+    for (const [width, height] of [
+      [300, 450],
+      [480, 500],
+      [480, 700],
+      [800, 600],
+    ] as const) {
+      const l = layoutCloud(items, { width, height, measure });
+      expect(l.skipped).toEqual([]);
+      expect(l.height / height, `${width}×${height}`).toBeGreaterThan(0.95);
+      expect(l.height).toBeLessThanOrEqual(height);
+      // 最も多い語は幅の 1/8 まで。最も少ない語を 12px より大きくしたなら、最も多い語との比は GROW_FONT_RATIO 以上
+      expect(l.maxFont).toBeLessThanOrEqual(Math.max(20, Math.round(width * MAX_FONT_SHARE)));
+      if (l.minFont > MIN_FONT) expect(l.maxFont / l.minFont).toBeGreaterThanOrEqual(GROW_FONT_RATIO);
     }
   });
 

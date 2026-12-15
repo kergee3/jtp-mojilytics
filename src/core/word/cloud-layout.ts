@@ -7,6 +7,7 @@
 // wordlytics 1.0.0 は、最も多い語を幅の 1/10（48px まで）、最も少ない語を 12px に固め、高さを幅の 1.5 倍にしていた）。
 // 大きい語から順に、領域の中心から外へ回るらせん（領域の縦横比に合わせた楕円）の上で、
 // ほかの語の外接矩形と重ならない最初の位置に置く。乱数を使わないので、同じ入力ならいつも同じ配置になる。置けなかった語は省く。
+// 置いた語の上下で切り詰めて、領域より大きく低くなったら、語を大きくして置き直す（2.2.0。パネルの下が空かないように）。
 
 export interface CloudItem {
   text: string;
@@ -73,6 +74,15 @@ export const MAX_FONT_SHARE = 1 / 8;
 /** 置けない語が出たときに、倍率を下げて置き直す回数と、1 回に下げる比 */
 const RETRIES = 8;
 const SHRINK = 0.9;
+/**
+ * 切り詰めた高さが領域の GROW_BELOW より低いときに、倍率を上げて置き直す回数と、1 回に上げる比の上限
+ * （置けない語が出た倍率があれば、その倍率との中間までにする）
+ */
+const GROW_RETRIES = 4;
+const GROW_BELOW = 0.97;
+const GROW_MAX = 1.15;
+/** 語を大きくして置き直すときの、最も多い語と最も少ない語の文字の大きさの比の下限 */
+export const GROW_FONT_RATIO = 2.5;
 /** らせんの輪の間隔と、らせんの上で次の位置を試すまでの道のり（px） */
 const RING = 3;
 const STEP = 2;
@@ -230,12 +240,40 @@ export function layoutCloud(items: readonly CloudItem[], options: CloudOptions):
   }
   // 置けない語が出たら、倍率を下げて置き直す。置けない語が最も少ない配置（同じなら大きい方）を使う
   let best: CloudLayout | null = null;
+  let bestScale = k;
+  /** 置けない語が出た倍率のうち、最も小さいもの（これより大きくすると、また置けない語が出る） */
+  let failedScale = Infinity;
   for (let n = 0; n <= RETRIES; n++) {
     const [min, max] = fontRange(k);
     const layout = place(items, options.measure, W, H, min, max, counts);
-    if (!best || layout.skipped.length < best.skipped.length) best = layout;
+    if (!best || layout.skipped.length < best.skipped.length) {
+      best = layout;
+      bestScale = k;
+    }
     if (layout.skipped.length === 0 || k <= MIN_SCALE) break;
+    failedScale = k;
     k = Math.max(MIN_SCALE, k * SHRINK);
+  }
+  // 置いた語の上下で切り詰めると、らせんの上下の端まで語が届かないので、領域より低くなる（パネルの下が空く）。
+  // すべて置けていて、領域の GROW_BELOW より低ければ、語を大きくして置き直し、領域の高さに近づける（置けない語が出ない範囲で）。
+  // 最も多い語が幅の MAX_FONT_SHARE に達していれば、ほかの語だけを大きくする（最も多い語と最も少ない語の比は GROW_FONT_RATIO まで）
+  const maxCap = Math.max(MIN_MAX_FONT, Math.round(W * MAX_FONT_SHARE));
+  /** 置けない語が出た拡大の比（今の配置の大きさに対する比） */
+  let failed = failedScale / bestScale;
+  for (let n = 0; n < GROW_RETRIES && best!.skipped.length === 0 && best!.height < H * GROW_BELOW; n++) {
+    let f = Math.min(GROW_MAX, H / best!.height);
+    if (failed < Infinity) f = Math.min(f, (1 + failed) / 2);
+    if (f < 1.01) break;
+    const max = Math.min(Math.max(best!.maxFont, maxCap), Math.round(best!.maxFont * f));
+    const min = Math.max(best!.minFont, Math.min(Math.round(best!.minFont * f), Math.floor(max / GROW_FONT_RATIO)));
+    if (min <= best!.minFont && max <= best!.maxFont) break;
+    const layout = place(items, options.measure, W, H, min, max, counts);
+    // 置けない語が出たか、語が大きくなっても低くなった（並びが変わって詰まった）なら、もっと小さい比で試す
+    if (layout.skipped.length > 0 || layout.height < best!.height) failed = f;
+    else {
+      best = layout;
+      failed /= f;
+    }
   }
   // 最も小さくしても置けない語が残り、領域が高さの上限より低ければ、上限の高さで置き直す（見えている高さを超えてもよい）
   const tallest = regionHeight(W, undefined);

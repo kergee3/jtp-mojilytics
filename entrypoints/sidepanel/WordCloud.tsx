@@ -64,17 +64,23 @@ function Underline({ w, kind, color }: { w: { x: number; y: number; width: numbe
     />
   );
 }
-/** クラウドの下に残す高さ（px。パネルの下の余白・凡例・枠の線） */
-const BOTTOM_SPACE = 40;
+/** クラウドの下に、凡例とパネルの下の余白のほかに残す高さ（px。端数の丸めで、パネルがスクロールしないように） */
+const BOTTOM_SLACK = 2;
 
 /**
  * クラウドを描く領域: 幅は枠の中の幅、高さはパネルの見えている高さのうち、枠の上端より下の部分（
- * スクロールしていないときの位置で測る）。サイドパネルは CSS の zoom で拡大しているので、画面の px を枠の CSS の px に直す
+ * スクロールしていないときの位置で測る）から、枠の下にあるもの（凡例と、<main> の下の余白）の高さを除いたもの。
+ * サイドパネルは CSS の zoom で拡大しているので、画面の px を枠の CSS の px に直す。
+ * 2.2.0 より前は、凡例のない配色でも下に 40px 残していたので、パネルの下が空いていた
  */
 function cloudArea(box: HTMLElement): { width: number; height: number } {
   const rect = box.getBoundingClientRect();
   const scale = box.offsetWidth > 0 ? rect.width / box.offsetWidth : 1;
-  const visible = (window.innerHeight - (rect.top + window.scrollY)) / scale - BOTTOM_SPACE;
+  const cloud = box.parentElement!;
+  const main = box.closest("main");
+  const below =
+    (cloud.getBoundingClientRect().bottom - rect.bottom) / scale + (main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0);
+  const visible = (window.innerHeight - (rect.top + window.scrollY)) / scale - below - BOTTOM_SLACK;
   return { width: box.clientWidth, height: Math.max(0, Math.round(visible)) };
 }
 
@@ -138,6 +144,7 @@ export function WordCloud({ rows, mode, phraseSize, pageUrl, palette, onPalette,
 
   // 描く領域はパネルの幅と見えている高さ。最初はすぐに、その後はパネルの大きさが変わってから 200ms 待って配置し直す
   // （クラウドを描くと枠の高さが変わるので、領域が同じなら配置し直さない）
+  const updateRef = useRef<() => void>(() => {});
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
@@ -145,6 +152,7 @@ export function WordCloud({ rows, mode, phraseSize, pageUrl, palette, onPalette,
       const next = cloudArea(box);
       setArea((a) => (a.width === next.width && a.height === next.height ? a : next));
     };
+    updateRef.current = update;
     update();
     setFontFamily(getComputedStyle(box).fontFamily);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -189,6 +197,9 @@ export function WordCloud({ rows, mode, phraseSize, pageUrl, palette, onPalette,
     return GROUP_ORDER.filter((g) => groups.has(g));
   }, [palette, mode, top]);
   const placed = cloud?.layout.words.length ?? 0;
+  // 凡例（品詞・グラデーションの配色）が出たり、消えたり、変わったりしたら、クラウドの下に残す高さを測り直す
+  const legendShape = palette === "gradient" ? (placed > 0 ? "gradient" : "") : legend.join(",");
+  useLayoutEffect(() => updateRef.current(), [legendShape, mode]);
   const unit = mode === "phrases" ? "件" : "語";
   const head = `${rows.length > CLOUD_WORDS ? "上位 " : ""}${top.length.toLocaleString("ja-JP")} ${unit}`;
   const note = !cloud ? "" : placed < top.length ? `${head}のうち ${placed.toLocaleString("ja-JP")} ${unit}を表示` : `${head}を表示`;
