@@ -53,6 +53,22 @@ export function stepZoom(percent: number, direction: 1 | -1): number {
   return [...ZOOM_STEPS].reverse().find((s) => s < percent - 0.5) ?? MIN_ZOOM;
 }
 
+/** ホイールの 1 目盛りと見なす動き（px）。これより小さい動きはタッチパッドのピンチ（細かく続く） */
+const WHEEL_NOTCH = 40;
+
+/**
+ * Ctrl + ホイールの後の拡大率。マウスのホイールは 1 目盛りで「+」「−」と同じ段階だけ変え、ピンチは動きに比例してなめらかに変える。
+ * delta は下（縮小）が正（px）
+ */
+export function wheelZoom(percent: number, delta: number): number {
+  if (!delta) return percent;
+  if (Math.abs(delta) >= WHEEL_NOTCH) return stepZoom(percent, delta < 0 ? 1 : -1);
+  return clampZoom(percent * Math.exp(-delta / 100));
+}
+
+/** サイドバーの幅（px。style.css の .pdf-sidebar と同じ） */
+export const SIDEBAR_WIDTH = 200;
+
 /** 拡大率の入力（「150」「150%」、全角の数字も）。数でなければ null */
 export function parseZoom(input: string): number | null {
   const n = Number.parseFloat(input.normalize("NFKC").replace(/[%％\s]/g, ""));

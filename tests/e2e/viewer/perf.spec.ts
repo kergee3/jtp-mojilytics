@@ -102,6 +102,8 @@ for (const pages of [100, 1000]) {
     const panel = await openPanel(context, extensionId, viewer, report);
     await measureChars(panel, report);
     const painted = () => viewer.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    // ビューアーを手前に出す（後ろのタブはフレームが間引かれ、描き終えるまでの時間が延びる）
+    await viewer.bringToFront();
     let t0 = Date.now();
     await viewer.getByTestId("pdf-view-text").click();
     await expect(viewer.locator("article.pdf-body")).toBeVisible();
@@ -112,6 +114,8 @@ for (const pages of [100, 1000]) {
     await expect(viewer.locator("main .pv-pages")).toBeVisible();
     await painted();
     report["テキスト表示からページ表示へ"] = `${Date.now() - t0} ms`;
+    // 切り替えた後の mojilytics の数え直し（Content Script）が終わってから拡大する（重なると拡大の時間に入る）
+    await viewer.waitForTimeout(3000);
     t0 = Date.now();
     await viewer.getByTestId("zoom-in").click();
     await painted();

@@ -42,7 +42,8 @@ const PDF_OPTIONS: Record<string, Parameters<Page["pdf"]>[0]> = {
   "long-header-footer": HEADER_FOOTER,
   // Chrome の印刷は、同じ PDF の中へのリンクの行き先を、上の余白の分だけ上にずらして書く。余白を 0 にして、行き先を見出しの位置に合わせる
   // （余白は HTML の側で取る）
-  links: { margin: { top: "0px", bottom: "50px", left: "50px", right: "50px" } },
+  // 見出しからしおりを作る（ページ表示のサイドバーのしおり。docs/viewer-page-view.md 3.8）。Chrome はタグ付きの PDF にだけしおりを付ける
+  links: { margin: { top: "0px", bottom: "50px", left: "50px", right: "50px" }, outline: true, tagged: true },
 };
 
 /** PDF の大きさの上限（MAX_PDF_BYTES）を少し超える大きさ（31MB） */

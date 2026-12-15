@@ -39,17 +39,7 @@ export function blockAt(tops: readonly (number | undefined)[], top: number): num
  */
 export function inPageTarget(a: HTMLAnchorElement, view: PdfView | undefined): HTMLElement | null | undefined {
   const pdfPage = a.dataset.pdfPage;
-  if (pdfPage !== undefined) {
-    const page = Number(pdfPage);
-    const section = document.querySelectorAll<HTMLElement>(".pdf-page")[page];
-    if (!section) return null;
-    const top = a.dataset.pdfTop === undefined ? NaN : Number(a.dataset.pdfTop);
-    const blocks = view?.pages[page]?.blocks;
-    if (!blocks || !Number.isFinite(top)) return section;
-    const j = blockAt(blocks.map(blockTop), top);
-    // ページの子要素は、区切り（2 ページ目から）の後に、行・表・図が blocks と同じ順に並ぶ
-    return (j >= 0 && section.querySelectorAll<HTMLElement>(":scope > :not(.page-break)")[j]) || section;
-  }
+  if (pdfPage !== undefined) return pdfTarget(view, Number(pdfPage), a.dataset.pdfTop === undefined ? undefined : Number(a.dataset.pdfTop));
   const href = a.getAttribute("href");
   const article = a.closest<HTMLElement>(".markdown-body");
   if (!href?.startsWith("#") || !article) return undefined;
@@ -62,6 +52,20 @@ export function inPageTarget(a: HTMLAnchorElement, view: PdfView | undefined): H
   if (!name) return article;
   const byId = (id: string) => article.querySelector<HTMLElement>(`[id="${CSS.escape(MD_ID_PREFIX + id)}"]`);
   return byId(name) ?? byId(name.toLowerCase()) ?? article.querySelector<HTMLElement>(`a[name="${CSS.escape(name)}"]`);
+}
+
+/**
+ * テキスト表示の、PDF のページ page（0 から）の中の上端 top（PDF の座標）に当たる行・表・図。上端がなければページ。
+ * ページがなければ null（リンク・しおりの行き先）
+ */
+export function pdfTarget(view: PdfView | undefined, page: number, top: number | undefined): HTMLElement | null {
+  const section = document.querySelectorAll<HTMLElement>("main#content .pdf-page")[page];
+  if (!section) return null;
+  const blocks = view?.pages[page]?.blocks;
+  if (!blocks || top === undefined || !Number.isFinite(top)) return section;
+  const j = blockAt(blocks.map(blockTop), top);
+  // ページの子要素は、区切り（2 ページ目から）の後に、行・表・図が blocks と同じ順に並ぶ
+  return (j >= 0 && section.querySelectorAll<HTMLElement>(":scope > :not(.page-break)")[j]) || section;
 }
 
 /** 要素がツールバーの下に見えるようにスクロールする */

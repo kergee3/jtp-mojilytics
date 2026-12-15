@@ -85,3 +85,19 @@ export const FitPageIcon = () => (
     <rect x="8" y="6.5" width="8" height="11" rx="0.5" />
   </Icon>
 );
+
+/** サイドバー（左に欄のある窓） */
+export const SidebarIcon = () => (
+  <Icon>
+    <rect x="3" y="4" width="18" height="16" rx="1.5" />
+    <path d="M9 4v16M5.5 8h1.5M5.5 11h1.5M5.5 14h1.5" />
+  </Icon>
+);
+
+/** 左に回す（反時計回りの矢印） */
+export const RotateLeftIcon = () => (
+  <Icon>
+    <path d="M4 4v5h5" />
+    <path d="M4.6 9A8 8 0 1 1 6 16.5" />
+  </Icon>
+);

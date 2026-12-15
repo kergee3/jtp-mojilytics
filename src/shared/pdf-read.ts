@@ -56,7 +56,17 @@ export interface PdfPageRenderer {
    * promise は描き終えたら true、やめた・描けなかった・閉じた後は false
    */
   renderPage(page: number, canvas: HTMLCanvasElement, scale: number, rotation: number): { promise: Promise<boolean>; cancel(): void };
+  /** しおり（アウトライン）。行き先はリンクと同じ形。しおりがない・読めない・閉じた後は空 */
+  outline(): Promise<PdfOutlineItem[]>;
   close(): void;
+}
+
+/** しおりの項目（docs/viewer-page-view.md 3.8）。link は行き先（分からなければない）。open は初めから開いているか（PDF の /Count が正） */
+export interface PdfOutlineItem {
+  title: string;
+  link?: PdfLink;
+  open: boolean;
+  items: PdfOutlineItem[];
 }
 
 /**
@@ -278,6 +288,38 @@ function fontNameOf(page: import("pdfjs-dist").PDFPageProxy, id: string): string
 /** 1 枚の絵のピクセルの数の上限（大きな図を高い倍率で描いて、メモリーを使いすぎない） */
 const MAX_PIXELS = 4_000_000;
 
+/** しおりの項目の数の上限（壊れた PDF・巨大なしおりで、画面を重くしない） */
+const MAX_OUTLINE_ITEMS = 5000;
+
+type PdfjsOutline = { title?: unknown; url?: unknown; dest?: unknown; count?: unknown; items?: PdfjsOutline }[];
+
+/** pdf.js のしおりを、行き先を解いた項目にする */
+async function outlineOf(doc: PdfDocumentProxy, raw: PdfjsOutline | null): Promise<PdfOutlineItem[]> {
+  const dests = new Map<string, Promise<PdfLink | null>>();
+  let left = MAX_OUTLINE_ITEMS;
+  const walk = async (items: PdfjsOutline | null | undefined): Promise<PdfOutlineItem[]> => {
+    const out: PdfOutlineItem[] = [];
+    for (const it of items ?? []) {
+      if (left-- <= 0) break;
+      let link: PdfLink | null = null;
+      if (typeof it.url === "string" && LINK_URL.test(it.url)) link = { url: it.url };
+      else if (typeof it.dest === "string") {
+        let found = dests.get(it.dest);
+        if (!found) dests.set(it.dest, (found = doc.getDestination(it.dest).then((d) => destOf(doc, d), () => null)));
+        link = await found;
+      } else if (Array.isArray(it.dest)) link = await destOf(doc, it.dest);
+      out.push({
+        title: typeof it.title === "string" ? it.title.replace(/\s+/g, " ").trim() : "",
+        ...(link && { link }),
+        open: typeof it.count === "number" && it.count > 0,
+        items: await walk(it.items),
+      });
+    }
+    return out;
+  };
+  return walk(raw);
+}
+
 function pageRenderer(
   doc: import("pdfjs-dist").PDFDocumentProxy,
   destroy: () => void,
@@ -285,7 +327,16 @@ function pageRenderer(
   pageAnnotationMode: number,
 ): PdfPageRenderer {
   let closed = false;
+  let outline: Promise<PdfOutlineItem[]> | null = null;
   return {
+    outline() {
+      if (closed) return Promise.resolve([]);
+      outline ??= doc.getOutline().then(
+        (raw) => outlineOf(doc, raw as PdfjsOutline | null),
+        () => [],
+      );
+      return outline.catch(() => []);
+    },
     async render(pageIndex, [x0, y0, x1, y1], scale) {
       if (closed) return null;
       try {

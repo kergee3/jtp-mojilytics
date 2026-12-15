@@ -25,11 +25,12 @@ import type { DocxView } from "./loaders/docx";
 import { fromDataTransfer, PASTE_MESSAGES, pastedFormat, pastedName, readClipboard, type PastedContent } from "./loaders/paste";
 import { PdfFigure } from "./PdfFigure";
 import { PdfPageMargins, PdfPages } from "./PdfPages";
-import { loadPdfViewMode, parseZoom, savePdfViewMode, stepZoom, zoomPercent, CSS_PER_PT, type PdfViewMode, type Zoom } from "./pdf-view";
+import { PdfSidebar } from "./PdfSidebar";
+import { clampZoom, loadPdfViewMode, parseZoom, savePdfViewMode, stepZoom, wheelZoom, zoomPercent, CSS_PER_PT, SIDEBAR_WIDTH, type PdfViewMode, type Zoom } from "./pdf-view";
 import { topOffset } from "./pdf-text-layer";
 import { familyClass, PdfLine } from "./PdfLine";
-import { inPageTarget, scrollToTarget } from "./links";
-import { currentPdfPage, currentPosition, JumpHistory, parsePageNumber, restorePosition, toolbarBottom, type ViewPosition } from "./history";
+import { inPageTarget, pdfTarget, scrollToTarget } from "./links";
+import { currentPdfPage, currentPosition, JumpHistory, lastAtOrAbove, parsePageNumber, restorePosition, toolbarBottom, type ViewPosition } from "./history";
 import {
   clearHandoffHash,
   currentHandoffToken,
@@ -43,7 +44,7 @@ import {
 import { applyWidth, CONTENT_WIDTHS, loadWidth, type ContentWidth } from "./width";
 import { applyTextSize, loadTextSize, TEXT_SIZES, type TextSize } from "./text-size";
 import { splitFileName } from "./file-name";
-import { BackIcon, FitPageIcon, FitWidthIcon, ForwardIcon, OpenFileIcon, PasteIcon, ZoomInIcon, ZoomOutIcon } from "./icons";
+import { BackIcon, FitPageIcon, FitWidthIcon, ForwardIcon, OpenFileIcon, PasteIcon, RotateLeftIcon, SidebarIcon, ZoomInIcon, ZoomOutIcon } from "./icons";
 import { HANDOFF_PROTOCOLS, type HandoffToViewer } from "@/src/bridge/handoff";
 import { VIEWER_DOCUMENT_ATTR, VIEWER_LOADING_ATTR } from "@/src/bridge/viewer-document";
 
@@ -492,6 +493,24 @@ export function App() {
   // 図を描くために開いたままの PDF は、表示をやめたら（別のファイルを開いたら）閉じる
   const renderer = pdf?.view?.renderer;
   useEffect(() => () => renderer?.close(), [renderer]);
+  /**
+   * PDF のページ page（0 から）の中の上端 top（PDF の座標。なければページの始め）へ移動する（リンク・しおり・縮小版）。
+   * ページ表示はページの上のその高さ、テキスト表示はその高さの行・表・図。移動する前の位置を戻るのために覚える
+   */
+  const goToPdfPlace = (page: number, top?: number) => {
+    if (!pageView) {
+      const target = pdfTarget(pdf?.view, page, top);
+      if (target) jumpTo(target);
+      return;
+    }
+    const section = document.querySelectorAll<HTMLElement>("main#content .pdf-page")[page];
+    const info = pdf?.view?.pages[page];
+    if (!section || !info) return;
+    const y = top !== undefined && Number.isFinite(top) ? topOffset(info.box, (info.rotate + rotation) % 360, top) * (percent / 100) * CSS_PER_PT : 0;
+    jumps.current.push(currentPosition());
+    restorePosition({ el: section, offset: y - 8 });
+    navChanged();
+  };
   /** ページの中へのリンク（PDF の同じ文書のページ・Markdown の見出し）は、その場所までスクロールする（links.ts） */
   const followInPageLink = (e: MouseEvent) => {
     const a = (e.target as Element | null)?.closest?.("a");
@@ -499,15 +518,7 @@ export function App() {
     // ページ表示のリンクの範囲（docs/viewer-page-view.md 3.4）: 行き先のページの、行き先の上端までスクロールする
     if (pageView && a.dataset.pdfPage !== undefined) {
       e.preventDefault();
-      const page = Number(a.dataset.pdfPage);
-      const section = document.querySelectorAll<HTMLElement>("main#content .pdf-page")[page];
-      const info = pdf?.view?.pages[page];
-      if (!section || !info) return;
-      const top = a.dataset.pdfTop === undefined ? NaN : Number(a.dataset.pdfTop);
-      const y = Number.isFinite(top) ? topOffset(info.box, (info.rotate + rotation) % 360, top) * (percent / 100) * CSS_PER_PT : 0;
-      jumps.current.push(currentPosition());
-      restorePosition({ el: section, offset: y - 8 });
-      navChanged();
+      goToPdfPlace(Number(a.dataset.pdfPage), a.dataset.pdfTop === undefined ? undefined : Number(a.dataset.pdfTop));
       return;
     }
     const target = inPageTarget(a, pdf?.view);
@@ -604,44 +615,139 @@ export function App() {
   const pageView = !!pdf?.view && pdfMode === "page";
   const [zoom, setZoom] = useState<Zoom>({ fit: "width" });
   const [rotation, setRotation] = useState(0);
+  /** サイドバー（縮小版・しおり。docs/viewer-page-view.md 3.8）。開いたかは覚えない */
+  const [sidebar, setSidebar] = useState(false);
+  const sidebarOpen = sidebar && !!pdf?.view;
   const [area, setArea] = useState(() => ({ width: document.documentElement.clientWidth, height: window.innerHeight }));
   useEffect(() => {
     setZoom({ fit: "width" });
     setRotation(0);
   }, [pdf?.id]);
   useEffect(() => {
-    const onResize = () => setArea({ width: document.documentElement.clientWidth, height: window.innerHeight - toolbarBottom() });
+    const root = document.documentElement;
+    if (sidebarOpen) root.dataset.sidebar = "";
+    else delete root.dataset.sidebar;
+    const onResize = () =>
+      setArea({ width: root.clientWidth - (sidebarOpen ? SIDEBAR_WIDTH : 0), height: window.innerHeight - toolbarBottom() });
     onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [pageView]);
+  }, [pageView, sidebarOpen]);
+  // サイドバーをツールバーの下から始める（ツールバーは幅によって 2 行になる）
+  useEffect(() => {
+    const bar = document.querySelector<HTMLElement>(".toolbar");
+    if (!bar) return;
+    const set = () => document.documentElement.style.setProperty("--toolbar-height", `${bar.offsetHeight}px`);
+    set();
+    const observer = new ResizeObserver(set);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
   const percent = pdf?.view ? zoomPercent(zoom, pdf.view.pages, rotation, area) : 100;
   const [zoomInput, setZoomInput] = useState<string | null>(null);
   /**
-   * 表示・拡大・回転を変えた後に戻す位置（変える前の、ツールバーの下端にあったページと、ページの中の割合）。
-   * 変えた後の描画が終わってから（useLayoutEffect）スクロールする
+   * 表示・拡大・回転・サイドバーを変えた後に戻す位置。変える前の、ツールバーの下端にあったページとページの中の割合か、
+   * ポインターの下にあったページの中の点（Ctrl + ホイールの拡大。点を動かさない）。変えた後の描画が終わってから（useLayoutEffect）
+   * スクロールする。変えても描き直さなかったときは、次のフレームで捨てる（後でスクロールして描き直したときに、戻さない）
    */
-  const pendingPosition = useRef<{ page: number; ratio: number } | null>(null);
+  const pendingPosition = useRef<{ page: number; ratio: number } | { page: number; fx: number; fy: number; x: number; y: number } | null>(null);
+  const holdPosition = (p: NonNullable<typeof pendingPosition.current>) => {
+    pendingPosition.current = p;
+    requestAnimationFrame(() => {
+      if (pendingPosition.current === p) pendingPosition.current = null;
+    });
+  };
+  const pdfSections = () => document.querySelectorAll<HTMLElement>("main#content .pdf-page");
   const rememberPage = () => {
     const page = currentPdfPage();
-    const section = document.querySelectorAll<HTMLElement>("main#content .pdf-page")[page];
+    const section = pdfSections()[page];
     if (!section) return;
     const r = section.getBoundingClientRect();
-    pendingPosition.current = { page, ratio: r.height > 0 ? (toolbarBottom() - r.top) / r.height : 0 };
+    holdPosition({ page, ratio: r.height > 0 ? (toolbarBottom() - r.top) / r.height : 0 });
+  };
+  /** 画面の点 (x, y) にあるページの中の点を覚える */
+  const rememberPoint = (x: number, y: number) => {
+    const sections = pdfSections();
+    const page = Math.max(0, lastAtOrAbove((k) => sections[k]!.getBoundingClientRect().top, sections.length, y));
+    const section = sections[page];
+    if (!section) return;
+    const r = section.getBoundingClientRect();
+    holdPosition({ page, fx: r.width > 0 ? (x - r.left) / r.width : 0, fy: r.height > 0 ? (y - r.top) / r.height : 0, x, y });
   };
   useLayoutEffect(() => {
     const p = pendingPosition.current;
     pendingPosition.current = null;
     if (!p) return;
-    const section = document.querySelectorAll<HTMLElement>("main#content .pdf-page")[p.page];
+    const section = pdfSections()[p.page];
     if (!section) return;
     const r = section.getBoundingClientRect();
+    if ("fx" in p) {
+      window.scrollTo({ left: window.scrollX + r.left + p.fx * r.width - p.x, top: window.scrollY + r.top + p.fy * r.height - p.y, behavior: "instant" });
+      return;
+    }
     window.scrollTo({ top: r.top + window.scrollY - toolbarBottom() + Math.max(0, p.ratio) * r.height, behavior: "instant" });
-  }, [pdfMode, percent, rotation]);
+  }, [pdfMode, percent, rotation, sidebarOpen]);
   const chooseZoom = (next: Zoom) => {
     rememberPage();
     setZoom(next);
   };
+  /** 回す（時計回りの角度。「左に回す」は -90） */
+  const rotate = (by: number) => {
+    rememberPage();
+    setRotation((r) => (((r + by) % 360) + 360) % 360);
+  };
+  const toggleSidebar = () => {
+    if (pageView) rememberPage();
+    if (!pageView && pdf?.view) keepReading(() => setSidebar(!sidebar));
+    else setSidebar(!sidebar);
+  };
+  // ページ表示の Ctrl + ホイール・ピンチ・Ctrl + +・-・0 と回転の Ctrl + [・]（Chrome の PDF ビューアーと同じ。3.6）。
+  // ブラウザーの拡大の代わりにページの拡大を変える。テキスト表示ではブラウザーに任せる
+  const latest = useRef({ percent, zoomStep: (_: 1 | -1) => {}, fitWidth: () => {}, rotate });
+  latest.current = {
+    percent,
+    zoomStep: (direction) => chooseZoom({ percent: stepZoom(percent, direction) }),
+    fitWidth: () => chooseZoom({ fit: "width" }),
+    rotate,
+  };
+  useEffect(() => {
+    if (!pageView) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
+      const l = latest.current;
+      if (e.key === "+" || e.key === "=" || e.key === ";") l.zoomStep(1);
+      else if (e.key === "-") l.zoomStep(-1);
+      else if (e.key === "0") l.fitWidth();
+      else if (e.key === "[") l.rotate(-90);
+      else if (e.key === "]") l.rotate(90);
+      else return;
+      e.preventDefault();
+    };
+    // ホイールの拡大は、フレームごとにまとめて変える（ピンチは細かいイベントが続く）
+    let wheel: { percent: number; x: number; y: number } | null = null;
+    let frame = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const base = wheel?.percent ?? latest.current.percent;
+      wheel = { percent: wheelZoom(base, e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 40 : e.deltaY), x: e.clientX, y: e.clientY };
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        const w = wheel;
+        wheel = null;
+        if (!w || Math.abs(w.percent - latest.current.percent) < 0.01) return;
+        rememberPoint(w.x, w.y);
+        setZoom({ percent: clampZoom(w.percent) });
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("wheel", onWheel);
+    };
+  }, [pageView]);
   const choosePdfMode = (mode: PdfViewMode) => {
     if (mode === pdfMode) return;
     rememberPage();
@@ -858,8 +964,8 @@ export function App() {
           <div class="view-switch" role="group" aria-label="PDF の表示">
             {(
               [
-                ["text", "テキスト", "文章を読みやすい形で表示します（文字サイズ・表示幅を選べます）"],
                 ["page", "ページ", "元のページの見た目で表示します"],
+                ["text", "テキスト", "文章を読みやすい形で表示します（文字サイズ・表示幅を選べます）"],
               ] as const
             ).map(([mode, name, title]) => (
               <button key={mode} aria-pressed={pdfMode === mode} title={title} onClick={() => choosePdfMode(mode)} data-testid={`pdf-view-${mode}`}>
@@ -926,6 +1032,18 @@ export function App() {
               </span>
             )}
           </form>
+        )}
+        {pdf?.view && (
+          <button
+            class="icon-button"
+            aria-pressed={sidebarOpen}
+            onClick={toggleSidebar}
+            aria-label="サイドバー"
+            data-tip={sidebarOpen ? "サイドバーを閉じる" : "サイドバー（ページの縮小版・しおり）を開く"}
+            data-testid="sidebar-toggle"
+          >
+            <SidebarIcon />
+          </button>
         )}
         {pageView && (
           // ページ表示の拡大（docs/viewer-page-view.md 3.6）
@@ -1000,6 +1118,15 @@ export function App() {
                 <FitWidthIcon />
               </button>
             )}
+            <button
+              class="icon-button"
+              onClick={() => rotate(-90)}
+              aria-label="左に回す"
+              data-tip="左に回す（Ctrl+[。右に回すのは Ctrl+]）"
+              data-testid="rotate"
+            >
+              <RotateLeftIcon />
+            </button>
           </div>
         )}
         <div class="view-control text-size-control" hidden={pageView}>
@@ -1059,6 +1186,16 @@ export function App() {
             </button>
           )}
         </p>
+      )}
+      {sidebarOpen && (
+        <PdfSidebar
+          pages={pdf!.view!.pages}
+          renderer={pdf!.view!.renderer}
+          current={page}
+          rotation={pageView ? rotation : 0}
+          onPage={(i) => goToPdfPlace(i)}
+          onLink={(link) => goToPdfPlace(link.page, link.top)}
+        />
       )}
       {pdf?.view?.noText && !pdf.progress && (
         // 文字のない PDF（docs/viewer-page-view.md 10 章の Q2）。テキスト表示では理由だけ、ページ表示ではページの上に出す

@@ -618,9 +618,25 @@ main.pv-main {
   font-family: sans-serif;
   cursor: text;
 }
+/*
+ * リンクの層は文字の層の下に置く（上にあると、リンクの字をドラッグで選べない）。字の上でのクリックとポインターの形は
+ * PdfPages の usePageLinks が下のリンクに渡す。層そのものはポインターを通し、リンクの範囲だけが受ける
+ */
+.pv-links {
+  pointer-events: none;
+}
 .pv-links a {
   position: absolute;
+  pointer-events: auto;
 }
+/* 選んだ字の色。文字の層は乗算で重ねるので、明るい色にする（既定の濃い青では、下の絵の字が読めない） */
+.pv-text ::selection {
+  background-color: #a8cdfc;
+}
+.pv-page[data-link-hover] .pv-text text {
+  cursor: pointer;
+}
+.pv-links a[data-hover],
 .pv-links a:hover {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
@@ -659,4 +675,133 @@ main.pv-main {
 /* ページ表示では、文字サイズ・表示幅を出さない（display: flex より優先する） */
 .view-control[hidden] {
   display: none;
+}
+/*
+ * PDF のサイドバー（docs/viewer-page-view.md 3.8）。ツールバーの下の左に置き、開いている間は本文を右にずらす。
+ * 幅は pdf-view.ts の SIDEBAR_WIDTH と同じ
+ */
+.icon-button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, Canvas);
+  border-color: var(--accent);
+}
+:root[data-sidebar] body {
+  padding-left: 200px;
+}
+:root[data-sidebar] .toolbar {
+  margin-left: -200px;
+}
+.pdf-sidebar {
+  position: fixed;
+  top: var(--toolbar-height, 47px);
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: 200px;
+  box-sizing: border-box;
+  border-right: 1px solid var(--border);
+  background: color-mix(in srgb, currentColor 5%, Canvas);
+  font-size: 13px;
+}
+.sidebar-tabs {
+  justify-content: center;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.sidebar-tabs button {
+  flex: 1;
+  padding: 2px 6px;
+  font: inherit;
+}
+.sidebar-body {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.thumbs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+.thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.thumb:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.thumb[aria-current="page"] {
+  border-color: var(--accent);
+  color: inherit;
+}
+.thumb-image {
+  display: block;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+}
+.thumb-image canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.outline {
+  padding: 8px 4px;
+}
+.outline ul {
+  margin: 0;
+  padding: 0 0 0 12px;
+  list-style: none;
+}
+.outline > ul {
+  padding-left: 0;
+}
+.outline-row {
+  display: flex;
+  align-items: flex-start;
+}
+.outline-toggle {
+  flex: none;
+  width: 18px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.outline-title {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.outline-title:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.outline-title:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+a.outline-title {
+  text-decoration: none;
 }

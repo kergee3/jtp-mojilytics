@@ -67,6 +67,9 @@ export const PdfPages = memo(function PdfPages({
       ref={ref}
       class="pv-pages"
       data-testid="pv-pages"
+      onMouseMove={hoverLink}
+      onMouseLeave={() => markHover(null)}
+      onClick={clickLink}
       // 読み込みの途中は mojilytics に数えさせない（テキスト表示と同じ。viewer-spec 4.4 の「読み込み」）
       data-mojilytics-ui={loading ? "" : undefined}
       aria-busy={loading ? "true" : undefined}
@@ -78,18 +81,72 @@ export const PdfPages = memo(function PdfPages({
         return (
           <section key={i} class="pdf-page pv-page" data-page={i + 1} aria-label={`${i + 1} ページ`} style={{ width: px(w), height: px(h) }}>
             <div class="pv-image" aria-hidden="true" />
-            <svg class="pv-text" viewBox={`0 0 ${vw} ${vh}`} width="100%" height="100%" preserveAspectRatio="none">
-              <g transform={rotationTransform(page.box, turn) || undefined}>
-                <PageText page={page} />
-              </g>
-            </svg>
-            {page.links.length > 0 && <PageLinks page={page} turn={turn} />}
+            {/* リンクの範囲は文字の層の下（字をドラッグで選べるように。字の上のクリックは linkUnder で渡す） */}
+            {!loading && page.links.length > 0 && <PageLinks page={page} turn={turn} />}
+            {/*
+              文字の層は読み終えてから置く。読み込みの途中は数えない（上の data-mojilytics-ui）ので、途中の表示のたびに
+              全ページの文字の層を作り直さない（読み込みを遅くする。docs/viewer-page-view.md 8 章）
+            */}
+            {!loading && (
+              <svg class="pv-text" viewBox={`0 0 ${vw} ${vh}`} width="100%" height="100%" preserveAspectRatio="none">
+                <g transform={rotationTransform(page.box, turn) || undefined}>
+                  <PageText page={page} />
+                </g>
+              </svg>
+            )}
           </section>
         );
       })}
     </article>
   );
 });
+
+/**
+ * 文字の層の字の下にあるリンク（docs/viewer-page-view.md 3.4）。リンクの範囲は文字の層の下にあるので、字の上ではポインターの
+ * 位置で探す。文字の層の上でなければ null（リンクの範囲そのものがポインターを受ける）
+ */
+function linkUnder(e: MouseEvent): HTMLAnchorElement | null {
+  const target = e.target as Element | null;
+  if (!target?.closest?.("svg.pv-text")) return null;
+  const section = target.closest(".pv-page");
+  for (const a of section?.querySelectorAll<HTMLAnchorElement>(".pv-links a") ?? []) {
+    const r = a.getBoundingClientRect();
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return a;
+  }
+  return null;
+}
+
+/** ポインターの下のリンクに印を付け（リンクの色）、ページのポインターを指の形にする */
+let hovered: HTMLAnchorElement | null = null;
+function markHover(a: HTMLAnchorElement | null) {
+  if (a === hovered) return;
+  if (hovered) {
+    delete hovered.dataset.hover;
+    delete hovered.closest<HTMLElement>(".pv-page")?.dataset.linkHover;
+  }
+  hovered = a;
+  if (a) {
+    a.dataset.hover = "";
+    const section = a.closest<HTMLElement>(".pv-page");
+    if (section) section.dataset.linkHover = "";
+  }
+}
+
+const hoverLink = (e: MouseEvent) => {
+  // ボタンを押したまま（ドラッグで選んでいる間）は、リンクの印を付けない
+  markHover(e.buttons ? null : linkUnder(e));
+};
+
+/** 字の上のクリック（字を選んでいないとき）は、下のリンクを押したことにする（Chrome の PDF ビューアーと同じ） */
+const clickLink = (e: MouseEvent) => {
+  if (e.button !== 0 || e.defaultPrevented) return;
+  const selection = getSelection();
+  if (selection && !selection.isCollapsed) return;
+  const a = linkUnder(e);
+  if (!a) return;
+  e.stopPropagation();
+  a.click();
+};
 
 /** ヘッダー・フッター・ページ番号の文字の層。<main> の外で、ページと同じ大きさ・間隔の箱を並べ、ページに重ねる（3.5） */
 export const PdfPageMargins = memo(function PdfPageMargins({ view, percent, rotation }: { view: PdfView; percent: number; rotation: number }) {
@@ -139,6 +196,15 @@ function linesOf(block: PdfBlock): { text: string; places?: PdfPlace[] }[] {
 
 function LayerLine({ text, places, page }: { text: string; places: PdfPlace[] | undefined; page: PdfPageView }) {
   const spans = lineSpans(text, places, page.box, measure);
+  // 1 つにまとまった行は <tspan> を使わず、<text> に字の位置を付ける（要素を減らす）
+  const only = spans.length === 1 && spans[0]!.xs ? spans[0]! : null;
+  if (only) {
+    return (
+      <text class="pv-line" {...glyphAttributes(only)}>
+        {only.text}
+      </text>
+    );
+  }
   return (
     <text class="pv-line">
       {spans.map((s, k) => (
@@ -148,18 +214,20 @@ function LayerLine({ text, places, page }: { text: string; places: PdfPlace[] | 
   );
 }
 
+/** 字の位置・大きさ・字間・回転の属性（<text>・<tspan>） */
+function glyphAttributes(span: LayerSpan) {
+  return {
+    x: span.xs!.join(" "),
+    y: span.ys!.join(" "),
+    "font-size": span.size,
+    "letter-spacing": span.spacing || undefined,
+    rotate: span.rotate ? span.rotate : undefined,
+  };
+}
+
 function Span({ span }: { span: LayerSpan }) {
   if (!span.xs) return <tspan>{span.text}</tspan>;
-  return (
-    <tspan
-      x={span.xs.join(" ")}
-      y={span.ys!.join(" ")}
-      font-size={span.size}
-      letter-spacing={span.spacing || undefined}
-      rotate={span.rotate ? span.rotate : undefined}>
-      {span.text}
-    </tspan>
-  );
+  return <tspan {...glyphAttributes(span)}>{span.text}</tspan>;
 }
 
 /** リンクの範囲（透明な <a>）。Web のページは新しいタブで開き、同じ PDF のページは App がその場所までスクロールする（3.4） */

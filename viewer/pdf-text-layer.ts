@@ -58,10 +58,44 @@ export function lineSpans(line: string, places: readonly PdfPlace[] | undefined,
     else if (last && merged.length === 1 && isSpace(line.slice(last.start, last.end))) merged[0] = { ...part, start: last.start };
     else merged.push(part);
   }
-  return merged.map((part) => {
-    const text = line.slice(part.start, part.end);
-    return part.item ? { text, ...placeGlyphs(text, part.item, box, measure) } : { text };
-  });
+  return joinSpans(
+    merged.map((part) => {
+      const text = line.slice(part.start, part.end);
+      return part.item ? { text, ...placeGlyphs(text, part.item, box, measure) } : { text };
+    }),
+  );
+}
+
+/** 字間の違いを、このくらい（字の大きさに対する比）までなら 1 つの <tspan> にまとめる */
+const SPACING_TOLERANCE = 0.15;
+
+/**
+ * 続く断片の <tspan> を、字の大きさ・回転が同じで、字間が近ければ 1 つにまとめる（字ごとの位置の並びをつなぐ）。
+ * mojilytics の抽出はテキストノードの数にほぼ比例するので、見た目の行・断片ごとに分けると、テキスト表示より何倍も遅くなる。
+ * 字間はまとめたうちの大きいほう（ハイライトの箱が次の字に届かない所を作らない）
+ */
+export function joinSpans(spans: LayerSpan[]): LayerSpan[] {
+  const out: LayerSpan[] = [];
+  for (const span of spans) {
+    const last = out.at(-1);
+    const size = span.size ?? 0;
+    if (
+      last?.xs &&
+      span.xs &&
+      Math.abs((last.size ?? 0) - size) <= size * 0.02 &&
+      (last.rotate ?? 0) === (span.rotate ?? 0) &&
+      Math.abs((last.spacing ?? 0) - (span.spacing ?? 0)) <= size * SPACING_TOLERANCE
+    ) {
+      out[out.length - 1] = {
+        ...last,
+        text: last.text + span.text,
+        xs: [...last.xs, ...span.xs],
+        ys: [...last.ys!, ...span.ys!],
+        spacing: Math.max(last.spacing ?? 0, span.spacing ?? 0),
+      };
+    } else out.push(span);
+  }
+  return out;
 }
 
 /**

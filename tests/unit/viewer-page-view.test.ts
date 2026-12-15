@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 import { buildPdfText, type PdfPageText, type PdfStyledLine, type PdfTable, type PdfTextItem } from "@/src/core/pdf-text";
-import { lineSpans, placeGlyphs, rotatedSize, rotationTransform, toPageBox, toPagePoint, topOffset } from "@/viewer/pdf-text-layer";
-import { parseZoom, stepZoom, zoomPercent, CSS_PER_PT } from "@/viewer/pdf-view";
+import { joinSpans, lineSpans, placeGlyphs, rotatedSize, rotationTransform, toPageBox, toPagePoint, topOffset } from "@/viewer/pdf-text-layer";
+import { parseZoom, stepZoom, wheelZoom, zoomPercent, CSS_PER_PT } from "@/viewer/pdf-view";
 
 const SIZE = 10;
 const VIEW: PdfPageText["view"] = [0, 0, 595, 842];
@@ -130,8 +130,23 @@ describe("lineSpans: 文字の層の区切り", () => {
     const line = "foo bar";
     const spans = lineSpans(line, [{ start: 0, end: 3, item: a }, { start: 4, end: 7, item: b }], VIEW, measure);
     expect(spans.map((s) => s.text).join("")).toBe(line);
+    // 大きさ・字間の同じ断片は 1 つの <tspan> にまとめ、字の位置の並びをつなぐ（見た目の行が変わっても）
+    expect(spans).toHaveLength(1);
+    expect(spans[0]!.xs).toHaveLength(7);
+    expect(spans[0]!.ys!.slice(3)).toEqual([142, 162, 162, 162]);
+  });
+
+  it("字の大きさ・回転・字間の違う断片はまとめない。空白だけの区切りは作らない", () => {
+    const a = item("foo", 50, 700);
+    const b = item("bar", 50, 680, { height: 20, width: 30 });
+    const spans = lineSpans("foo bar", [{ start: 0, end: 3, item: a }, { start: 4, end: 7, item: b }], VIEW, measure);
     expect(spans.map((s) => s.text)).toEqual(["foo ", "bar"]);
-    expect(spans.every((s) => /\S/.test(s.text))).toBe(true);
+    expect(joinSpans([{ text: "a", xs: [0], ys: [0], size: 10, spacing: 0 }, { text: "b", xs: [5], ys: [0], size: 10, spacing: 3 }])).toHaveLength(2);
+    expect(joinSpans([{ text: "a", xs: [0], ys: [0], size: 10, rotate: 90 }, { text: "b", xs: [5], ys: [0], size: 10 }])).toHaveLength(2);
+    expect(joinSpans([{ text: "a" }, { text: "b", xs: [5], ys: [0], size: 10 }])).toHaveLength(2);
+    expect(joinSpans([{ text: "a", xs: [0], ys: [0], size: 10, spacing: 0 }, { text: "b", xs: [5], ys: [0], size: 10, spacing: 1 }])).toEqual([
+      { text: "ab", xs: [0, 5], ys: [0, 0], size: 10, spacing: 1 },
+    ]);
   });
 
   it("位置の分からない字は、位置のない区切りにする", () => {
@@ -176,5 +191,14 @@ describe("拡大率", () => {
     expect(parseZoom("１２０")).toBe(120);
     expect(parseZoom("9999")).toBe(500);
     expect(parseZoom("abc")).toBeNull();
+  });
+
+  it("Ctrl + ホイール: マウスのホイールは 1 目盛りで 1 段階、ピンチは動きに比例して変える", () => {
+    expect(wheelZoom(100, -100)).toBe(110);
+    expect(wheelZoom(100, 120)).toBe(90);
+    expect(wheelZoom(100, -10)).toBeCloseTo(100 * Math.exp(0.1));
+    expect(wheelZoom(100, 10)).toBeLessThan(100);
+    expect(wheelZoom(100, 0)).toBe(100);
+    expect(wheelZoom(499, -30)).toBe(500);
   });
 });
