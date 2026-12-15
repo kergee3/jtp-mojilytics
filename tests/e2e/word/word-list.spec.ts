@@ -109,7 +109,7 @@ test("言語と文字列で絞り込む。タブを切り替えても絞り込�
   await expect(panel.getByTestId("no-rows")).toHaveText("絞り込みに一致する単語がありません。");
 });
 
-test("ページの文字が変わったら知らせ、「再分析」で数え直す", async ({ openWords }) => {
+test("ページの文字が変わったら知らせ、「分析」で数え直す", async ({ openWords }) => {
   const { target, panel } = await openWords("word/dynamic.html");
   expect(await countOf(panel, "文章")).toBe(1);
   await waitUntilSettled(target);

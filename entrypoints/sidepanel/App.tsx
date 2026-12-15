@@ -80,6 +80,15 @@ const mb = (bytes: number) => (Math.round((bytes / 1024 / 1024) * 10) / 10).toLo
 /** PDF では使えない範囲（本文・選択部分）の切り替えのツールチップ（spec 3.6） */
 const PDF_SCOPE_TITLE = "PDF には本文を見分ける手がかりがなく、PDF の表示の中で選んだ範囲も読めないため、PDF ではすべての文字を数えます";
 
+/** ヘッダーのボタンのアイコン（16 × 16 の線。一覧の「クラウド｜一覧」のアイコンと同じ描き方）。「分析」は実行（右向きの三角）、「設定」は歯車 */
+const ANALYZE_ICON = <path d="M4.5 2.75v10.5l8.5-5.25z" />;
+const SETTINGS_ICON = (
+  <>
+    <path d="M12.71 6.65L14.48 6.74L14.48 9.26L12.71 9.35L12.29 10.38L13.47 11.69L11.69 13.47L10.38 12.29L9.35 12.71L9.26 14.48L6.74 14.48L6.65 12.71L5.62 12.29L4.31 13.47L2.53 11.69L3.71 10.38L3.29 9.35L1.52 9.26L1.52 6.74L3.29 6.65L3.71 5.62L2.53 4.31L4.31 2.53L5.62 3.71L6.65 3.29L6.74 1.52L9.26 1.52L9.35 3.29L10.38 3.71L11.69 2.53L13.47 4.31L12.29 5.62z" />
+    <circle cx="8" cy="8" r="2" />
+  </>
+);
+
 type State =
   /**
    * pdf は PDF からテキストを取り出している進み具合（取り出し終えたページの数。spec 3.6）。
@@ -143,7 +152,7 @@ const SCOPES: [AnalysisScope, string][] = [
 const DEFAULT_SCOPE: AnalysisScope = "main";
 
 const NO_SELECTION_MESSAGES = {
-  none: "ページで分析したい部分を選択してから「再分析」を押してください。",
+  none: "ページで分析したい部分を選択してから「分析」を押してください。",
   empty: "選択した部分に数えられる文字がありません（入力欄の中の文字や、非表示の文字は数えません）。",
 };
 
@@ -192,7 +201,7 @@ export function App() {
   const [currentHit, setCurrentHit] = useState(-1);
   /** 文字の一覧のボックスから検索した（その字だけに完全一致で検索する。検索語かオプションを変えると通常の検索に戻る） */
   const [exactSearch, setExactSearch] = useState(false);
-  /** 「再分析」ボタンで増やす。タブの中身を作り直し、行の開閉などの表示の状態も初めに戻す */
+  /** 「分析」ボタンで増やす。タブの中身を作り直し、行の開閉などの表示の状態も初めに戻す */
   const [resetCount, setResetCount] = useState(0);
 
   // --- 単語・フレーズ（wordlytics から） ---
@@ -379,7 +388,7 @@ export function App() {
 
   /**
    * 開いているタブを分析する。reread が偽のとき、タブが前回と同じ URL の PDF なら、読み直さずに持っている断片から数える
-   * （タブの切り替え・読み込み完了・設定の変更などの自動の再分析。spec 3.6・Q53）。「再分析」ボタンは読み直す
+   * （タブの切り替え・読み込み完了・設定の変更などの自動の再分析。spec 3.6・Q53）。「分析」ボタンは読み直す
    */
   const analyze = useCallback(async (reread = false) => {
     const current = settingsRef.current;
@@ -721,7 +730,7 @@ export function App() {
   };
 
   /**
-   * 「再分析」ボタン（spec 18.4）: 分類のハイライト・学年・検索（検索語・オプション・一覧から選んだ字）と、
+   * 「分析」ボタン（spec 18.4）: 分類のハイライト・学年・検索（検索語・オプション・一覧から選んだ字）と、
    * 表や一覧の行の開閉などの表示の状態を初めに戻してから分析し直す（単語のハイライトと共起語の一覧は analyze で解除する）。
    * 表示中のタブ・分析する範囲・単語の一覧の絞り込みはそのまま
    */
@@ -907,7 +916,7 @@ export function App() {
   };
 
   // 読み込み直後に自動で数え直したとき・数え方（機能語・数字・言語・まとめ方）や用語辞書を変えたときは、同じ単語が残っていれば付け直す（スクロールはしない）。
-  // パネルから分析し直したとき（再分析・範囲・タブの切り替えなど）は analyze で解除している。
+  // パネルから分析し直したとき（「分析」・範囲・タブの切り替えなど）は analyze で解除している。
   // まとめ方を変えたときは、同じ単語を含む行（まとめた先）に付け直す
   useEffect(() => {
     const p = pickRef.current;
@@ -1213,8 +1222,11 @@ export function App() {
     <main>
       {/* 拡張機能の名前は Chrome のサイドパネルの見出しに出るので、パネルの中には書かない */}
       <header class="panel-header">
-        <button onClick={reanalyze} disabled={state.status === "analyzing"} data-testid="analyze">
-          {state.status === "ready" ? "再分析" : "このタブを分析"}
+        <button class="icon-button" onClick={reanalyze} disabled={state.status === "analyzing"} data-testid="analyze">
+          <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+            {ANALYZE_ICON}
+          </svg>
+          {state.status === "ready" ? "分析" : "このタブを分析"}
         </button>
         <div class="scope-switch" role="radiogroup" aria-label="分析する範囲">
           {/* PDF では「すべて」だけを数える。選んでいた範囲は変えずに持っておき、次の Web ページでは元の範囲で分析する（spec 3.6） */}
@@ -1236,7 +1248,10 @@ export function App() {
             );
           })}
         </div>
-        <button class="open-settings" onClick={() => openSettings(true)} data-testid="open-settings">
+        <button class="open-settings icon-button" onClick={() => openSettings(true)} data-testid="open-settings">
+          <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+            {SETTINGS_ICON}
+          </svg>
           設定
         </button>
       </header>
@@ -1401,10 +1416,10 @@ export function App() {
             {state.status === "ready" && state.changed && (
               <p class="changed" role="status" data-testid="changed">
                 {state.changed === "url"
-                  ? "このタブの中で別の画面に移りました（URL が変わりました）。新しい画面を分析するには「再分析」を押してください。"
+                  ? "このタブの中で別の画面に移りました（URL が変わりました）。新しい画面を分析するには「分析」を押してください。"
                   : state.changed === "selection"
-                    ? "選択範囲が変わりました。新しい選択部分を数えるには「再分析」を押してください。"
-                    : "ページが変更されました。最新の内容を数えるには「再分析」を押してください。"}
+                    ? "選択範囲が変わりました。新しい選択部分を数えるには「分析」を押してください。"
+                    : "ページが変更されました。最新の内容を数えるには「分析」を押してください。"}
               </p>
             )}
           </section>

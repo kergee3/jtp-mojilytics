@@ -80,7 +80,7 @@ export default defineContentScript({
     let urlChangeNotified = false;
     /** 分析したときにビューアー（viewer-spec）が表示していたファイル。ビューアーでないページは null */
     let analyzedViewerDoc: ViewerDocumentState | null = null;
-    /** 選択部分を分析したときの範囲。選択がないときの「再分析」で数え直す（DOM が変わっても位置は追従する） */
+    /** 選択部分を分析したときの範囲。選択がないときの「分析」で数え直す（DOM が変わっても位置は追従する） */
     let scopeRange: Range | null = null;
     let stopSelectionWatch: (() => void) | null = null;
     const variantPopup = new VariantPopup(searchSession, () => bodyFontFamily);

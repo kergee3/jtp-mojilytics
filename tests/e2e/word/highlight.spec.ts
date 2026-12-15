@@ -89,7 +89,7 @@ test("「解除」ボタンでハイライトを消す。別の単語をクリ�
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual([]);
 });
 
-test("再分析すると解除する。言語の絞り込みでは同じ単語が残っていれば付け直し、行がなくなれば解除する", async ({ openWords }) => {
+test("「分析」を押すと解除する。言語の絞り込みでは同じ単語が残っていれば付け直し、行がなくなれば解除する", async ({ openWords }) => {
   const { target, panel } = await openWords("word/highlight.html");
   await wordButton(panel, "dog").click();
   await expect.poll(() => highlighted(target, "mojilytics-search")).toEqual(["dogs", "dog", "dogs"]);

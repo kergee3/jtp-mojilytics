@@ -55,7 +55,7 @@ test("同一オリジンの iframe だけ数える", async ({ openPanel }) => {
   expect(await panel.total()).toBe(3);
 });
 
-test("ページが変更されたら通知し、再分析で数え直す", async ({ openPanel }) => {
+test("ページが変更されたら通知し、「分析」で数え直す", async ({ openPanel }) => {
   const { target, panel } = await openPanel("basic.html");
   expect(await panel.total()).toBe(14);
   await waitUntilSettled(target); // 読み込み直後の変化は通知せずに数え直すので、その時間が過ぎてから変える

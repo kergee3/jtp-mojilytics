@@ -41,7 +41,7 @@ test("SPA の画面の切り替え（pushState）を知らせる。ページ内�
   await target.click("#go");
   await expect(panel.page.getByTestId("changed")).toContainText("別の画面に移りました");
 
-  // 再分析すると知らせを消し、新しい画面を数える
+  // 「分析」を押すと知らせを消し、新しい画面を数える
   await panel.page.getByTestId("analyze").click();
   await expect(panel.page.getByTestId("changed")).toHaveCount(0);
   await expect(panel.page.getByTestId("page-title")).toHaveAttribute("data-url", /spa\.html\?page=2$/);

@@ -28,7 +28,7 @@ export function currentSelectionRange(): Range | null {
   return null;
 }
 
-/** 前回分析した範囲を、選択がないときの「再分析」に使えるか（ページから消えていない・空でない） */
+/** 前回分析した範囲を、選択がないときの「分析」に使えるか（ページから消えていない・空でない） */
 export function isUsableRange(range: Range | null): range is Range {
   return !!range && !range.collapsed && range.startContainer.isConnected && range.endContainer.isConnected;
 }

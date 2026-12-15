@@ -88,7 +88,7 @@ test("ヒットの移動（Enter・↑・一覧のクリック）と、選んだ
   await expect.poll(() => target.evaluate(() => window.scrollY)).toBeLessThan(1000);
 });
 
-test("「再分析」ボタンで検索語とオプションを初めに戻し、検索のハイライトを消す。タブはそのまま", async ({ openPanel }) => {
+test("「分析」ボタンで検索語とオプションを初めに戻し、検索のハイライトを消す。タブはそのまま", async ({ openPanel }) => {
   const { target, panel, input, count } = await openSearch(openPanel);
   await panel.page.getByLabel("ひらがな/カタカナ同一視").check();
   await input.fill("かたかな");

@@ -35,7 +35,7 @@ export async function open(context: BrowserContext, extensionId: string, url: st
 export async function measureChars(panel: Page, report: Report) {
   await time(report, "再分析", async () => {
     await panel.getByTestId("analyze").click();
-    await expect(panel.getByTestId("analyze")).toHaveText("再分析", { timeout: 120_000 });
+    await expect(panel.getByTestId("analyze")).toHaveText("分析", { timeout: 120_000 });
     await expect(panel.getByTestId("analyze")).toBeEnabled({ timeout: 120_000 });
     await expect(panel.getByTestId("total")).toBeVisible();
   });

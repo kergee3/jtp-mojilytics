@@ -76,7 +76,7 @@ test("ヘッダー・フッター・ページ番号は既定では数えず、�
   await expect(page.getByTestId("pdf-label")).toBeVisible();
   expect(requests.get("pdf/header-footer.pdf")).toBe(fetched);
 
-  // 「再分析」は PDF を読み直す
+  // 「分析」は PDF を読み直す
   await page.getByTestId("analyze").click();
   await expect.poll(() => requests.get("pdf/header-footer.pdf")).toBe(fetched! + 1);
   await expect(page.getByTestId("pdf-label")).toHaveText("PDF・3 ページ");
@@ -108,7 +108,7 @@ test("文字のない PDF・パスワード付きの PDF・大きすぎる PDF �
   }
 });
 
-test("PDF から Web ページに移って再分析すると、選んでいた範囲（本文）で数える", async ({ openPanel, origin }) => {
+test("PDF から Web ページに移って「分析」を押すと、選んでいた範囲（本文）で数える", async ({ openPanel, origin }) => {
   const { target, panel } = await openPanel("pdf/basic.pdf");
   const page = panel.page;
   await expect(page.getByTestId("scope-all")).toBeChecked();

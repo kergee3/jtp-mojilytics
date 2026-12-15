@@ -1,5 +1,5 @@
 // wordlytics の統合で決めた動き（spec 12.2〜12.5・12.10）: タブ（最後に表示していたタブから始める。spec 18.2）、解析 Worker の起動、出現のハイライトの入れ替わり、
-// 漢字分類のハイライトとの重ね表示、「再分析」で戻すもの。
+// 漢字分類のハイライトとの重ね表示、「分析」で戻すもの。
 
 import type { Page } from "@playwright/test";
 import { test, expect, showWords } from "../fixtures";
@@ -111,7 +111,7 @@ test("単語の出現と検索の出現は入れ替わる。出現の行はそ�
   expect((await highlighted(target, "mojilytics-cls-edu")).length).toBeGreaterThan(0);
 });
 
-test("「再分析」は単語のハイライトと共起語の一覧を戻し、表示中のタブと一覧の絞り込みは戻さない", async ({ openWords }) => {
+test("「分析」は単語のハイライトと共起語の一覧を戻し、表示中のタブと一覧の絞り込みは戻さない", async ({ openWords }) => {
   const { target, panel } = await openWords("word/cooccur.html");
   await panel.getByTestId("lang-ja").check();
   await panel.getByTestId("filter").fill("政");

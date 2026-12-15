@@ -203,7 +203,7 @@ test("内側でスクロールする箱の中の、高い要素（1 つのテキ
   await expect.poll(() => offCenterInBox(target, NON_JOYO)).toBeLessThan(15);
 });
 
-test("「再分析」ボタンで、ハイライト・学年・一覧から選んだ字・表の開閉を初めに戻す。タブはそのまま", async ({ openPanel }) => {
+test("「分析」ボタンで、ハイライト・学年・一覧から選んだ字・表の開閉を初めに戻す。タブはそのまま", async ({ openPanel }) => {
   const { target, panel } = await openPanel("kanji.html");
   const p = panel.page;
   await p.getByTestId("tab-kanji").click();

@@ -104,7 +104,7 @@ test("選択した部分に数える文字がなければ、そう知らせる",
   await expect(panel.page.getByTestId("idle")).toContainText("選択した部分に数えられる文字がありません");
 });
 
-test("選択を解除しても通知しない。別の範囲を選ぶと通知し、選択がないときの再分析は前回の範囲を数え直す", async ({ openPanel }) => {
+test("選択を解除しても通知しない。別の範囲を選ぶと通知し、選択がないときの「分析」は前回の範囲を数え直す", async ({ openPanel }) => {
   const { target, panel } = await openPanel("selection.html");
   await select(target, ["a", 0, 0], ["a", 0, 5]); // あいうえお
   await useSelection(panel);
@@ -115,7 +115,7 @@ test("選択を解除しても通知しない。別の範囲を選ぶと通知�
   await panel.page.waitForTimeout(800);
   await expect(panel.page.getByTestId("changed")).toHaveCount(0);
 
-  // 選択がないまま再分析すると、前回の範囲を数え直す
+  // 選択がないまま「分析」を押すと、前回の範囲を数え直す
   await panel.page.getByTestId("analyze").click();
   await expect(panel.page.getByTestId("scope-label")).toBeVisible();
   expect(await panel.total()).toBe(5);

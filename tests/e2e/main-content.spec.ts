@@ -105,7 +105,7 @@ test("本文の単語をクリックすると、本文の中の出現だけを�
   expect(inSpeech).toBe(true);
 });
 
-test("「範囲を表示」で、本文として数えた文字に色を付ける。もう一度押すと消す。再分析でも消える", async ({ openPanel }) => {
+test("「範囲を表示」で、本文として数えた文字に色を付ける。もう一度押すと消す。「分析」でも消える", async ({ openPanel }) => {
   const { target, panel } = await openPanel("main-content.html");
   const button = panel.page.getByTestId("show-main");
   await expect(button).toHaveAttribute("aria-pressed", "false");
