@@ -7,7 +7,7 @@
 ### 準備（初回だけ）
 Node.js 22 以上が必要。ターミナル（PowerShell）で次を実行する。
 ```powershell
-cd C:\chrome-ext\jtp-mojilytics
+cd C:\webapp\jtp-mojilytics
 npm install
 ```
 
@@ -15,7 +15,7 @@ npm install
 
 1. **ビルドする**
    ```powershell
-   cd C:\chrome-ext\jtp-mojilytics
+   cd C:\webapp\jtp-mojilytics
    npm run build
    ```
    最後に `✔ Finished` と表示されれば成功。拡張機能は `.output\chrome-mv3` フォルダに作られる（単語の解析に使う kuromoji.js の辞書 `dict\*.dat.gz`、約 17MB も入る）
@@ -23,7 +23,7 @@ npm install
 3. **デベロッパーモードを有効にする**: 画面右上の「デベロッパー モード」をオンにする
 4. **拡張機能を読み込む**
    1. 左上の「パッケージ化されていない拡張機能を読み込む」をクリックする
-   2. フォルダを選ぶ画面のアドレス欄に `C:\chrome-ext\jtp-mojilytics\.output\chrome-mv3` を貼り付けて移動し、「フォルダーの選択」を押す
+   2. フォルダを選ぶ画面のアドレス欄に `C:\webapp\jtp-mojilytics\.output\chrome-mv3` を貼り付けて移動し、「フォルダーの選択」を押す
    3. 一覧に「mojilytics」のカードが表示されれば完了
 5. **アイコンをツールバーに固定する**: ツールバーのパズルのアイコン（拡張機能）をクリックし、mojilytics の横のピンをクリックする
 6. **動作を確認する**
@@ -51,8 +51,8 @@ npm test
 - 単語の解析のテスト（`tests/unit/word/`）は、`@patdx/kuromoji/node` の `NodeDictionaryLoader` で `node_modules/@patdx/kuromoji/dict/` の辞書を読む。辞書の読み込みに約 0.3 秒かかるので、テストファイルごとに 1 回だけ読み込む。オプション名は README の `dicPath` ではなく `dic_path`（1.0.4 のソースで確認）
 
 補足（ドライブ名の大文字・小文字）
-- VS Code のターミナルは `c:\chrome-ext\jtp-mojilytics` のように、ドライブ名が小文字の状態で開くことがある。この状態で Vitest を直接起動する（`npx vitest run`）と、Vitest が `file:///c:/…` と `file:///C:/…` の 2 つのモジュールとして二重に読み込まれ、すべてのファイルが `Cannot read properties of undefined (reading 'config')` というエラーになる（Vitest 5.1.2 で確認）
-- `npm test` は `scripts/run-vitest.mjs` を通して、ドライブ名を大文字にそろえてから Vitest を起動するので、どちらの状態でも動く。Vitest を直接起動するときは、先に `cd C:\chrome-ext\jtp-mojilytics` で大文字のパスに移動する
+- VS Code のターミナルは `c:\webapp\jtp-mojilytics` のように、ドライブ名が小文字の状態で開くことがある。この状態で Vitest を直接起動する（`npx vitest run`）と、Vitest が `file:///c:/…` と `file:///C:/…` の 2 つのモジュールとして二重に読み込まれ、すべてのファイルが `Cannot read properties of undefined (reading 'config')` というエラーになる（Vitest 5.1.2 で確認）
+- `npm test` は `scripts/run-vitest.mjs` を通して、ドライブ名を大文字にそろえてから Vitest を起動するので、どちらの状態でも動く。Vitest を直接起動するときは、先に `cd C:\webapp\jtp-mojilytics` で大文字のパスに移動する
 
 ### C. 文字データを作り直す（原典データを更新するときだけ）
 ```powershell
@@ -74,7 +74,7 @@ npm run data:build   # src\data\*.json を生成し、字数を検証
    ```
 2. **テストを実行する**
    ```powershell
-   cd C:\chrome-ext\jtp-mojilytics
+   cd C:\webapp\jtp-mojilytics
    npm run test:e2e
    ```
    テスト用のビルド（`.output\chrome-mv3-e2e`）を作ってから Playwright を実行する。`140 passed` のように、すべて passed と表示されれば成功（テストの件数は開発が進むと増える）。`6 skipped` は性能の計測（E）とストアの画像（G）で、通常は実行しない
@@ -82,7 +82,7 @@ npm run data:build   # src\data\*.json を生成し、字数を検証
 ### E. 性能を計測する（任意）
 大きなページで、文字の分析・ハイライト・検索（10 万・100 万・300 万文字）と、単語のタブの初回・解析・タブの切り替えなど（10 万・100 万文字）にかかる時間を表示する。先に D の準備（ブラウザーとテスト用のビルド）をしておく。
 ```powershell
-cd C:\chrome-ext\jtp-mojilytics
+cd C:\webapp\jtp-mojilytics
 $env:PERF = "1"
 npx playwright test tests/e2e/perf.spec.ts --reporter=line
 ```
@@ -93,7 +93,7 @@ npx playwright test tests/e2e/perf.spec.ts --reporter=line
 ### F. アイコンを作り直す（絵柄を変えるときだけ）
 絵柄は `scripts\icons\make-icons.mjs` の中の SVG（`iconSvg`）。直してから実行すると、`public\icon\` の 16・32・48・128px の PNG を作り直す。SVG は Playwright の Chromium で描くので、D の準備（`npx playwright install chromium`）が必要。2.2.0 より前は、手描きの元絵（`source.png`）を Python と Pillow で縮小していた
 ```powershell
-cd C:\chrome-ext\jtp-mojilytics
+cd C:\webapp\jtp-mojilytics
 npm run icons
 npm run build
 ```
@@ -102,7 +102,7 @@ WXT が `public\icon\<サイズ>.png` を見つけて manifest の `icons` に�
 ### G. Chrome ウェブストアの画像を作り直す（画面を変えたとき）
 スクリーンショット（1280×800、タブごとに 1 枚で 5 枚。2.2.0 から、ワードクラウドの単語・フレーズを先頭にし、パネルを 520px に広げて撮る）と小さいプロモーション タイル（440×280。2.2.0 から、日本語の語だけのワードクラウドを入れる）を `docs\store\` に作り直す。デモ用のページ（架空の文章。文字種・漢字分類・検索のタブは `tests/fixtures/store-demo.html`、単語・フレーズのタブは `tests/fixtures/word/store-demo.html`）を分析し、左にページ、右にサイドパネルを並べた画像にする。先に D の準備をしておく。字形の表示に Google Fonts を使うので、インターネットへの接続が必要
 ```powershell
-cd C:\chrome-ext\jtp-mojilytics
+cd C:\webapp\jtp-mojilytics
 npx wxt build --mode e2e
 $env:STORE_SHOTS = "1"
 npx playwright test tests/e2e/store-screenshots.spec.ts
@@ -112,7 +112,7 @@ Remove-Item Env:STORE_SHOTS
 
 ### H. 公開用のパッケージを作る
 ```powershell
-cd C:\chrome-ext\jtp-mojilytics
+cd C:\webapp\jtp-mojilytics
 npm run zip
 ```
 `.output\mojilytics-<版>-chrome.zip` ができる（2.0.0 から約 17MB。ほとんどが kuromoji.js の辞書で、gzip 済みなのでそれ以上縮まない）。これを Chrome ウェブストアのデベロッパー ダッシュボードにアップロードする。版は `package.json` の `version` で決まる
@@ -122,13 +122,13 @@ mojilytics ビューアー（`viewer/`。[viewer-spec.md](viewer-spec.md)）を�
 
 1. **開発用のサーバーで試す（ふだんはこれ）**
    ```powershell
-   cd C:\chrome-ext\jtp-mojilytics
+   cd C:\webapp\jtp-mojilytics
    npm run viewer:dev
    ```
    ブラウザーで `http://localhost:5173/` を開く。ファイルを保存すると、すぐ画面に反映される（ビルドは要らない）。pdf.js の Worker・CMap・画像の復号の WebAssembly・`licenses.html` は、サーバーが node_modules から返すので、PDF も Pages と同じように開ける。止めるときは、そのターミナルで Ctrl+C を押す
 2. **公開と同じビルドで試す（コミットの前の確認）**
    ```powershell
-   cd C:\chrome-ext\jtp-mojilytics
+   cd C:\webapp\jtp-mojilytics
    npm run viewer:build
    npx vite preview --config viewer/vite.config.ts
    ```
@@ -138,11 +138,11 @@ mojilytics ビューアー（`viewer/`。[viewer-spec.md](viewer-spec.md)）を�
    1. 1 か 2 のサーバーを動かしておく
    2. テスト用のビルドを作る
       ```powershell
-      cd C:\chrome-ext\jtp-mojilytics
+      cd C:\webapp\jtp-mojilytics
       npx wxt build --mode e2e
       ```
       テスト用のビルドは、全サイトへのアクセス権限が付いていて（ビューアーの localhost に渡すときにも許可を求めない）、テスト用の辞書の差し替え（`?dictUrl=`）が使える。ほかは通常のビルドと同じ
-   3. `chrome://extensions` で、いつもの mojilytics をオフにし、`C:\chrome-ext\jtp-mojilytics\.output\chrome-mv3-e2e` を「パッケージ化されていない拡張機能を読み込む」で読み込む（2 つの mojilytics を同時にオンにしない）
+   3. `chrome://extensions` で、いつもの mojilytics をオフにし、`C:\webapp\jtp-mojilytics\.output\chrome-mv3-e2e` を「パッケージ化されていない拡張機能を読み込む」で読み込む（2 つの mojilytics を同時にオンにしない）
    4. どこかの Web ページで mojilytics のサイドパネルを開き、パネルの上で右クリックして「検証」を選ぶ。開いた DevTools の「Console」で、渡す先を差し替える（2 のサーバーなら `http://localhost:4173/`）
       ```js
       await chrome.storage.local.set({ viewerUrlOverride: "http://localhost:5173/" })
