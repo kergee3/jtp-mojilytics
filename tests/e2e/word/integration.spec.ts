@@ -11,7 +11,30 @@ async function highlighted(target: Page, name: string): Promise<string[]> {
 
 const wordButton = (panel: Page, key: string) => panel.locator(`#tabpanel tr[data-key="${key}"]`).getByTestId("word");
 
-test("既定は文字種のタブ。解析 Worker は単語かフレーズのタブを初めて開いたときに起動し、その後は分析のたびに解析する", async ({
+test("入れて初めて開いたときは単語のタブで、ワードクラウドを表示する（2.2.0 から。解析 Worker もすぐに起動する）", async ({
+  context,
+  extensionId,
+  origin,
+}) => {
+  const [sw] = context.serviceWorkers();
+  await sw!.evaluate(() => chrome.storage.local.remove("lastTab")); // fixtures.ts で文字種にしてあるのを消す
+  const target = await context.newPage();
+  await target.goto(`${origin}/word/basic.html`);
+  const tabId = await sw!.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id, `${origin}/word/basic.html`);
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`);
+  await expect(panel.getByTestId("tab-words")).toHaveAttribute("aria-selected", "true");
+  await expect(panel.getByTestId("view-cloud")).toBeChecked();
+  await expect(panel.getByTestId("cloud-svg")).toBeVisible({ timeout: 20_000 });
+  await expect(panel.locator('[data-testid="cloud-word"][data-key="教育"]')).toBeVisible();
+  expect(panel.workers()).toHaveLength(1);
+  // 文字種のタブに切り替えると、次からは文字種のタブで始める
+  await panel.getByTestId("tab-charTypes").click();
+  await panel.reload();
+  await expect(panel.getByTestId("tab-charTypes")).toHaveAttribute("aria-selected", "true");
+});
+
+test("文字種のタブから始めたとき（前の版から更新した人）は、解析 Worker は単語かフレーズのタブを初めて開いたときに起動し、その後は分析のたびに解析する", async ({
   context,
   extensionId,
   origin,

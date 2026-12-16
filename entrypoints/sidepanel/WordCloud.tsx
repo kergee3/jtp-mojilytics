@@ -84,6 +84,18 @@ function cloudArea(box: HTMLElement): { width: number; height: number } {
   return { width: box.clientWidth, height: Math.max(0, Math.round(visible)) };
 }
 
+/**
+ * クラウドを縮めて表示する高さ（縮めないときは undefined）。配置した後で枠の上の行が増え（語をクリックして一覧の「出現」の行が出たときなど）、
+ * 見えている高さ（fit）が配置に使った高さ（areaHeight）より減ったら、減った分だけ SVG を縮めて（viewBox で語の並びを保ったまま）、
+ * パネルの下で切れないようにする。配置し直すと、クリックした語が別の場所に動くので、配置し直さない。
+ * 語が入りきらずに領域より高く配置したとき（cloud-layout.ts の最後の手段）は、はみ出していた分はそのまま残す
+ */
+export function fitHeightOf(layoutHeight: number, areaHeight: number, fit: number): number | undefined {
+  if (fit <= 0 || fit >= areaHeight) return undefined;
+  const max = fit + Math.max(0, layoutHeight - areaHeight);
+  return max < layoutHeight ? max : undefined;
+}
+
 /** SVG を canvas に描いて PNG にし、<a download> で保存する（downloads 権限は使わない） */
 async function savePng(markup: string, width: number, height: number, background: string, fileName: string): Promise<void> {
   const img = new Image();
@@ -143,14 +155,23 @@ export function WordCloud({ rows, mode, phraseSize, pageUrl, palette, onPalette,
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
 
   // 描く領域はパネルの幅と見えている高さ。最初はすぐに、その後はパネルの大きさが変わってから 200ms 待って配置し直す
-  // （クラウドを描くと枠の高さが変わるので、領域が同じなら配置し直さない）
+  // （クラウドを描くと枠の高さが変わるので、枠は幅が変わったときだけ配置し直す）
   const updateRef = useRef<() => void>(() => {});
+  // 今の見えている高さ（枠の上の行が増えたり減ったりすると変わる。fitHeight を見る）
+  const [fit, setFit] = useState(0);
+  const measureFit = () => {
+    const box = boxRef.current;
+    if (!box) return;
+    const h = cloudArea(box).height;
+    setFit((f) => (f === h ? f : h));
+  };
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
     const update = () => {
       const next = cloudArea(box);
       setArea((a) => (a.width === next.width && a.height === next.height ? a : next));
+      setFit(next.height);
     };
     updateRef.current = update;
     update();
@@ -160,7 +181,12 @@ export function WordCloud({ rows, mode, phraseSize, pageUrl, palette, onPalette,
       clearTimeout(timer);
       timer = setTimeout(update, RELAYOUT_MS);
     };
-    const observer = new ResizeObserver(later);
+    let width = box.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (box.clientWidth === width) return;
+      width = box.clientWidth;
+      later();
+    });
     observer.observe(box);
     window.addEventListener("resize", later);
     return () => {
@@ -200,6 +226,9 @@ export function WordCloud({ rows, mode, phraseSize, pageUrl, palette, onPalette,
   // 凡例（品詞・グラデーションの配色）が出たり、消えたり、変わったりしたら、クラウドの下に残す高さを測り直す
   const legendShape = palette === "gradient" ? (placed > 0 ? "gradient" : "") : legend.join(",");
   useLayoutEffect(() => updateRef.current(), [legendShape, mode]);
+  // 描くたびに、見えている高さを測る（語をクリックして、一覧の「出現」の行が枠の上に出たときなど）
+  useLayoutEffect(measureFit);
+  const fitHeight = cloud ? fitHeightOf(cloud.layout.height, area.height, fit) : undefined;
   const unit = mode === "phrases" ? "件" : "語";
   const head = `${rows.length > CLOUD_WORDS ? "上位 " : ""}${top.length.toLocaleString("ja-JP")} ${unit}`;
   const note = !cloud ? "" : placed < top.length ? `${head}のうち ${placed.toLocaleString("ja-JP")} ${unit}を表示` : `${head}を表示`;
@@ -250,7 +279,7 @@ export function WordCloud({ rows, mode, phraseSize, pageUrl, palette, onPalette,
         {cloud && placed > 0 && (
           <svg
             class={`cloud-svg palette-${palette}`}
-            style={{ background }}
+            style={fitHeight === undefined ? { background } : { background, maxHeight: `${fitHeight}px` }}
             viewBox={`0 0 ${cloud.layout.width} ${cloud.layout.height}`}
             width={cloud.layout.width}
             height={cloud.layout.height}

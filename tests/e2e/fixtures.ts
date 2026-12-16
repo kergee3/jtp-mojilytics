@@ -274,6 +274,11 @@ export const test = base.extend<Fixtures, { serverInfo: { origin: string; reques
         // 保存領域のないページ（拡張機能のページ以外の特別なページなど）
       }
     });
+    // 初めて開いたときのタブは単語（2.2.0 から。spec 18.2）だが、多くのテストは文字種のタブから始まるものとして書いてあるので、
+    // 前の版から更新した人と同じく、最後に表示していたタブを文字種にしておく。初めて開いたときのテストは、これを消してから開く
+    let [sw] = context.serviceWorkers();
+    sw ??= await context.waitForEvent("serviceworker");
+    await sw.evaluate(() => chrome.storage.local.set({ lastTab: "charTypes" }));
     await use(context);
     await context.close();
   },

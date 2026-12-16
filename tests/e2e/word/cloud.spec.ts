@@ -263,6 +263,40 @@ test("クラウドはパネルの見えている高さを埋め、下に大き�
   }
 });
 
+test("語をクリックして、枠の上に「出現」の行が出ても、クラウドは配置し直さずに縮めて、見えている高さに収める。解除すると元の大きさに戻る", async ({
+  openWords,
+}) => {
+  // 2.2.0 でパネルの下まで埋めるようにしたので、上の行が増えた分（狭いパネルでは 2 行で約 60px）だけ下が切れ、パネルがスクロールしていた
+  const { panel } = await openWords("word/store-demo.html", { keepView: true });
+  await panel.setViewportSize({ width: 400, height: 800 });
+  const svg = panel.getByTestId("cloud-svg");
+  const state = () =>
+    panel.evaluate(() => {
+      const s = document.querySelector('[data-testid="cloud-svg"]')!;
+      const scroller = document.scrollingElement!;
+      return {
+        viewBox: s.getAttribute("viewBox"),
+        height: Math.round(s.getBoundingClientRect().height),
+        below: innerHeight - s.getBoundingClientRect().bottom,
+        overflow: scroller.scrollHeight - scroller.clientHeight,
+      };
+    });
+  await expect.poll(async () => (await state()).below).toBeLessThan(48);
+  const before = await state();
+  await panel.locator('[data-testid="cloud-word"][data-key="学校"]').click();
+  await expect(panel.getByTestId("pick-status")).toContainText("件");
+  await expect.poll(async () => (await state()).overflow).toBe(0);
+  const picked = await state();
+  expect(picked.viewBox).toBe(before.viewBox); // 配置し直していない
+  expect(picked.height).toBeLessThan(before.height);
+  expect(picked.below).toBeGreaterThanOrEqual(0);
+  await panel.getByTestId("pick-clear").click();
+  await expect(panel.getByTestId("pick-status")).toHaveCount(0);
+  await expect.poll(async () => (await state()).height).toBe(before.height);
+  expect((await state()).viewBox).toBe(before.viewBox);
+  await expect(svg).toBeVisible();
+});
+
 test("101 行以上あれば上位 100 行を描く。コピーは一覧と同じ（クラウドに出していない行も含む）", async ({ openWords }) => {
   const { panel } = await openWords("word/many-words.html");
   const distinct = Number((await panel.getByTestId("distinct-words").textContent())!.replace(/,/g, ""));

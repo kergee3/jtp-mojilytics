@@ -56,7 +56,7 @@ export default defineConfig({
   manifest: ({ mode }) => ({
     // Chrome のサイドパネルの見出しとストアのアイテム名に出る（1.3.0 で「mojilytics」から、2.0.0 で単語の分析を加えて変更。spec 18.1）
     name: "mojilytics - 文字・単語の分析",
-    description: "ページや PDF の文字種・漢字分類と、日本語・英語の単語の出現頻度を分析します。異体字のコピー、フレーズ・共起語・ワードクラウドにも対応",
+    description: "ページや PDF の単語をワードクラウドで見える化。日本語・英語の単語・フレーズの出現頻度と共起語、文字種・漢字分類の分析、異体字のコピーにも対応",
     minimum_chrome_version: "120",
     permissions: ["sidePanel", "activeTab", "scripting", "storage", "clipboardWrite", "offscreen"],
     optional_host_permissions: ["<all_urls>"],

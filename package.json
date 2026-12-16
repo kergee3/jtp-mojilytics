@@ -14,6 +14,7 @@
     "test": "node scripts/run-vitest.mjs run",
     "data:fetch": "node scripts/build-data/fetch.mjs",
     "data:build": "node scripts/build-data/build.mjs",
+    "icons": "node scripts/icons/make-icons.mjs",
     "test:e2e": "wxt build --mode e2e && npm run viewer:build && playwright test",
     "viewer:dev": "vite --config viewer/vite.config.ts",
     "viewer:build": "vite build --config viewer/vite.config.ts"

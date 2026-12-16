@@ -1,3 +1,4 @@
+import { keepTabOnUpdate } from "@/src/shared/last-tab";
 import type { BackgroundToPanel, ClipboardMessage } from "@/src/shared/messages";
 
 const OFFSCREEN_URL = "offscreen.html";
@@ -6,6 +7,11 @@ export default defineBackground(() => {
   // openPanelOnActionClick でパネルを開くと activeTab が付与されないため使わない。
   // かわりに action.onClicked（activeTab が付与される）でパネルを開き、パネルに分析を指示する
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(console.error);
+
+  // 初めて開いたときのタブは 2.2.0 で文字種から単語に変えた。前の版から更新した人は、開くタブが変わらないようにする（spec 18.2）
+  chrome.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === "update") keepTabOnUpdate().catch(console.error);
+  });
 
   chrome.action.onClicked.addListener((tab) => {
     // sidePanel.open() はユーザー操作の中で呼ぶ必要があるので、await より前に呼ぶ
