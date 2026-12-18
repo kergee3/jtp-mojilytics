@@ -27,7 +27,7 @@ import { DEFAULT_TAB, loadLastTab, saveLastTab, type PanelTab } from "@/src/shar
 import { DEFAULT_SETTINGS, loadSettings, panelZoom, resolveGlyphStyle, saveSettings, type Settings } from "@/src/shared/settings";
 import { loadTermText, saveTermText, watchTermText } from "@/src/shared/term-store";
 import { FIXED_TAB_ID, InjectError, injectAndConnect, resolveTargetTab, retargetFixedTab } from "./connection";
-import { INJECT_FAILURE_MESSAGES } from "@/src/shared/inject-error";
+import { FILE_ACCESS_HINT, INJECT_FAILURE_MESSAGES, refineForFileAccess } from "@/src/shared/inject-error";
 import { AnalyzerClient, type AnalyzerStatus } from "./analyzer-client";
 import { CharPickContext, type CharPick } from "./CharList";
 import { CharTypeView } from "./CharTypeView";
@@ -105,7 +105,18 @@ type State =
    * 分析していない（権限がない・ページが遷移した・選択がない）。message で理由を、detail で元のエラーを示す。
    * noSelection は選択部分を分析しようとして選択がなかった（「すべてを分析」ボタンを出す）
    */
-  | { status: "idle"; message: string; noPermission?: boolean; noSelection?: boolean; fileAccess?: boolean; detail?: string }
+  | {
+      status: "idle";
+      message: string;
+      noPermission?: boolean;
+      /** すべてのサイトへのアクセスを許可済み（noPermission のとき、許可のボタンを出さない） */
+      allSites?: boolean;
+      /** 「ファイルの URL へのアクセスを許可する」がオフ。file:// の説明と、拡張機能の詳細ページを開くボタンを出す */
+      fileSetting?: boolean;
+      noSelection?: boolean;
+      fileAccess?: boolean;
+      detail?: string;
+    }
   | { status: "error"; message: string; detail?: string };
 
 /** 単語の解析（解析 Worker）の状態。off は Worker をまだ起動していない */
@@ -534,9 +545,16 @@ export function App() {
         ...(!reread && pdfDoc.current ? { pdfCachedUrl: pdfDoc.current.url } : {}),
       });
     } catch (e) {
-      const kind = e instanceof InjectError ? e.kind : "unknown";
       const detail = e instanceof Error ? e.message : String(e);
-      if (kind === "noPermission") update({ status: "idle", message: INJECT_FAILURE_MESSAGES.noPermission, noPermission: true, detail });
+      // ストアから入れた拡張機能は「ファイルの URL へのアクセスを許可する」が既定でオフで、file:// のタブも noPermission になる（refineForFileAccess）
+      const [fileSchemeAllowed, allSites] = await Promise.all([
+        chrome.extension.isAllowedFileSchemeAccess(),
+        chrome.permissions.contains(ALL_SITES),
+      ]);
+      const { kind, fileHint } = refineForFileAccess(e instanceof InjectError ? e.kind : "unknown", fileSchemeAllowed, allSites);
+      if (kind === "noPermission")
+        update({ status: "idle", message: INJECT_FAILURE_MESSAGES.noPermission, noPermission: true, allSites, fileSetting: fileHint, detail });
+      else if (kind === "file") update({ status: "idle", message: INJECT_FAILURE_MESSAGES.file, fileSetting: true, detail });
       else update({ status: "error", message: INJECT_FAILURE_MESSAGES[kind], detail });
     }
   }, [tokenize, loadPdf, showPdf]);
@@ -762,6 +780,9 @@ export function App() {
   const requestAllSites = async () => {
     if (await chrome.permissions.request(ALL_SITES)) void analyze();
   };
+
+  /** 拡張機能の詳細ページ（「ファイルの URL へのアクセスを許可する」がある）を開く */
+  const openExtensionDetails = () => void chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
 
   const requestFileAccess = async () => {
     if (await chrome.permissions.request(FILE_ACCESS)) void analyze(true);
@@ -1268,7 +1289,13 @@ export function App() {
       {state.status === "idle" && (
         <div class="idle" role="status" data-testid="idle">
           <p class="status">{state.message}</p>
-          {state.noPermission && (
+          {state.noPermission && state.fileSetting && <p class="note">{FILE_ACCESS_HINT}</p>}
+          {state.fileSetting && (
+            <button onClick={openExtensionDetails} data-testid="open-extension-details">
+              mojilytics の詳細を開く
+            </button>
+          )}
+          {state.noPermission && !state.allSites && (
             <>
               <p class="note">
                 アイコンをクリックしなくても、タブを切り替えたときに自動で分析させたい場合は、すべてのサイトへのアクセスを許可してください（任意）。

@@ -35,3 +35,24 @@ export function classifyInjectError(error: string, url?: string): InjectFailure 
   if (/permission|Cannot access contents/i.test(error)) return "noPermission";
   return "unknown";
 }
+
+/** 「ファイルの URL へのアクセスを許可する」がオフのときに、権限がないときの案内に足す説明 */
+export const FILE_ACCESS_HINT =
+  "パソコンの中のファイル（file://）を開いているときは、アイコンをクリックしても分析できません。chrome://extensions で mojilytics の「詳細」を開き、「ファイルの URL へのアクセスを許可する」をオンにしてください。";
+
+/**
+ * 「ファイルの URL へのアクセスを許可する」の状態で、判定を見直す。
+ * ストアから入れた拡張機能では、この設定が既定でオフになっている。パッケージ化せずに読み込んだ拡張機能では既定でオン。
+ * オフのときは、すべてのサイトへのアクセスを許可していても file:// のタブの URL が拡張機能から見えない。注入のエラーの文言にも
+ * URL が入らないので、file:// のタブでも noPermission と判定され、役に立たない「アイコンをクリック」を案内してしまう。
+ * - すべてのサイトを許可しているのに注入できない: Web のページなら注入できるはずなので、file:// とみなす
+ * - 許可していない: Web のページか file:// か分からないので、noPermission の案内に file:// の説明を足す（fileHint）
+ */
+export function refineForFileAccess(
+  kind: InjectFailure,
+  fileSchemeAllowed: boolean,
+  allSitesGranted: boolean,
+): { kind: InjectFailure; fileHint: boolean } {
+  if (fileSchemeAllowed || kind !== "noPermission") return { kind, fileHint: false };
+  return allSitesGranted ? { kind: "file", fileHint: false } : { kind, fileHint: true };
+}

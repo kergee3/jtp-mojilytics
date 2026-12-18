@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyInjectError } from "@/src/shared/inject-error";
+import { classifyInjectError, refineForFileAccess } from "@/src/shared/inject-error";
 
 describe("classifyInjectError", () => {
   it.each([
@@ -23,5 +23,22 @@ describe("classifyInjectError", () => {
     ["Error: something else", undefined, "unknown"],
   ] as const)("%s", (error, url, expected) => {
     expect(classifyInjectError(error, url)).toBe(expected);
+  });
+});
+
+describe("refineForFileAccess", () => {
+  it("「ファイルの URL へのアクセスを許可する」がオンなら、判定を変えない", () => {
+    expect(refineForFileAccess("noPermission", true, true)).toEqual({ kind: "noPermission", fileHint: false });
+    expect(refineForFileAccess("noPermission", true, false)).toEqual({ kind: "noPermission", fileHint: false });
+  });
+  it("オフで、すべてのサイトを許可しているのに注入できないときは file:// とみなす", () => {
+    expect(refineForFileAccess("noPermission", false, true)).toEqual({ kind: "file", fileHint: false });
+  });
+  it("オフで、すべてのサイトを許可していないときは、file:// の説明を足す", () => {
+    expect(refineForFileAccess("noPermission", false, false)).toEqual({ kind: "noPermission", fileHint: true });
+  });
+  it("ほかの理由は変えない", () => {
+    expect(refineForFileAccess("browserPage", false, true)).toEqual({ kind: "browserPage", fileHint: false });
+    expect(refineForFileAccess("file", false, false)).toEqual({ kind: "file", fileHint: false });
   });
 });
